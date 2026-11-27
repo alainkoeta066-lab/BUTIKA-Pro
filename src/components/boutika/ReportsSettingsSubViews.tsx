@@ -6,6 +6,8 @@ import {
   BoutikaProduct,
   BoutikaSale,
   BoutiqueProfile,
+  DigestLogEntry,
+  DigestLogStatus,
   PaymentMethodBF,
   PlanId,
   SessionRecord,
@@ -15,6 +17,10 @@ import {
   SubscriptionStatus,
 } from '../../types/boutika';
 import { BoutiqueEmblem } from './BoutikaLogo';
+import { BilanCenter } from './BilanCenter';
+import { DailyDigestPanel } from './DailyDigestPanel';
+import { DateKey } from '../../utils/bilan';
+import { DailyDigestSettings } from '../../utils/digestSchedule';
 import { calculateBoutiqueFinancials } from '../../utils/finance';
 
 /* ── 9. RAPPORTS ── */
@@ -23,7 +29,9 @@ export const ReportsView: React.FC<{
   products: BoutikaProduct[];
   sales: BoutikaSale[];
   expenses: BoutikaExpense[];
-}> = ({ boutique, products, sales, expenses }) => {
+  today: DateKey;
+  digestRecipientPhone?: string;
+}> = ({ boutique, products, sales, expenses, today, digestRecipientPhone }) => {
   const validSales = useMemo(() => sales.filter((s) => s.status === 'Validée'), [sales]);
   const financials = useMemo(
     () => calculateBoutiqueFinancials(sales, products, expenses),
@@ -55,6 +63,15 @@ export const ReportsView: React.FC<{
 
   return (
     <div className="space-y-6">
+      <BilanCenter
+        boutique={boutique}
+        products={products}
+        sales={sales}
+        expenses={expenses}
+        today={today}
+        recipientPhone={digestRecipientPhone}
+      />
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
         <div className="h-full rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-2">
           <p className="text-xs text-slate-500">Chiffre d’affaires validé</p>
@@ -157,9 +174,38 @@ export const ReportsView: React.FC<{
 export const BoutiqueSettingsView: React.FC<{
   boutique: BoutiqueProfile;
   sessions: SessionRecord[];
+  products: BoutikaProduct[];
+  sales: BoutikaSale[];
+  expenses: BoutikaExpense[];
+  today: DateKey;
+  digestSettings: DailyDigestSettings;
+  digestLogs: DigestLogEntry[];
   onSaveBoutique: (next: BoutiqueProfile) => void;
   onRevokeOtherSessions: () => void;
-}> = ({ boutique, sessions, onSaveBoutique, onRevokeOtherSessions }) => {
+  onChangeDigestSettings: (next: DailyDigestSettings) => void;
+  onRecordDigestAction: (params: {
+    dateKey: DateKey;
+    recipientPhone: string;
+    periodsLabel: string;
+    message: string;
+    status: DigestLogStatus;
+  }) => void;
+  onResetDemo: () => void;
+}> = ({
+  boutique,
+  sessions,
+  products,
+  sales,
+  expenses,
+  today,
+  digestSettings,
+  digestLogs,
+  onSaveBoutique,
+  onRevokeOtherSessions,
+  onChangeDigestSettings,
+  onRecordDigestAction,
+  onResetDemo,
+}) => {
   const [form, setForm] = useState<BoutiqueProfile>(boutique);
   const [saved, setSaved] = useState(false);
 
@@ -353,6 +399,21 @@ export const BoutiqueSettingsView: React.FC<{
           <span>Déconnecter les autres appareils</span>
         </button>
       </aside>
+
+      <div className="lg:col-span-12">
+        <DailyDigestPanel
+          boutique={boutique}
+          products={products}
+          sales={sales}
+          expenses={expenses}
+          today={today}
+          settings={digestSettings}
+          digestLogs={digestLogs}
+          onChangeSettings={onChangeDigestSettings}
+          onRecordDigestAction={onRecordDigestAction}
+          onResetDemo={onResetDemo}
+        />
+      </div>
     </div>
   );
 };

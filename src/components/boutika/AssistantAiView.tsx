@@ -6,6 +6,7 @@ import {
   Copy,
   Database,
   Gauge,
+  MessageCircle,
   MessageSquarePlus,
   Pencil,
   Search,
@@ -16,6 +17,8 @@ import {
   X,
 } from 'lucide-react';
 import { generateContextualAssistantReply } from '../../services/aiMemoryArchitecture';
+import { formatFCFA } from '../../utils/bilan';
+import { buildWhatsAppLink, formatBilanMessage } from '../../utils/whatsapp';
 import {
   AiConversationThread,
   AiMessage,
@@ -74,11 +77,20 @@ interface Props {
   onUpdateMemory: (id: string, patch: { title: string; content: string }) => void;
   onToggleArchiveMemory: (id: string) => void;
   onDeleteMemory: (id: string) => void;
+  prefillQuery?: { id: number; text: string } | null;
 }
 
 type PromptTheme = 'all' | 'sales' | 'margins' | 'stock' | 'clients';
 
 const COMMERCE_PROMPTS: { theme: Exclude<PromptTheme, 'all'>; label: string }[] = [
+  {
+    theme: 'sales',
+    label: 'Bilan du jour',
+  },
+  {
+    theme: 'sales',
+    label: 'Bilan du mois',
+  },
   {
     theme: 'sales',
     label: 'Fais le bilan exact de mes ventes et de mon bénéfice net.',
@@ -163,6 +175,7 @@ export const AssistantAiView: React.FC<Props> = ({
   onUpdateMemory,
   onToggleArchiveMemory,
   onDeleteMemory,
+  prefillQuery,
 }) => {
   const [subTab, setSubTab] = useState<AssistantSubTab>('chat');
   const [language, setLanguage] = useState<'fr' | 'mos' | 'dyu'>('fr');
@@ -173,7 +186,9 @@ export const AssistantAiView: React.FC<Props> = ({
   const [renamingConvId, setRenamingConvId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const [bilanPhoneErrorId, setBilanPhoneErrorId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const handledPrefillIdRef = useRef<number | null>(null);
 
   const activeMemoriesCount = useMemo(
     () => memories.filter((m) => m.boutiqueId === boutique.id && !m.archived).length,
@@ -216,6 +231,13 @@ export const AssistantAiView: React.FC<Props> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [activeConversation?.id, activeConversation?.messages.length]);
 
+  useEffect(() => {
+    if (!prefillQuery || prefillQuery.id === handledPrefillIdRef.current) return;
+    handledPrefillIdRef.current = prefillQuery.id;
+    setSubTab('chat');
+    setInput(prefillQuery.text);
+  }, [prefillQuery]);
+
   const handleNewConversation = () => {
     const newId = onCreateConversation();
     setActiveConvId(newId);
@@ -250,26 +272,38 @@ export const AssistantAiView: React.FC<Props> = ({
       timestamp: nowTime,
     };
 
-    const reply = generateContextualAssistantReply({
-      rawQuery: content,
-      boutique,
-      products,
-      sales,
-      orders,
-      clients,
-      expenses,
-      movements,
-      suppliers,
-      memories,
-    });
+    try {
+      const reply = generateContextualAssistantReply({
+        rawQuery: content,
+        boutique,
+        products,
+        sales,
+        orders,
+        clients,
+        expenses,
+        movements,
+        suppliers,
+        memories,
+      });
 
-    const isStructured = reply.executionMode === 'structured_function';
-    onAppendMessages(activeConversation.id, [userMsg, reply], {
-      date: new Date().toISOString().slice(0, 16).replace('T', ' '),
-      queryLabel: content.length > 62 ? `${content.slice(0, 59)}…` : content,
-      mode: isStructured ? 'Fonction structurée (0 crédit IA)' : 'Synthèse IA (1 crédit)',
-      creditsUsed: isStructured ? 0 : 1,
-    });
+      const isStructured = reply.executionMode === 'structured_function';
+      onAppendMessages(activeConversation.id, [userMsg, reply], {
+        date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        queryLabel: content.length > 62 ? `${content.slice(0, 59)}…` : content,
+        mode: isStructured ? 'Fonction structurée (0 crédit IA)' : 'Synthèse IA (1 crédit)',
+        creditsUsed: isStructured ? 0 : 1,
+      });
+    } catch {
+      const errMsg: AiMessage = {
+        id: `ai-err-${Date.now()}`,
+        sender: 'assistant',
+        timestamp: nowTime,
+        executionMode: 'structured_function',
+        sources: ['Assistant BOUTIKA AI'],
+        text: 'Désolé, une erreur s’est produite lors du traitement de votre demande. Réessayez dans un instant.',
+      };
+      onAppendMessages(activeConversation.id, [userMsg, errMsg]);
+    }
 
     if (!textToSend) setInput('');
   };
@@ -584,6 +618,126 @@ export const AssistantAiView: React.FC<Props> = ({
                   >
                     {msg.text}
 
+                    {msg.bilanChoices && msg.bilanChoices.length > 0 && (
+                      <div className="mt-3 pt-2.5 border-t border-slate-300/70 flex flex-wrap gap-2">
+                        {msg.bilanChoices.map((choice) => {
+                          const label =
+                            choice === 'day' ? 'Jour' : choice === 'month' ? 'Mois' : 'Année';
+                          const queryText =
+                            choice === 'day'
+                              ? 'Bilan du jour'
+                              : choice === 'month'
+                                ? 'Bilan du mois'
+                                : 'Bilan de cette année';
+                          return (
+                            <button
+                              key={choice}
+                              type="button"
+                              disabled={!canSendAi}
+                              onClick={() => handleSend(queryText)}
+                              className="px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-[#080E1E] text-white hover:bg-slate-800 rounded-lg disabled:opacity-50"
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {msg.bilanReport && (() => {
+                      const waText = formatBilanMessage([msg.bilanReport], {
+                        boutiqueName: boutique.name,
+                        isDemo: true,
+                      });
+                      const waUrl = buildWhatsAppLink(boutique.phone, waText);
+                      return (
+                        <div className="mt-3 rounded-xl border border-slate-300 bg-white p-3 space-y-2.5 text-xs text-slate-800">
+                          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                            <span className="font-bold text-[#080E1E] capitalize">
+                              {msg.bilanReport.label}
+                            </span>
+                            {msg.bilanReport.unknownCostLines > 0 && (
+                              <span className="text-[11px] font-semibold text-amber-700">
+                                Bénéfice partiel
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
+                            <div>
+                              <span className="text-slate-500 block font-sans">Ventes</span>
+                              <strong>
+                                {formatFCFA(msg.bilanReport.revenue)} ({msg.bilanReport.salesCount})
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block font-sans">Marge brute</span>
+                              <strong>{formatFCFA(msg.bilanReport.grossMargin)}</strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block font-sans">Dépenses</span>
+                              <strong className="text-red-600">
+                                {formatFCFA(msg.bilanReport.expenses)}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 block font-sans">Bénéfice estimé</span>
+                              <strong
+                                className={
+                                  msg.bilanReport.netProfit >= 0
+                                    ? 'text-emerald-700'
+                                    : 'text-red-600'
+                                }
+                              >
+                                {msg.bilanReport.netProfit > 0 ? '+' : ''}
+                                {formatFCFA(msg.bilanReport.netProfit)}
+                              </strong>
+                            </div>
+                          </div>
+
+                          {bilanPhoneErrorId === msg.id && (
+                            <p className="text-[11px] text-red-700">
+                              Numéro boutique invalide pour WhatsApp : corrigez-le dans Paramètres.
+                            </p>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {waUrl ? (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>Envoyer sur WhatsApp</span>
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setBilanPhoneErrorId(msg.id)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>Envoyer sur WhatsApp</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyReply(msg.id, waText)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[34px] text-xs font-semibold text-[#080E1E] bg-slate-100 hover:bg-slate-200 rounded-lg"
+                            >
+                              {copiedMessageId === msg.id ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                              <span>{copiedMessageId === msg.id ? 'Copié' : 'Copier'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     {msg.pendingAction && activeConversation && (
                       <div className="mt-3 pt-3 border-t border-slate-300/70 space-y-2.5">
                         <p className="text-xs font-semibold text-[#080E1E]">
@@ -593,14 +747,15 @@ export const AssistantAiView: React.FC<Props> = ({
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                if (!msg.pendingAction) return;
                                 onResolvePendingAction(
                                   activeConversation.id,
                                   msg.id,
                                   'confirmed',
-                                  msg.pendingAction!,
-                                )
-                              }
+                                  msg.pendingAction,
+                                );
+                              }}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -608,14 +763,15 @@ export const AssistantAiView: React.FC<Props> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                if (!msg.pendingAction) return;
                                 onResolvePendingAction(
                                   activeConversation.id,
                                   msg.id,
                                   'cancelled',
-                                  msg.pendingAction!,
-                                )
-                              }
+                                  msg.pendingAction,
+                                );
+                              }}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
                             >
                               <X className="w-3.5 h-3.5" />

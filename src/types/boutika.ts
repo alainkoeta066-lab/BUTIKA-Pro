@@ -1,3 +1,5 @@
+import type { BilanReport } from '../utils/bilan';
+
 export type PlanId = 'decouverte' | 'standard' | 'premium' | 'business';
 
 export type SubscriptionStatus =
@@ -216,6 +218,8 @@ export interface AiMessage {
   executionMode?: 'structured_function' | 'ai_synthesis';
   pendingAction?: AiPendingAction;
   actionStatus?: 'pending' | 'confirmed' | 'cancelled';
+  bilanReport?: BilanReport;
+  bilanChoices?: ('day' | 'month' | 'year')[];
 }
 
 export interface AiConversationThread {
@@ -276,4 +280,19 @@ export interface PlatformPaymentRecord {
   reference: string;
   date: string;
   status: 'Confirmé (Démo)' | 'En attente' | 'Suspendu';
+}
+
+export type DigestLogStatus =
+  | 'Aperçu'
+  | 'Envoi automatique (simulation en démo)'
+  | 'Ouvert dans WhatsApp (envoi manuel)';
+
+export interface DigestLogEntry {
+  id: string;
+  dateKey: string;
+  triggeredAt: string;
+  recipientPhone: string;
+  periodsLabel: string;
+  message: string;
+  status: DigestLogStatus;
 }

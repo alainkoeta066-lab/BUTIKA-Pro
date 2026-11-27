@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
@@ -13,6 +13,11 @@ import { AdminConsoleView } from './components/boutika/AdminConsoleView';
 import { AuthAndBillingFlow } from './components/boutika/AuthAndBillingFlow';
 import { MerchantShell } from './components/boutika/MerchantShell';
 import { PublicLanding } from './components/boutika/PublicLanding';
+import { useDailyDigestScheduler } from './hooks/useDailyDigestScheduler';
+import { computeBilan, DateKey } from './utils/bilan';
+import { DailyDigestSettings, digestPeriods, todayKey } from './utils/digestSchedule';
+import { safeLoad, safeRemove, safeSave } from './utils/safeStorage';
+import { buildWhatsAppLink, formatBilanMessage } from './utils/whatsapp';
 import {
   IMG_PAGNE_WAX,
   INITIAL_ADMIN_MERCHANTS,
@@ -51,6 +56,8 @@ import {
   BoutiqueMemoryEntry,
   BoutiqueProfile,
   BoutiqueSupplier,
+  DigestLogEntry,
+  DigestLogStatus,
   MerchantSection,
   PaymentMethodBF,
   PlanId,
@@ -63,6 +70,62 @@ import {
   SubscriptionRecord,
   SubscriptionStatus,
 } from './types/boutika';
+
+const DEMO_STORAGE_KEY = 'boutika-demo-state-v1';
+
+interface PersistedDemoState {
+  sales: BoutikaSale[];
+  expenses: BoutikaExpense[];
+  products: BoutikaProduct[];
+  movements: StockMovement[];
+  orders: BoutikaOrder[];
+  clients: BoutikaClient[];
+  memories: BoutiqueMemoryEntry[];
+  digestSettings: DailyDigestSettings;
+  digestLogs: DigestLogEntry[];
+}
+
+function defaultDigestSettings(): DailyDigestSettings {
+  return {
+    enabled: false,
+    time: '19:00',
+    recipientPhone: INITIAL_BOUTIQUE.phone,
+    appendMonthEnd: true,
+    appendYearEnd: true,
+    lastTriggeredDate: null,
+  };
+}
+
+function isPlainObj(u: unknown): u is Record<string, unknown> {
+  return typeof u === 'object' && u !== null && !Array.isArray(u);
+}
+
+function isDigestSettingsValue(u: unknown): u is DailyDigestSettings {
+  if (!isPlainObj(u)) return false;
+  return (
+    typeof u.enabled === 'boolean' &&
+    typeof u.time === 'string' &&
+    typeof u.recipientPhone === 'string' &&
+    typeof u.appendMonthEnd === 'boolean' &&
+    typeof u.appendYearEnd === 'boolean' &&
+    (u.lastTriggeredDate === null || typeof u.lastTriggeredDate === 'string')
+  );
+}
+
+function isPersistedDemoState(u: unknown): u is PersistedDemoState {
+  if (!isPlainObj(u)) return false;
+  return (
+    Array.isArray(u.sales) &&
+    Array.isArray(u.expenses) &&
+    Array.isArray(u.products) &&
+    Array.isArray(u.movements) &&
+    Array.isArray(u.orders) &&
+    Array.isArray(u.clients) &&
+    Array.isArray(u.memories) &&
+    isDigestSettingsValue(u.digestSettings) &&
+    Array.isArray(u.digestLogs)
+  );
+}
 
 function nowTimestamp(): string {
   const now = new Date();
@@ -157,6 +220,8 @@ export default function App() {
 
   const isOnline = browserOnline && !isSimulatedOffline;
 
+  const initialDemo = useMemo(() => safeLoad(DEMO_STORAGE_KEY, isPersistedDemoState), []);
+
   // Shared Platform & Merchant Demo State (Phase 1 — UI/UX Interactive Prototype)
   const [plans, setPlans] = useState<SubscriptionPlan[]>(INITIAL_PLANS);
   const [platformSettings, setPlatformSettings] = useState<AiPlatformSettings>(
@@ -168,22 +233,151 @@ export default function App() {
     INITIAL_SUBSCRIPTION_PAYMENTS,
   );
 
-  const [products, setProducts] = useState<BoutikaProduct[]>(INITIAL_PRODUCTS);
-  const [movements, setMovements] = useState<StockMovement[]>(INITIAL_STOCK_MOVEMENTS);
-  const [sales, setSales] = useState<BoutikaSale[]>(INITIAL_SALES);
-  const [orders, setOrders] = useState<BoutikaOrder[]>(INITIAL_ORDERS);
-  const [clients, setClients] = useState<BoutikaClient[]>(INITIAL_CLIENTS);
-  const [expenses, setExpenses] = useState<BoutikaExpense[]>(INITIAL_EXPENSES);
+  const [products, setProducts] = useState<BoutikaProduct[]>(
+    () => initialDemo?.products ?? INITIAL_PRODUCTS,
+  );
+  const [movements, setMovements] = useState<StockMovement[]>(
+    () => initialDemo?.movements ?? INITIAL_STOCK_MOVEMENTS,
+  );
+  const [sales, setSales] = useState<BoutikaSale[]>(() => initialDemo?.sales ?? INITIAL_SALES);
+  const [orders, setOrders] = useState<BoutikaOrder[]>(() => initialDemo?.orders ?? INITIAL_ORDERS);
+  const [clients, setClients] = useState<BoutikaClient[]>(
+    () => initialDemo?.clients ?? INITIAL_CLIENTS,
+  );
+  const [expenses, setExpenses] = useState<BoutikaExpense[]>(
+    () => initialDemo?.expenses ?? INITIAL_EXPENSES,
+  );
   const [suppliers] = useState<BoutiqueSupplier[]>(INITIAL_SUPPLIERS);
-  const [memories, setMemories] = useState<BoutiqueMemoryEntry[]>(INITIAL_MEMORIES);
+  const [memories, setMemories] = useState<BoutiqueMemoryEntry[]>(
+    () => initialDemo?.memories ?? INITIAL_MEMORIES,
+  );
   const [conversations, setConversations] =
     useState<AiConversationThread[]>(INITIAL_AI_CONVERSATIONS);
   const [usageLogs, setUsageLogs] = useState<AiUsageLogEntry[]>(INITIAL_AI_USAGE_LOGS);
   const [sessions, setSessions] = useState<SessionRecord[]>(INITIAL_SESSIONS);
 
+  const [digestSettings, setDigestSettings] = useState<DailyDigestSettings>(
+    () => initialDemo?.digestSettings ?? defaultDigestSettings(),
+  );
+  const [digestLogs, setDigestLogs] = useState<DigestLogEntry[]>(
+    () => initialDemo?.digestLogs ?? [],
+  );
+  const [digestReadyBanner, setDigestReadyBanner] = useState<{
+    message: string;
+    whatsappUrl: string | null;
+  } | null>(null);
+  const [storageWarning, setStorageWarning] = useState(false);
+  const [assistantPrefill, setAssistantPrefill] = useState<{ id: number; text: string } | null>(
+    null,
+  );
+
   const [merchants, setMerchants] = useState<AdminMerchantRecord[]>(INITIAL_ADMIN_MERCHANTS);
   const [platformPayments, setPlatformPayments] =
     useState<PlatformPaymentRecord[]>(INITIAL_PLATFORM_PAYMENTS);
+
+  const currentToday = todayKey(new Date());
+
+  // Sauvegarde locale différée (500 ms) sans bloquer l'application en cas d'échec
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const ok = safeSave(DEMO_STORAGE_KEY, {
+        sales,
+        expenses,
+        products,
+        movements,
+        orders,
+        clients,
+        memories,
+        digestSettings,
+        digestLogs: digestLogs.slice(0, 10),
+      } satisfies PersistedDemoState);
+      setStorageWarning(!ok);
+    }, 500);
+
+    return () => window.clearTimeout(timer);
+  }, [sales, expenses, products, movements, orders, clients, memories, digestSettings, digestLogs]);
+
+  const handleRecordDigestAction = useCallback(
+    (params: {
+      dateKey: DateKey;
+      recipientPhone: string;
+      periodsLabel: string;
+      message: string;
+      status: DigestLogStatus;
+    }) => {
+      const entry: DigestLogEntry = {
+        id: `DIG-${Date.now().toString().slice(-6)}`,
+        dateKey: params.dateKey,
+        triggeredAt: nowTimestamp(),
+        recipientPhone: params.recipientPhone,
+        periodsLabel: params.periodsLabel,
+        message: params.message,
+        status: params.status,
+      };
+      setDigestLogs((prev) => [entry, ...prev].slice(0, 10));
+    },
+    [],
+  );
+
+  const handleDigestDue = useCallback(
+    (dueDateKey: DateKey) => {
+      const scopedSales = sales.filter((s) => s.boutiqueId === boutique.id);
+      const scopedExpenses = expenses.filter((e) => e.boutiqueId === boutique.id);
+      const scopedProducts = products.filter((p) => p.boutiqueId === boutique.id);
+      const periods = digestPeriods(dueDateKey, digestSettings);
+      const reports = periods.map((p) =>
+        computeBilan(p, {
+          sales: scopedSales,
+          expenses: scopedExpenses,
+          products: scopedProducts,
+        }),
+      );
+      const message = formatBilanMessage(reports, {
+        boutiqueName: boutique.name,
+        isDemo: true,
+      });
+      const whatsappUrl = buildWhatsAppLink(digestSettings.recipientPhone, message);
+      const periodsLabel = periods
+        .map((p) => (p.kind === 'day' ? 'Jour' : p.kind === 'month' ? 'Mois' : 'Année'))
+        .join(' + ');
+
+      setDigestSettings((prev) => ({ ...prev, lastTriggeredDate: dueDateKey }));
+      handleRecordDigestAction({
+        dateKey: dueDateKey,
+        recipientPhone: digestSettings.recipientPhone,
+        periodsLabel,
+        message,
+        status: 'Envoi automatique (simulation en démo)',
+      });
+      setDigestReadyBanner({ message, whatsappUrl });
+    },
+    [sales, expenses, products, boutique.id, boutique.name, digestSettings, handleRecordDigestAction],
+  );
+
+  useDailyDigestScheduler({
+    settings: digestSettings,
+    onDue: handleDigestDue,
+  });
+
+  const handleResetDemo = () => {
+    safeRemove(DEMO_STORAGE_KEY);
+    setProducts(INITIAL_PRODUCTS);
+    setMovements(INITIAL_STOCK_MOVEMENTS);
+    setSales(INITIAL_SALES);
+    setOrders(INITIAL_ORDERS);
+    setClients(INITIAL_CLIENTS);
+    setExpenses(INITIAL_EXPENSES);
+    setMemories(INITIAL_MEMORIES);
+    setDigestSettings(defaultDigestSettings());
+    setDigestLogs([]);
+    setDigestReadyBanner(null);
+    setStorageWarning(false);
+  };
+
+  const handleQuickSendToAssistant = (phrase: string) => {
+    setAssistantPrefill({ id: Date.now(), text: phrase });
+    setMerchantSection('assistant');
+  };
 
   const handleStartAuth = (mode: 'register' | 'login', planId: PlanId = 'standard') => {
     setAuthMode(mode);
@@ -919,6 +1113,28 @@ export default function App() {
           onRenewSubscription={handleRenewSubscription}
           activeSection={merchantSection}
           onSelectSection={setMerchantSection}
+          today={currentToday}
+          digestSettings={digestSettings}
+          digestLogs={digestLogs}
+          digestReadyBanner={digestReadyBanner}
+          onDismissDigestBanner={() => setDigestReadyBanner(null)}
+          onMarkDigestOpened={() => {
+            if (!digestReadyBanner) return;
+            handleRecordDigestAction({
+              dateKey: currentToday,
+              recipientPhone: digestSettings.recipientPhone,
+              periodsLabel: 'Bilan du jour',
+              message: digestReadyBanner.message,
+              status: 'Ouvert dans WhatsApp (envoi manuel)',
+            });
+            setDigestReadyBanner(null);
+          }}
+          onChangeDigestSettings={setDigestSettings}
+          onRecordDigestAction={handleRecordDigestAction}
+          onResetDemo={handleResetDemo}
+          storageWarning={storageWarning}
+          assistantPrefill={assistantPrefill}
+          onQuickSendToAssistant={handleQuickSendToAssistant}
         />
       )}
 

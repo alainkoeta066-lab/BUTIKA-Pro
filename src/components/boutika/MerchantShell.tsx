@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   BarChart3,
+  BellRing,
   Bot,
   Boxes,
   ClipboardList,
@@ -9,6 +10,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  MessageCircle,
   Package,
   Receipt,
   Settings,
@@ -18,6 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
+import type { DateKey } from '../../utils/bilan';
+import type { DailyDigestSettings } from '../../utils/digestSchedule';
 import {
   AiConversationThread,
   AiMessage,
@@ -32,6 +36,8 @@ import {
   BoutiqueMemoryEntry,
   BoutiqueProfile,
   BoutiqueSupplier,
+  DigestLogEntry,
+  DigestLogStatus,
   MerchantSection,
   PaymentMethodBF,
   PlanId,
@@ -56,6 +62,7 @@ import {
   ReportsView,
   SubscriptionView,
 } from './ReportsSettingsSubViews';
+import { QuickAccessFab } from './QuickAccessFab';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -135,6 +142,24 @@ interface Props {
   ) => void;
   activeSection?: MerchantSection;
   onSelectSection?: (section: MerchantSection) => void;
+  today: DateKey;
+  digestSettings: DailyDigestSettings;
+  digestLogs: DigestLogEntry[];
+  digestReadyBanner: { message: string; whatsappUrl: string | null } | null;
+  onDismissDigestBanner: () => void;
+  onMarkDigestOpened: () => void;
+  onChangeDigestSettings: (next: DailyDigestSettings) => void;
+  onRecordDigestAction: (params: {
+    dateKey: DateKey;
+    recipientPhone: string;
+    periodsLabel: string;
+    message: string;
+    status: DigestLogStatus;
+  }) => void;
+  onResetDemo: () => void;
+  storageWarning: boolean;
+  assistantPrefill: { id: number; text: string } | null;
+  onQuickSendToAssistant: (phrase: string) => void;
 }
 
 const OPERATIONS_ITEMS: { id: MerchantSection; label: string; icon: React.ReactNode }[] = [
@@ -170,6 +195,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
   const currentPlan =
     props.plans.find((p) => p.id === props.subscription.planId) || props.plans[2];
   const currentLabel = ALL_SIDEBAR_ITEMS.find((i) => i.id === section)?.label || 'Tableau de bord';
+  const creditsUsedThisMonth = props.usageLogs.reduce((sum, u) => sum + u.creditsUsed, 0);
+  const quotaExhausted = creditsUsedThisMonth >= Math.max(1, currentPlan.aiMonthlyQuota || 150);
 
   const selectSection = (next: MerchantSection) => {
     setSection(next);
@@ -349,7 +376,54 @@ export const MerchantShell: React.FC<Props> = (props) => {
           </div>
         </header>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-24 space-y-5">
+          <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+            <span className="font-semibold text-[#080E1E]">MODE DÉMO : données fictives</span>
+            {props.storageWarning && (
+              <span className="text-amber-800">
+                Sauvegarde locale indisponible : données conservées uniquement pour cette session.
+              </span>
+            )}
+          </div>
+
+          {!isLocked && props.digestReadyBanner && (
+            <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-950">
+              <div className="flex items-center gap-2">
+                <BellRing className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span className="font-semibold">Votre bilan du jour est prêt</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {props.digestReadyBanner.whatsappUrl ? (
+                  <a
+                    href={props.digestReadyBanner.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={props.onMarkDigestOpened}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Envoyer sur WhatsApp</span>
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => selectSection('settings')}
+                    className="px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-[#080E1E] rounded-lg"
+                  >
+                    Régler le numéro WhatsApp
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={props.onDismissDigestBanner}
+                  className="px-2.5 py-1.5 text-xs font-medium text-emerald-900 hover:underline"
+                >
+                  Fermer
+                </button>
+              </div>
+            </div>
+          )}
+
           {!isLocked && !props.isOnline && section !== 'assistant' && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950">
               <div className="flex items-center gap-2">
@@ -432,6 +506,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onUpdateMemory={props.onUpdateMemory}
                   onToggleArchiveMemory={props.onToggleArchiveMemory}
                   onDeleteMemory={props.onDeleteMemory}
+                  prefillQuery={props.assistantPrefill}
                 />
               )}
               {section === 'products' && (
@@ -480,14 +555,25 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   products={props.products}
                   sales={props.sales}
                   expenses={props.expenses}
+                  today={props.today}
+                  digestRecipientPhone={props.digestSettings.recipientPhone}
                 />
               )}
               {section === 'settings' && (
                 <BoutiqueSettingsView
                   boutique={props.boutique}
                   sessions={props.sessions}
+                  products={props.products}
+                  sales={props.sales}
+                  expenses={props.expenses}
+                  today={props.today}
+                  digestSettings={props.digestSettings}
+                  digestLogs={props.digestLogs}
                   onSaveBoutique={props.onUpdateBoutique}
                   onRevokeOtherSessions={props.onRevokeOtherSessions}
+                  onChangeDigestSettings={props.onChangeDigestSettings}
+                  onRecordDigestAction={props.onRecordDigestAction}
+                  onResetDemo={props.onResetDemo}
                 />
               )}
               {section === 'subscription' && (
@@ -503,6 +589,20 @@ export const MerchantShell: React.FC<Props> = (props) => {
           )}
         </main>
       </div>
+
+      {!isLocked && section !== 'assistant' && (
+        <QuickAccessFab
+          boutique={props.boutique}
+          products={props.products}
+          sales={props.sales}
+          expenses={props.expenses}
+          today={props.today}
+          isOnline={props.isOnline}
+          quotaExhausted={quotaExhausted}
+          onNavigate={selectSection}
+          onSendToAssistant={props.onQuickSendToAssistant}
+        />
+      )}
     </div>
   );
 };

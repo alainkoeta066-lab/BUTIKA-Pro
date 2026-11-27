@@ -12,6 +12,9 @@ import {
   StockMovement,
 } from '../types/boutika';
 import { calculateBoutiqueFinancials, getTodayIso } from '../utils/finance';
+import { computeBilan, formatFCFA as formatBilanFCFA } from '../utils/bilan';
+import { parseBilanRequest } from '../utils/bilanRequest';
+import { todayKey } from '../utils/digestSchedule';
 
 /**
  * Fondation technique Phase 1 — Architecture hybride Base de données + Mémoire + IA
@@ -287,6 +290,21 @@ export interface AssistantBuildParams {
 }
 
 export function generateContextualAssistantReply(params: AssistantBuildParams): AiMessage {
+  try {
+    return generateContextualAssistantReplyInternal(params);
+  } catch {
+    return {
+      id: `ai-err-${Date.now()}`,
+      sender: 'assistant',
+      timestamp: '',
+      executionMode: 'structured_function',
+      sources: ['Assistant BOUTIKA AI'],
+      text: 'Désolé, une erreur inattendue s’est produite lors de l’analyse de votre demande. Vérifiez votre message et réessayez.',
+    };
+  }
+}
+
+function generateContextualAssistantReplyInternal(params: AssistantBuildParams): AiMessage {
   const {
     rawQuery,
     boutique,
@@ -326,6 +344,42 @@ export function generateContextualAssistantReply(params: AssistantBuildParams): 
       executionMode: 'structured_function',
       sources: [`Périmètre métier exclusif · ${boutique.name}`],
       text: `Je suis exclusivement spécialisé dans le domaine du commerce et la gestion de votre boutique (${boutique.name}). Je ne traite pas les questions hors commerce.\n\nVoici ce que je peux faire pour vous :\n• Suivre vos ventes, encaissements (Orange Money, Moov Money, Espèces) et clôture du jour.\n• Calculer vos marges par produit, vos dépenses et votre bénéfice net.\n• Gérer vos stocks, alertes de rupture, commandes clients et fournisseurs.\n• Rédiger des messages commerciaux pour vos clients et retenir vos règles de boutique.`,
+    };
+  }
+
+  // 0b. Intention Bilan (0 crédit IA, calculs exacts via computeBilan)
+  if (/\bbilan\b/.test(q)) {
+    const today = todayKey(now);
+    const parsedPeriod = parseBilanRequest(rawQuery, today);
+    if (!parsedPeriod) {
+      return {
+        id: `ai-${Date.now()}`,
+        sender: 'assistant',
+        timestamp: nowTime,
+        executionMode: 'structured_function',
+        sources: ['Ventes', 'Dépenses', 'Produits'],
+        text: `Pour quelle période souhaitez-vous consulter le bilan de ${boutique.name} ?`,
+        bilanChoices: ['day', 'month', 'year'],
+      };
+    }
+    const scopedSalesAll = sales.filter((s) => s.boutiqueId === boutique.id);
+    const report = computeBilan(parsedPeriod, {
+      sales: scopedSalesAll,
+      expenses: scopedExpenses,
+      products: scopedProducts,
+    });
+    const partialNote =
+      report.unknownCostLines > 0
+        ? ` (bénéfice partiel : ${report.unknownCostLines} ligne(s) sans prix d'achat)`
+        : '';
+    return {
+      id: `ai-${Date.now()}`,
+      sender: 'assistant',
+      timestamp: nowTime,
+      executionMode: 'structured_function',
+      sources: ['Ventes', 'Dépenses', 'Produits'],
+      bilanReport: report,
+      text: `Bilan (${report.label}) pour ${boutique.name} :\n• Ventes : ${formatBilanFCFA(report.revenue)} (${report.salesCount} vente(s))\n• Marge brute : ${formatBilanFCFA(report.grossMargin)}${partialNote}\n• Dépenses : ${formatBilanFCFA(report.expenses)}\n• Bénéfice estimé : ${report.netProfit >= 0 ? '+' : ''}${formatBilanFCFA(report.netProfit)}\n\nDonnées locales à jour le ${freshnessStamp}.`,
     };
   }
 
