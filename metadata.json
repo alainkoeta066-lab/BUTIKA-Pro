@@ -1,0 +1,6 @@
+{
+  "name": "BOUTIKA AI",
+  "description": "Assistant commercial intelligent et plateforme SaaS de gestion de boutique pour le Burkina Faso et l'Afrique francophone.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

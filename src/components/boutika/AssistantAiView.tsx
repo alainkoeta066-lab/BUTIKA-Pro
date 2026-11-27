@@ -1,0 +1,857 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bot,
+  Brain,
+  Check,
+  Copy,
+  Database,
+  Gauge,
+  MessageSquarePlus,
+  Pencil,
+  Search,
+  Send,
+  Store,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { generateContextualAssistantReply } from '../../services/aiMemoryArchitecture';
+import {
+  AiConversationThread,
+  AiMessage,
+  AiPendingAction,
+  AiUsageLogEntry,
+  BoutikaClient,
+  BoutikaExpense,
+  BoutikaOrder,
+  BoutikaProduct,
+  BoutikaSale,
+  BoutiqueMemoryCategory,
+  BoutiqueMemoryEntry,
+  BoutiqueProfile,
+  BoutiqueSupplier,
+  StockMovement,
+  SubscriptionPlan,
+} from '../../types/boutika';
+import { BoutiqueMemoryPanel } from './BoutiqueMemoryPanel';
+
+interface Props {
+  boutique: BoutiqueProfile;
+  currentPlan: SubscriptionPlan;
+  isOnline: boolean;
+  isSimulatedOffline: boolean;
+  onToggleSimulatedOffline: () => void;
+  products: BoutikaProduct[];
+  sales: BoutikaSale[];
+  orders: BoutikaOrder[];
+  clients: BoutikaClient[];
+  expenses: BoutikaExpense[];
+  movements: StockMovement[];
+  suppliers: BoutiqueSupplier[];
+  memories: BoutiqueMemoryEntry[];
+  conversations: AiConversationThread[];
+  usageLogs: AiUsageLogEntry[];
+  onCreateConversation: () => string;
+  onRenameConversation: (id: string, title: string) => void;
+  onAppendMessages: (
+    conversationId: string,
+    newMessages: AiMessage[],
+    usageLog?: Omit<AiUsageLogEntry, 'id' | 'boutiqueId'>,
+  ) => void;
+  onResolvePendingAction: (
+    conversationId: string,
+    messageId: string,
+    decision: 'confirmed' | 'cancelled',
+    action: AiPendingAction,
+  ) => void;
+  onAddMemory: (entry: {
+    category: BoutiqueMemoryCategory;
+    title: string;
+    content: string;
+    fileName?: string;
+    fileType?: 'PDF' | 'Catalogue' | 'Liste de prix' | 'Note fournisseur';
+  }) => void;
+  onUpdateMemory: (id: string, patch: { title: string; content: string }) => void;
+  onToggleArchiveMemory: (id: string) => void;
+  onDeleteMemory: (id: string) => void;
+}
+
+type PromptTheme = 'all' | 'sales' | 'margins' | 'stock' | 'clients';
+
+const COMMERCE_PROMPTS: { theme: Exclude<PromptTheme, 'all'>; label: string }[] = [
+  {
+    theme: 'sales',
+    label: 'Fais le bilan exact de mes ventes et de mon bénéfice net.',
+  },
+  {
+    theme: 'sales',
+    label: 'Détaille mes encaissements Orange Money, Moov Money et Espèces.',
+  },
+  {
+    theme: 'sales',
+    label: 'Quel est mon produit le plus vendu depuis le début de mon activité ?',
+  },
+  {
+    theme: 'margins',
+    label: 'Calcule mes marges par produit et mon résultat net.',
+  },
+  {
+    theme: 'margins',
+    label: 'Quel est le total de mes dépenses par catégorie ?',
+  },
+  {
+    theme: 'margins',
+    label: 'Ajoute une dépense de 3 000 F CFA pour le transport des colis.',
+  },
+  {
+    theme: 'stock',
+    label: 'Quelles marchandises dois-je renouveler en priorité ?',
+  },
+  {
+    theme: 'stock',
+    label: 'Quel fournisseur m’a livré mes derniers pagnes ?',
+  },
+  {
+    theme: 'stock',
+    label: 'Fais le point sur les commandes en cours à livrer.',
+  },
+  {
+    theme: 'clients',
+    label: 'Quels clients achètent régulièrement chez moi ?',
+  },
+  {
+    theme: 'clients',
+    label: 'Rédige un message WhatsApp client pour 2 Pagne Wax Prestige.',
+  },
+  {
+    theme: 'clients',
+    label: 'À partir de maintenant, toutes les livraisons dans le centre-ville coûtent 1 000 F CFA.',
+  },
+];
+
+const THEME_TABS: { id: PromptTheme; label: string }[] = [
+  { id: 'all', label: 'Tout' },
+  { id: 'sales', label: 'Ventes & Caisse' },
+  { id: 'margins', label: 'Marges & Frais' },
+  { id: 'stock', label: 'Stock & Commandes' },
+  { id: 'clients', label: 'Clients & Règles' },
+];
+
+type AssistantSubTab = 'chat' | 'memory' | 'quotas';
+
+export const AssistantAiView: React.FC<Props> = ({
+  boutique,
+  currentPlan,
+  isOnline,
+  isSimulatedOffline,
+  onToggleSimulatedOffline,
+  products,
+  sales,
+  orders,
+  clients,
+  expenses,
+  movements,
+  suppliers,
+  memories,
+  conversations,
+  usageLogs,
+  onCreateConversation,
+  onRenameConversation,
+  onAppendMessages,
+  onResolvePendingAction,
+  onAddMemory,
+  onUpdateMemory,
+  onToggleArchiveMemory,
+  onDeleteMemory,
+}) => {
+  const [subTab, setSubTab] = useState<AssistantSubTab>('chat');
+  const [language, setLanguage] = useState<'fr' | 'mos' | 'dyu'>('fr');
+  const [activeConvId, setActiveConvId] = useState<string>(conversations[0]?.id || '');
+  const [convSearch, setConvSearch] = useState('');
+  const [promptTheme, setPromptTheme] = useState<PromptTheme>('all');
+  const [input, setInput] = useState('');
+  const [renamingConvId, setRenamingConvId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  const activeMemoriesCount = useMemo(
+    () => memories.filter((m) => m.boutiqueId === boutique.id && !m.archived).length,
+    [memories, boutique.id],
+  );
+
+  const creditsUsedThisMonth = useMemo(
+    () => usageLogs.reduce((sum, u) => sum + u.creditsUsed, 0),
+    [usageLogs],
+  );
+  const quotaLimit = Math.max(1, currentPlan.aiMonthlyQuota || 150);
+  const quotaPct = Math.min(100, Math.round((creditsUsedThisMonth / quotaLimit) * 100));
+  const quotaExhausted = creditsUsedThisMonth >= quotaLimit;
+
+  const filteredConversations = useMemo(() => {
+    const q = convSearch.trim().toLowerCase();
+    return conversations.filter((c) => {
+      if (!q) return true;
+      return (
+        c.title.toLowerCase().includes(q) ||
+        c.messages.some((m) => m.text.toLowerCase().includes(q))
+      );
+    });
+  }, [conversations, convSearch]);
+
+  const activeConversation =
+    conversations.find((c) => c.id === activeConvId) || conversations[0];
+
+  const visiblePrompts = useMemo(
+    () =>
+      promptTheme === 'all'
+        ? COMMERCE_PROMPTS.slice(0, 6)
+        : COMMERCE_PROMPTS.filter((p) => p.theme === promptTheme),
+    [promptTheme],
+  );
+
+  const canSendAi = isOnline && !quotaExhausted;
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [activeConversation?.id, activeConversation?.messages.length]);
+
+  const handleNewConversation = () => {
+    const newId = onCreateConversation();
+    setActiveConvId(newId);
+    setSubTab('chat');
+  };
+
+  const handleCopyReply = async (msgId: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMessageId(msgId);
+      setTimeout(() => {
+        setCopiedMessageId((prev) => (prev === msgId ? null : prev));
+      }, 1800);
+    } catch {
+      // Clipboard indisponible dans certains navigateurs restreints
+    }
+  };
+
+  const handleSend = (textToSend?: string) => {
+    if (!canSendAi || !activeConversation) return;
+    const content = (textToSend ?? input).trim();
+    if (!content) return;
+
+    const nowTime = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(
+      new Date(),
+    );
+
+    const userMsg: AiMessage = {
+      id: `usr-${Date.now()}`,
+      sender: 'merchant',
+      text: content,
+      timestamp: nowTime,
+    };
+
+    const reply = generateContextualAssistantReply({
+      rawQuery: content,
+      boutique,
+      products,
+      sales,
+      orders,
+      clients,
+      expenses,
+      movements,
+      suppliers,
+      memories,
+    });
+
+    const isStructured = reply.executionMode === 'structured_function';
+    onAppendMessages(activeConversation.id, [userMsg, reply], {
+      date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      queryLabel: content.length > 62 ? `${content.slice(0, 59)}…` : content,
+      mode: isStructured ? 'Fonction structurée (0 crédit IA)' : 'Synthèse IA (1 crédit)',
+      creditsUsed: isStructured ? 0 : 1,
+    });
+
+    if (!textToSend) setInput('');
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Bandeau d'état Connexion, Spécialisation Commerce, Mémoire Active, Quota et Langue */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+          <div className="flex items-center gap-2">
+            {isOnline ? (
+              <Wifi className="w-4 h-4 text-emerald-600 shrink-0" />
+            ) : (
+              <WifiOff className="w-4 h-4 text-red-600 shrink-0" />
+            )}
+            <span className={`font-semibold ${isOnline ? 'text-emerald-700' : 'text-red-700'}`}>
+              {isOnline ? 'En ligne · IA disponible' : 'Hors ligne · IA désactivée'}
+            </span>
+          </div>
+
+          <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+            |
+          </span>
+
+          <div className="flex items-center gap-1.5 text-[#080E1E] font-semibold">
+            <Store className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>Spécialisé 100 % Commerce</span>
+          </div>
+
+          <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+            |
+          </span>
+
+          <div className="flex items-center gap-2 text-slate-700">
+            <Brain className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>
+              Mémoire :{' '}
+              <strong className="font-mono tabular-nums">{activeMemoriesCount}</strong> règles ·{' '}
+              <strong className="font-mono tabular-nums">{products.length}</strong> produits
+            </span>
+          </div>
+
+          <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+            |
+          </span>
+
+          <div className="flex items-center gap-2 text-slate-700">
+            <Gauge className="w-4 h-4 text-amber-600 shrink-0" />
+            <span className="font-mono tabular-nums">
+              Quota {currentPlan.name.replace('Formule ', '')} : {creditsUsedThisMonth}/{quotaLimit}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onToggleSimulatedOffline}
+            className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              isSimulatedOffline
+                ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100'
+            }`}
+          >
+            {isSimulatedOffline ? 'Rétablir connexion (Test)' : 'Simuler hors ligne (Test)'}
+          </button>
+
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setLanguage('fr')}
+              className={`px-2.5 py-1 text-xs font-semibold rounded whitespace-nowrap shrink-0 ${
+                language === 'fr' ? 'bg-[#080E1E] text-white' : 'text-slate-600'
+              }`}
+            >
+              Français
+            </button>
+            <button
+              type="button"
+              onClick={() => setLanguage('mos')}
+              className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                language === 'mos' ? 'bg-[#080E1E] text-white' : 'text-slate-500'
+              }`}
+            >
+              Mooré (bientôt)
+            </button>
+            <button
+              type="button"
+              onClick={() => setLanguage('dyu')}
+              className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 ${
+                language === 'dyu' ? 'bg-[#080E1E] text-white' : 'text-slate-500'
+              }`}
+            >
+              Dioula (bientôt)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Indicateur obligatoire en mode hors ligne */}
+      {!isOnline && (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-start gap-3 text-xs text-red-900"
+        >
+          <WifiOff className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-bold text-sm">
+              Assistant IA indisponible : connexion Internet requise
+            </p>
+            <p>
+              Les fonctions de conversation IA sont temporairement désactivées. Vos conversations enregistrées sont conservées et la gestion commerciale (ventes, produits, stocks, dépenses) continue de fonctionner hors ligne. L’assistant se réactivera automatiquement au retour de la connexion.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {language !== 'fr' && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+          Le support vocal et textuel en <strong>{language === 'mos' ? 'Mooré' : 'Dioula'}</strong> est prévu dans l’architecture Phase 5. Les démonstrations actuelles utilisent le français.
+        </div>
+      )}
+
+      {/* Onglets principaux : Conversations / Mémoire permanente / Quotas & Coûts */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setSubTab('chat')}
+            className={`px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 ${
+              subTab === 'chat' ? 'bg-white text-[#080E1E] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            Conversations ({conversations.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('memory')}
+            className={`px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 ${
+              subTab === 'memory' ? 'bg-white text-[#080E1E] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            Mémoire permanente ({activeMemoriesCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('quotas')}
+            className={`px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 ${
+              subTab === 'quotas' ? 'bg-white text-[#080E1E] shadow-sm' : 'text-slate-600'
+            }`}
+          >
+            Quotas &amp; Historique IA
+          </button>
+        </div>
+
+        <p className="text-[11px] text-slate-500">
+          Périmètre strict : ventes, caisse, marges, stocks, fournisseurs, dépenses et relation client
+        </p>
+      </div>
+
+      {/* VUE 1 : CONVERSATIONS */}
+      {subTab === 'chat' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* Colonne gauche : Historique, Recherche & Nouvelle conversation */}
+          <aside className="lg:col-span-4 xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+            <button
+              type="button"
+              onClick={handleNewConversation}
+              className="w-full py-2.5 min-h-[42px] px-3 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+            >
+              <MessageSquarePlus className="w-4 h-4 shrink-0" />
+              <span>Nouvelle conversation</span>
+            </button>
+
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={convSearch}
+                onChange={(e) => setConvSearch(e.target.value)}
+                placeholder="Rechercher dans l’historique..."
+                className="w-full pl-8 pr-3 py-2 text-xs rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+
+            <div className="space-y-1.5 max-h-[360px] overflow-y-auto pr-0.5">
+              {filteredConversations.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-500">
+                  Aucune conversation trouvée.
+                </p>
+              ) : (
+                filteredConversations.map((conv) => {
+                  const selected = conv.id === activeConversation?.id;
+                  const isRenaming = renamingConvId === conv.id;
+                  return (
+                    <div
+                      key={conv.id}
+                      className={`rounded-xl border p-2.5 transition-colors ${
+                        selected
+                          ? 'border-blue-600 bg-blue-50/70'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {isRenaming ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (renameDraft.trim()) {
+                              onRenameConversation(conv.id, renameDraft.trim());
+                            }
+                            setRenamingConvId(null);
+                          }}
+                          className="flex items-center gap-1"
+                        >
+                          <input
+                            type="text"
+                            value={renameDraft}
+                            onChange={(e) => setRenameDraft(e.target.value)}
+                            className="flex-1 px-2 py-1 text-xs rounded border border-slate-300 bg-white"
+                            autoFocus
+                          />
+                          <button
+                            type="submit"
+                            className="p-1 text-emerald-700"
+                            aria-label="Valider le nom"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </form>
+                      ) : (
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setActiveConvId(conv.id)}
+                            className="flex-1 text-left min-w-0"
+                          >
+                            <p className="text-xs font-semibold text-[#080E1E] truncate">
+                              {conv.title}
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
+                              {conv.messages.length} msg · {conv.updatedAt.slice(5, 16)}
+                            </p>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenamingConvId(conv.id);
+                              setRenameDraft(conv.title);
+                            }}
+                            title="Renommer"
+                            className="p-1 text-slate-400 hover:text-blue-600 shrink-0"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('memory')}
+              className="w-full py-2 px-3 text-xs font-medium text-[#080E1E] bg-slate-100 hover:bg-slate-200 rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Database className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>Consulter la mémoire ({activeMemoriesCount})</span>
+            </button>
+          </aside>
+
+          {/* Zone centrale : Fil actif */}
+          <div className="lg:col-span-8 xl:col-span-6 rounded-2xl border border-slate-200 bg-white flex flex-col h-[580px]">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-[#080E1E] text-amber-400 flex items-center justify-center shrink-0">
+                  <Bot className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-display font-bold text-[#080E1E] truncate">
+                    {activeConversation?.title || 'Assistant Commerce BOUTIKA AI'}
+                  </p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    Conseiller commerce exclusif · {boutique.name} ({boutique.id})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('memory')}
+                className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap shrink-0"
+              >
+                Gérer les souvenirs
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              {activeConversation?.messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${
+                    msg.sender === 'merchant' ? 'items-end' : 'items-start'
+                  }`}
+                >
+                  <div
+                    className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-4 py-3 text-sm whitespace-pre-line leading-relaxed ${
+                      msg.sender === 'merchant'
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-slate-100 text-slate-800 border border-slate-200'
+                    }`}
+                  >
+                    {msg.text}
+
+                    {msg.pendingAction && activeConversation && (
+                      <div className="mt-3 pt-3 border-t border-slate-300/70 space-y-2.5">
+                        <p className="text-xs font-semibold text-[#080E1E]">
+                          Action commerciale proposée : {msg.pendingAction.summary}
+                        </p>
+                        {msg.actionStatus === 'pending' ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onResolvePendingAction(
+                                  activeConversation.id,
+                                  msg.id,
+                                  'confirmed',
+                                  msg.pendingAction!,
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Confirmer</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onResolvePendingAction(
+                                  activeConversation.id,
+                                  msg.id,
+                                  'cancelled',
+                                  msg.pendingAction!,
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                              <span>Annuler</span>
+                            </button>
+                          </div>
+                        ) : (
+                          <p
+                            className={`text-xs font-semibold ${
+                              msg.actionStatus === 'confirmed'
+                                ? 'text-emerald-700'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {msg.actionStatus === 'confirmed'
+                              ? 'Confirmé et enregistré pour votre boutique.'
+                              : 'Annulé par le commerçant.'}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Sources utilisées + bouton Copier pour réponses commerciales */}
+                    {msg.sender === 'assistant' && msg.sources && msg.sources.length > 0 && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-200/80 text-[11px] text-slate-500 flex items-end justify-between gap-2">
+                        <div className="space-y-0.5 min-w-0">
+                          <p>
+                            <span className="font-semibold text-slate-700">Sources :</span>{' '}
+                            {msg.sources.join(' · ')}
+                          </p>
+                          {msg.executionMode && (
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              {msg.executionMode === 'structured_function'
+                                ? 'Fonction métier exacte (0 crédit IA)'
+                                : 'Synthèse commerciale (1 crédit IA)'}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyReply(msg.id, msg.text)}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 hover:text-[#080E1E] bg-white border border-slate-200 rounded-md shrink-0 whitespace-nowrap"
+                          title="Copier la réponse"
+                        >
+                          {copiedMessageId === msg.id ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-600" />
+                              <span className="text-emerald-700">Copié</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              <span>Copier</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-400 mt-1 px-1">{msg.timestamp}</span>
+                </div>
+              ))}
+              <div ref={messagesEndRef} />
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSend();
+              }}
+              className="p-3.5 border-t border-slate-200 flex items-center gap-2"
+            >
+              <input
+                type="text"
+                disabled={!canSendAi}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={
+                  !isOnline
+                    ? 'Assistant IA indisponible : connexion Internet requise'
+                    : quotaExhausted
+                      ? 'Quota mensuel IA atteint pour cette formule'
+                      : 'Posez une question commerce (ventes, marges, caisse, stock, clients)...'
+                }
+                className="flex-1 px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              <button
+                type="submit"
+                disabled={!canSendAi}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-xl shrink-0 whitespace-nowrap"
+              >
+                <Send className="w-4 h-4" />
+                <span className="hidden sm:inline">Envoyer</span>
+              </button>
+            </form>
+          </div>
+
+          {/* Colonne droite : Suggestions métier par domaine commercial */}
+          <aside className="lg:col-span-12 xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+            <div>
+              <h3 className="text-sm font-display font-bold text-[#080E1E]">
+                Actions &amp; questions commerce
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Choisissez un thème commercial pour interroger vos données ou préparer un message client :
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+              {THEME_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPromptTheme(tab.id)}
+                  className={`px-2 py-1 text-[11px] font-semibold rounded transition-colors whitespace-nowrap shrink-0 ${
+                    promptTheme === tab.id
+                      ? 'bg-white text-[#080E1E] shadow-sm'
+                      : 'text-slate-600 hover:text-[#080E1E]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-2">
+              {visiblePrompts.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  disabled={!canSendAi}
+                  onClick={() => handleSend(item.label)}
+                  className="w-full text-left px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50 disabled:cursor-not-allowed border border-slate-200 rounded-lg transition-colors leading-snug"
+                >
+                  « {item.label} »
+                </button>
+              ))}
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 leading-relaxed">
+              Hors périmètre : les questions non commerciales (sport, météo, politique, code, etc.) sont automatiquement refusées.
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* VUE 2 : MÉMOIRE PERMANENTE (A, B, C, D) */}
+      {subTab === 'memory' && (
+        <BoutiqueMemoryPanel
+          boutique={boutique}
+          products={products}
+          sales={sales}
+          clients={clients}
+          expenses={expenses}
+          suppliers={suppliers}
+          memories={memories}
+          onAddMemory={onAddMemory}
+          onUpdateMemory={onUpdateMemory}
+          onToggleArchiveMemory={onToggleArchiveMemory}
+          onDeleteMemory={onDeleteMemory}
+        />
+      )}
+
+      {/* VUE 3 : QUOTAS & HISTORIQUE D'UTILISATION IA */}
+      {subTab === 'quotas' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
+              <p className="text-xs text-slate-500">Quota mensuel ({currentPlan.name})</p>
+              <p className="text-2xl font-display font-bold font-mono tabular-nums text-[#080E1E]">
+                {creditsUsedThisMonth} / {quotaLimit}
+              </p>
+              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-blue-600 rounded-full"
+                  style={{ width: `${quotaPct}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
+              <p className="text-xs text-slate-500">Appels économisés (Fonctions métier)</p>
+              <p className="text-2xl font-display font-bold font-mono tabular-nums text-emerald-700">
+                {usageLogs.filter((u) => u.creditsUsed === 0).length}
+              </p>
+              <p className="text-xs text-slate-500">
+                Calculs et requêtes simples traités sans consommer de crédit IA
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
+              <p className="text-xs text-slate-500">Politique de conservation mémoire</p>
+              <p className="text-base font-display font-bold text-[#080E1E]">
+                Archivage &amp; suppression contrôlée
+              </p>
+              <p className="text-xs text-slate-500">
+                Seul le contexte commercial pertinent est récupéré avant chaque réponse.
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200">
+              <h3 className="text-base font-display font-bold text-[#080E1E]">
+                Historique d’utilisation de l’IA ({boutique.name})
+              </h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
+                    <th className="py-3 px-4 font-medium">Date</th>
+                    <th className="py-3 px-4 font-medium">Requête</th>
+                    <th className="py-3 px-4 font-medium">Mode d’exécution</th>
+                    <th className="py-3 px-4 text-right font-medium">Crédits</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {usageLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-mono text-xs text-slate-500 whitespace-nowrap">
+                        {log.date}
+                      </td>
+                      <td className="py-3 px-4 text-sm text-[#080E1E]">{log.queryLabel}</td>
+                      <td className="py-3 px-4 text-xs text-slate-600">{log.mode}</td>
+                      <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
+                        {log.creditsUsed}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

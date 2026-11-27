@@ -1,0 +1,52 @@
+name: BOUTIKA AI Démo — Build Android Debug APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-android-debug:
+    name: Compiler APK de démonstration (Debug)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js 22 (requis >= 22.0.0 par Capacitor 8)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Installer Java JDK 21 (requis par @capacitor/android 8)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Installer les dépendances Node
+        run: npm install
+
+      - name: Compiler l'application web (dist/)
+        run: npm run build
+
+      - name: Synchroniser les fichiers web dans android/
+        run: npx cap sync android
+
+      - name: Rendre gradlew exécutable
+        run: chmod +x android/gradlew
+
+      - name: Compiler l'APK de débogage Android
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Publier app-debug.apk en artefact téléchargeable
+        uses: actions/upload-artifact@v4
+        with:
+          name: boutika-ai-demo-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
