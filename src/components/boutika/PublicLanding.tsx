@@ -58,10 +58,10 @@ export const PublicLanding: React.FC<Props> = ({
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   return (
-    <div className="min-h-screen bg-white text-slate-900">
+    <div className="min-h-screen bg-white text-slate-900 overflow-x-hidden">
       {/* A. Barre de navigation (3-zone contract) */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
           <a href="#accueil" className="whitespace-nowrap shrink-0">
             <BoutikaLogo />
           </a>
@@ -88,18 +88,18 @@ export const PublicLanding: React.FC<Props> = ({
             </button>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => onStartAuth('register', 'standard')}
-              className="px-4 py-2.5 min-h-[42px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-4 py-2 sm:py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               Créer ma boutique
             </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="lg:hidden min-h-[42px] min-w-[42px] flex items-center justify-center rounded-lg border border-slate-200 text-slate-700"
+              className="lg:hidden min-h-[42px] min-w-[42px] flex items-center justify-center rounded-lg border border-slate-200 text-slate-700 shrink-0"
               aria-label="Menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -147,6 +147,28 @@ export const PublicLanding: React.FC<Props> = ({
             >
               Connexion à mon espace
             </button>
+            <div className="pt-2 border-t border-slate-200 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onEnterMerchantDemo();
+                }}
+                className="w-full py-2.5 px-3 min-h-[42px] text-xs font-semibold text-white bg-[#080E1E] rounded-lg text-center"
+              >
+                Ouvrir démo Commerçant
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onEnterAdminDemo();
+                }}
+                className="w-full py-2.5 px-3 min-h-[42px] text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-300 rounded-lg text-center"
+              >
+                Ouvrir démo Admin Générale
+              </button>
+            </div>
           </div>
         )}
       </header>

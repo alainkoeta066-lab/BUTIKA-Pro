@@ -3,14 +3,17 @@ import { Check, Info, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
 import { formatFCFA, slugifyBoutique } from '../../data/boutikaSeed';
 import {
   BoutikaExpense,
+  BoutikaOrder,
   BoutikaProduct,
   BoutikaSale,
   BoutiqueProfile,
   DigestLogEntry,
   DigestLogStatus,
+  OwnerProfileRecord,
   PaymentMethodBF,
   PlanId,
   SessionRecord,
+  StockMovement,
   SubscriptionPayment,
   SubscriptionPlan,
   SubscriptionRecord,
@@ -19,6 +22,7 @@ import {
 import { BoutiqueEmblem } from './BoutikaLogo';
 import { BilanCenter } from './BilanCenter';
 import { DailyDigestPanel } from './DailyDigestPanel';
+import { OwnerSecurityPanel } from './OwnerSecurityPanel';
 import { DateKey } from '../../utils/bilan';
 import { DailyDigestSettings } from '../../utils/digestSchedule';
 import { calculateBoutiqueFinancials } from '../../utils/finance';
@@ -29,9 +33,22 @@ export const ReportsView: React.FC<{
   products: BoutikaProduct[];
   sales: BoutikaSale[];
   expenses: BoutikaExpense[];
+  orders?: BoutikaOrder[];
+  movements?: StockMovement[];
+  ownerName?: string;
   today: DateKey;
   digestRecipientPhone?: string;
-}> = ({ boutique, products, sales, expenses, today, digestRecipientPhone }) => {
+}> = ({
+  boutique,
+  products,
+  sales,
+  expenses,
+  orders,
+  movements,
+  ownerName,
+  today,
+  digestRecipientPhone,
+}) => {
   const validSales = useMemo(() => sales.filter((s) => s.status === 'Validée'), [sales]);
   const financials = useMemo(
     () => calculateBoutiqueFinancials(sales, products, expenses),
@@ -68,6 +85,9 @@ export const ReportsView: React.FC<{
         products={products}
         sales={sales}
         expenses={expenses}
+        orders={orders}
+        movements={movements}
+        ownerName={ownerName}
         today={today}
         recipientPhone={digestRecipientPhone}
       />
@@ -180,6 +200,13 @@ export const BoutiqueSettingsView: React.FC<{
   today: DateKey;
   digestSettings: DailyDigestSettings;
   digestLogs: DigestLogEntry[];
+  ownerProfile: OwnerProfileRecord;
+  subscription: SubscriptionRecord;
+  currentPlan: SubscriptionPlan;
+  subscriptionPayments: SubscriptionPayment[];
+  creditsUsedThisMonth: number;
+  onSaveOwnerProfile: (nextOwner: OwnerProfileRecord, syncWhatsAppPhone: string) => void;
+  onGoToSubscription: () => void;
   onSaveBoutique: (next: BoutiqueProfile) => void;
   onRevokeOtherSessions: () => void;
   onChangeDigestSettings: (next: DailyDigestSettings) => void;
@@ -200,6 +227,13 @@ export const BoutiqueSettingsView: React.FC<{
   today,
   digestSettings,
   digestLogs,
+  ownerProfile,
+  subscription,
+  currentPlan,
+  subscriptionPayments,
+  creditsUsedThisMonth,
+  onSaveOwnerProfile,
+  onGoToSubscription,
   onSaveBoutique,
   onRevokeOtherSessions,
   onChangeDigestSettings,
@@ -231,6 +265,22 @@ export const BoutiqueSettingsView: React.FC<{
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="lg:col-span-12">
+        <OwnerSecurityPanel
+          boutique={boutique}
+          ownerProfile={ownerProfile}
+          subscription={subscription}
+          currentPlan={currentPlan}
+          subscriptionPayments={subscriptionPayments}
+          creditsUsedThisMonth={creditsUsedThisMonth}
+          today={today}
+          digestSettings={digestSettings}
+          onSaveOwnerProfile={onSaveOwnerProfile}
+          onChangeDigestSettings={onChangeDigestSettings}
+          onGoToSubscription={onGoToSubscription}
+        />
+      </div>
+
       <form
         onSubmit={handleSubmit}
         className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-5"
@@ -527,7 +577,29 @@ export const SubscriptionView: React.FC<{
             </h2>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="sm:hidden divide-y divide-slate-100">
+            {payments.map((pay) => (
+              <div key={pay.id} className="p-4 space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#080E1E] break-words">{pay.planName}</p>
+                    <p className="text-xs text-slate-600">{pay.provider}</p>
+                  </div>
+                  <span className="font-mono text-sm font-bold tabular-nums text-[#080E1E] shrink-0">
+                    {formatFCFA(pay.amountFCFA)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-mono text-slate-500">
+                    {pay.date} · {pay.reference}
+                  </span>
+                  <span className="font-semibold text-emerald-700 shrink-0">{pay.status}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead>
                 <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">

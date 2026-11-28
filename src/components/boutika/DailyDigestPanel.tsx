@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BellRing, Check, Copy, Info, MessageCircle, Play, RotateCcw } from 'lucide-react';
+import { AlertTriangle, BellRing, Check, Copy, Info, MessageCircle, Play, RotateCcw, Smartphone } from 'lucide-react';
 import {
   BoutikaExpense,
   BoutikaProduct,
@@ -10,7 +10,10 @@ import {
 } from '../../types/boutika';
 import { computeBilan, DateKey } from '../../utils/bilan';
 import { DailyDigestSettings, digestPeriods, isValidTime } from '../../utils/digestSchedule';
+import { parseChromeMajor } from '../../utils/webviewCompat';
 import { buildWhatsAppLink, formatBilanMessage, normalizeBfPhone } from '../../utils/whatsapp';
+
+const DEMO_APP_VERSION = '1.0 (Démo)';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -50,6 +53,10 @@ export const DailyDigestPanel: React.FC<Props> = ({
   const phoneNormalized = normalizeBfPhone(settings.recipientPhone);
   const phoneValid = phoneNormalized !== null;
   const timeValid = isValidTime(settings.time);
+  const chromeMajor = useMemo(
+    () => parseChromeMajor(typeof navigator !== 'undefined' ? navigator.userAgent : ''),
+    [],
+  );
 
   const previewData = useMemo(() => {
     const scopedSales = sales.filter((s) => s.boutiqueId === boutique.id);
@@ -320,6 +327,47 @@ export const DailyDigestPanel: React.FC<Props> = ({
             >
               Annuler
             </button>
+          </div>
+        )}
+      </section>
+
+      <section
+        className="rounded-2xl border p-5 space-y-3"
+        style={{ backgroundColor: '#FFFFFF', borderColor: '#E2E8F0' }}
+      >
+        <div className="flex items-center gap-2.5">
+          <Smartphone className="w-5 h-5 shrink-0" style={{ color: '#1D4ED8' }} />
+          <h2 className="text-sm font-display font-bold" style={{ color: '#080E1E' }}>
+            À propos de la démo
+          </h2>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div
+            className="rounded-xl border px-3.5 py-2.5"
+            style={{ backgroundColor: '#F8FAFC', borderColor: '#E2E8F0', color: '#080E1E' }}
+          >
+            <span style={{ color: '#475569' }}>Version de l&apos;application : </span>
+            <strong className="font-mono">{DEMO_APP_VERSION}</strong>
+          </div>
+          <div
+            className="rounded-xl border px-3.5 py-2.5"
+            style={{ backgroundColor: '#F8FAFC', borderColor: '#E2E8F0', color: '#080E1E' }}
+          >
+            <span>Moteur d&apos;affichage Chrome/WebView : </span>
+            <strong className="font-mono">
+              {chromeMajor !== null ? `version ${chromeMajor}` : 'non détecté'}
+            </strong>
+          </div>
+        </div>
+        {chromeMajor !== null && chromeMajor < 100 && (
+          <div
+            className="rounded-xl border px-3.5 py-2.5 flex items-start gap-2 text-xs font-medium"
+            style={{ backgroundColor: '#FFFBEB', borderColor: '#F59E0B', color: '#78350F' }}
+          >
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: '#B45309' }} />
+            <p>
+              Votre système est ancien : certaines couleurs peuvent mal s&apos;afficher. Mettez à jour Android System WebView.
+            </p>
           </div>
         )}
       </section>

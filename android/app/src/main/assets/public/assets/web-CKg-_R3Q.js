@@ -1,0 +1,1 @@
+import{t as e}from"./index-CVB_p9nb.js";var t=class extends e{async show(e){}async hide(e){}};export{t as SplashScreenWeb};

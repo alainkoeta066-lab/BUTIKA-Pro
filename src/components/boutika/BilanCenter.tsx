@@ -5,11 +5,20 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   MessageCircle,
+  Share2,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import { BoutikaExpense, BoutikaProduct, BoutikaSale, BoutiqueProfile } from '../../types/boutika';
+import {
+  BoutikaExpense,
+  BoutikaOrder,
+  BoutikaProduct,
+  BoutikaSale,
+  BoutiqueProfile,
+  StockMovement,
+} from '../../types/boutika';
 import {
   addDays,
   assertNever,
@@ -19,6 +28,9 @@ import {
   formatFCFA,
   previousPeriod,
 } from '../../utils/bilan';
+import { collectDailyActions } from '../../utils/boutiqueKnowledge';
+import { formatDailyActionsWhatsAppText } from '../../utils/pdfDailyActions';
+import { downloadDailyActionsPdf, shareDailyActionsPdf } from '../../utils/pdfDownloadShare';
 import { buildWhatsAppLink, formatBilanMessage } from '../../utils/whatsapp';
 
 interface Props {
@@ -26,6 +38,9 @@ interface Props {
   products: BoutikaProduct[];
   sales: BoutikaSale[];
   expenses: BoutikaExpense[];
+  orders?: BoutikaOrder[];
+  movements?: StockMovement[];
+  ownerName?: string;
   today: DateKey;
   recipientPhone?: string;
 }
@@ -76,12 +91,16 @@ export const BilanCenter: React.FC<Props> = ({
   products,
   sales,
   expenses,
+  orders = [],
+  movements = [],
+  ownerName,
   today,
   recipientPhone,
 }) => {
   const [period, setPeriod] = useState<BilanPeriod>({ kind: 'day', date: today });
   const [copied, setCopied] = useState(false);
   const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [pdfFeedback, setPdfFeedback] = useState<string | null>(null);
 
   const report = useMemo(() => {
     const scopedSales = sales.filter((s) => s.boutiqueId === boutique.id);
@@ -420,7 +439,77 @@ export const BilanCenter: React.FC<Props> = ({
           {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
           <span>{copied ? 'Copié' : 'Copier le message'}</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            const scopedSales = sales.filter((s) => s.boutiqueId === boutique.id);
+            const scopedExpenses = expenses.filter((e) => e.boutiqueId === boutique.id);
+            const scopedOrders = orders.filter((o) => o.boutiqueId === boutique.id);
+            const scopedMovements = movements.filter((m) => m.boutiqueId === boutique.id);
+            const daily = collectDailyActions(today, {
+              boutiqueName: boutique.name,
+              sales: scopedSales,
+              orders: scopedOrders,
+              movements: scopedMovements,
+              expenses: scopedExpenses,
+            });
+            const res = downloadDailyActionsPdf(daily, {
+              boutiqueName: boutique.name,
+              ownerName: ownerName || boutique.ownerName,
+              city: boutique.city,
+              whatsappPhone: targetPhone,
+              generatedAtStamp: today,
+              isDemo: true,
+            });
+            setPdfFeedback(res.message);
+          }}
+          className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#080E1E] hover:bg-slate-800 rounded-xl"
+        >
+          <Download className="w-4 h-4" />
+          <span>PDF actions du jour</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            const scopedSales = sales.filter((s) => s.boutiqueId === boutique.id);
+            const scopedExpenses = expenses.filter((e) => e.boutiqueId === boutique.id);
+            const scopedOrders = orders.filter((o) => o.boutiqueId === boutique.id);
+            const scopedMovements = movements.filter((m) => m.boutiqueId === boutique.id);
+            const daily = collectDailyActions(today, {
+              boutiqueName: boutique.name,
+              sales: scopedSales,
+              orders: scopedOrders,
+              movements: scopedMovements,
+              expenses: scopedExpenses,
+            });
+            const waSummary = formatDailyActionsWhatsAppText(daily, { isDemo: true });
+            void shareDailyActionsPdf(
+              daily,
+              {
+                boutiqueName: boutique.name,
+                ownerName: ownerName || boutique.ownerName,
+                city: boutique.city,
+                whatsappPhone: targetPhone,
+                generatedAtStamp: today,
+                isDemo: true,
+              },
+              waSummary,
+            ).then((res) => setPdfFeedback(res.message));
+          }}
+          className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl"
+        >
+          <Share2 className="w-4 h-4" />
+          <span>Partager PDF WhatsApp</span>
+        </button>
       </div>
+
+      {pdfFeedback && (
+        <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+          {pdfFeedback}
+        </p>
+      )}
     </section>
   );
 };

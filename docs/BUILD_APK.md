@@ -65,6 +65,22 @@ Cette méthode utilise les serveurs gratuits de GitHub pour compiler l'APK : vou
 
 ---
 
+## Recompiler proprement l'APK et mettre à jour sur téléphone
+
+1. **Avant chaque génération d'APK**, exécutez dans l'ordre :
+   ```powershell
+   npm install
+   npm run build
+   npx cap sync android
+   ```
+   *(Le script `npm run build` vérifie automatiquement avec `scripts/check-css-compat.mjs` que le CSS généré ne contient ni `oklch(`, ni `dvh`/`svh`/`lvh`, ni `:has(` incompatibles avec d'anciens moteurs Android WebView.)*
+2. **Dans Android Studio (si Option B)** : lancez **Build → Clean Project**, puis **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
+3. **Remplacer l'ancienne APK sur le téléphone** :
+   - Si Android refuse la mise à jour (*« Application non installée / conflit de signature »*, par exemple entre un build GitHub Actions et un build PC), **désinstallez d'abord l'ancienne version `BOUTIKA AI Démo`** puis installez le nouvel `app-debug.apk`.
+   - **Attention — perte des données locales de démo :** la désinstallation efface les modifications enregistrées localement sur le téléphone (`localStorage`, profil propriétaire, ventes ou dépenses saisies pendant les tests) et remet les données fictives de départ.
+
+---
+
 ## Signature de production (Porte 3 — documentation uniquement)
 
 **Ne générez aucun keystore maintenant.** En Porte 3 (après « GO MVP » et validation du modèle) :

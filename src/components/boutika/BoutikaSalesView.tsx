@@ -259,7 +259,49 @@ export const BoutikaSalesView: React.FC<Props> = ({
           </h2>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="sm:hidden divide-y divide-slate-100">
+          {sales.map((s) => (
+            <div key={s.id} className="p-4 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#080E1E] break-words">{s.clientName}</p>
+                  <p className="text-[11px] font-mono text-slate-500">
+                    {s.id} · {s.createdAt}
+                  </p>
+                </div>
+                <span className="font-mono text-sm font-bold tabular-nums text-[#080E1E] shrink-0">
+                  {formatFCFA(s.total)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="text-slate-600">{s.paymentMethod}</span>
+                  <span
+                    className={`font-semibold ${
+                      s.status === 'Validée' ? 'text-emerald-700' : 'text-red-600'
+                    }`}
+                  >
+                    {s.status}
+                  </span>
+                </div>
+                {s.status === 'Validée' ? (
+                  <button
+                    type="button"
+                    onClick={() => onCancelSale(s.id, 'Annulation commerçant avec retour stock')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-600 border border-red-200 bg-red-50 hover:bg-red-100 rounded-lg"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Annuler</span>
+                  </button>
+                ) : (
+                  <span className="text-[11px] text-slate-400">Tracée</span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead>
               <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">

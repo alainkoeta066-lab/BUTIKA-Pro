@@ -1,14 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import {
-  ArrowLeft,
-  Check,
-  CreditCard,
-  Info,
-  Shield,
-  Sliders,
-  Store,
-  Users,
-} from 'lucide-react';
+import { Check } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
 import {
   AdminMerchantRecord,
@@ -17,7 +8,6 @@ import {
   PlatformPaymentRecord,
   SubscriptionPlan,
 } from '../../types/boutika';
-import { BoutikaLogo } from './BoutikaLogo';
 
 interface Props {
   plans: SubscriptionPlan[];
@@ -31,6 +21,14 @@ interface Props {
 }
 
 type AdminTab = 'overview' | 'plans' | 'merchants' | 'payments' | 'settings';
+
+const NAV_TABS: { id: AdminTab; label: string }[] = [
+  { id: 'overview', label: 'Statistiques' },
+  { id: 'plans', label: 'Tarifs' },
+  { id: 'merchants', label: 'Boutiques' },
+  { id: 'payments', label: 'Paiements' },
+  { id: 'settings', label: 'Plateforme' },
+];
 
 export const AdminConsoleView: React.FC<Props> = ({
   plans,
@@ -60,104 +58,410 @@ export const AdminConsoleView: React.FC<Props> = ({
     };
   }, [merchants]);
 
-  return (
-    <div className="min-h-screen bg-slate-100 text-slate-900">
-      <header className="bg-[#080E1E] text-white border-b border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
-            <BoutikaLogo dark />
-            <span className="hidden sm:inline text-xs font-semibold text-amber-400 border-l border-slate-700 pl-4 whitespace-nowrap">
-              Administration Générale · Propriétaire
-            </span>
-          </div>
+  const statusColor = (status: AdminMerchantRecord['status']): string => {
+    if (status === 'Actif') return '#22C55E';
+    if (status === 'Suspendu' || status === 'Expiré') return '#EF4444';
+    return '#F59E0B';
+  };
 
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden md:inline text-[11px] font-medium text-slate-400">
-              Console Propriétaire SaaS
-            </span>
-            <button
-              type="button"
-              onClick={onBackToPublic}
-              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold text-[#080E1E] bg-white hover:bg-slate-100 rounded-lg whitespace-nowrap"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Site public</span>
-            </button>
-          </div>
-        </div>
+  return (
+    <div
+      className="min-h-screen flex flex-col"
+      style={{ backgroundColor: '#111113', color: '#FFFFFF' }}
+    >
+      {/* Top Bar — Editorial dark bar */}
+      <header
+        className="px-4 sm:px-8 lg:px-14 py-4 sm:py-5 flex items-center justify-between gap-4 border-b"
+        style={{ borderColor: '#2E2E32', backgroundColor: '#111113' }}
+      >
+        <span
+          className="font-editorial italic font-semibold text-2xl sm:text-[28px] tracking-tight whitespace-nowrap shrink-0"
+          style={{ color: '#FFFFFF' }}
+        >
+          Boutika AI
+        </span>
+
+        <button
+          type="button"
+          onClick={onBackToPublic}
+          className="min-h-[44px] px-3 py-2 text-xs font-semibold uppercase tracking-[0.12em] whitespace-nowrap shrink-0 rounded-sm hover:opacity-80 transition-opacity"
+          style={{ color: '#F59E0B', backgroundColor: 'transparent' }}
+        >
+          ← Site public
+        </button>
       </header>
 
-      <div className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-2 overflow-x-auto py-2">
-          {[
-            { id: 'overview', label: 'Statistiques globales', icon: <Shield className="w-4 h-4" /> },
-            { id: 'plans', label: 'Formules & Tarifs', icon: <Sliders className="w-4 h-4" /> },
-            { id: 'merchants', label: 'Commerçants & Boutiques', icon: <Users className="w-4 h-4" /> },
-            { id: 'payments', label: 'Historique paiements', icon: <CreditCard className="w-4 h-4" /> },
-            { id: 'settings', label: 'Paramètres plateforme', icon: <Store className="w-4 h-4" /> },
-          ].map((item) => (
+      {/* Navigation Pills Strip */}
+      <nav
+        aria-label="Navigation administration"
+        className="px-4 sm:px-8 lg:px-14 py-3 border-b flex items-center gap-2 sm:gap-3 overflow-x-auto"
+        style={{ backgroundColor: '#17171A', borderColor: '#2E2E32' }}
+      >
+        {NAV_TABS.map((item) => {
+          const active = tab === item.id;
+          return (
             <button
               key={item.id}
               type="button"
-              onClick={() => setTab(item.id as AdminTab)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 ${
-                tab === item.id
-                  ? 'bg-[#080E1E] text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
+              onClick={() => setTab(item.id)}
+              className="min-h-[38px] px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap shrink-0 border transition-colors"
+              style={
+                active
+                  ? {
+                      backgroundColor: '#F59E0B',
+                      color: '#111113',
+                      borderColor: '#F59E0B',
+                      fontWeight: 600,
+                    }
+                  : {
+                      backgroundColor: 'transparent',
+                      color: '#A1A1AA',
+                      borderColor: 'transparent',
+                    }
+              }
             >
-              {item.icon}
-              <span>{item.label}</span>
+              {item.label}
             </button>
-          ))}
-        </div>
-      </div>
+          );
+        })}
+      </nav>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 flex items-start gap-2.5 text-xs text-blue-950">
-          <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-          <p>
-            <strong>Espace réservé à l’administrateur général (Phase 1) :</strong> totalement séparé de l’interface commerçant. L’administrateur gère les tarifs, les suspensions et la supervision sans jamais accéder aux mots de passe privés des commerçants.
-          </p>
-        </div>
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-8 lg:px-14 py-8 sm:py-12 flex flex-col justify-between gap-10">
+        {tab === 'settings' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+            <section className="lg:col-span-6 space-y-5">
+              <h1
+                className="font-editorial font-semibold leading-none [text-wrap:balance]"
+                style={{ fontSize: 'clamp(2.5rem, 4.5vw, 4rem)', color: '#FFFFFF' }}
+              >
+                Administration.
+              </h1>
+              <p
+                className="text-sm sm:text-base leading-relaxed max-w-lg"
+                style={{ color: '#A1A1AA' }}
+              >
+                Espace réservé à l’administrateur général (Phase 1) : totalement séparé de
+                l’interface commerçant. L’administrateur gère les tarifs, les suspensions et la
+                supervision sans jamais accéder aux mots de passe privés des commerçants.
+              </p>
+            </section>
+
+            <section
+              className="lg:col-span-6 lg:max-w-[440px] lg:ml-auto w-full p-6 sm:p-8 border space-y-5"
+              style={{
+                backgroundColor: '#1C1C1E',
+                borderColor: '#2E2E32',
+                borderRadius: '2px',
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold" style={{ color: '#FFFFFF' }}>
+                  Paramètres plateforme (Phases 4 &amp; 5)
+                </h2>
+                {savedNotice && (
+                  <span
+                    className="inline-flex items-center gap-1 text-xs font-semibold shrink-0"
+                    style={{ color: '#22C55E' }}
+                  >
+                    <Check className="w-4 h-4" />
+                    Enregistré
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-ai-model"
+                    className="block text-[11px] font-semibold uppercase tracking-[0.1em]"
+                    style={{ color: '#F59E0B' }}
+                  >
+                    Modèle IA
+                  </label>
+                  <select
+                    id="admin-ai-model"
+                    value={settingsForm.selectedModel}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, selectedModel: e.target.value })
+                    }
+                    className="w-full min-h-[44px] px-3 py-2.5 text-sm border rounded"
+                    style={{
+                      backgroundColor: '#262629',
+                      borderColor: '#3A3A3F',
+                      color: '#FFFFFF',
+                    }}
+                  >
+                    <option
+                      value="gemini-2.5-flash (Recommandé · Économique — Phase 5)"
+                      style={{ backgroundColor: '#1C1C1E', color: '#FFFFFF' }}
+                    >
+                      gemini-2.5-flash (Recommandé · Économique — Phase 5)
+                    </option>
+                    <option
+                      value="gemini-2.5-pro (Analyse commerciale avancée — Phase 5)"
+                      style={{ backgroundColor: '#1C1C1E', color: '#FFFFFF' }}
+                    >
+                      gemini-2.5-pro (Analyse commerciale avancée — Phase 5)
+                    </option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="admin-retention"
+                      className="block text-[11px] font-semibold uppercase tracking-[0.1em]"
+                      style={{ color: '#F59E0B' }}
+                    >
+                      Mémoire (Mois)
+                    </label>
+                    <input
+                      id="admin-retention"
+                      type="number"
+                      min={3}
+                      max={60}
+                      value={settingsForm.retentionMonths}
+                      onChange={(e) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          retentionMonths: Math.max(3, Number(e.target.value) || 12),
+                        })
+                      }
+                      className="w-full min-h-[44px] px-3 py-2.5 text-sm font-mono tabular-nums border rounded"
+                      style={{
+                        backgroundColor: '#262629',
+                        borderColor: '#3A3A3F',
+                        color: '#FFFFFF',
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="admin-sessions"
+                      className="block text-[11px] font-semibold uppercase tracking-[0.1em]"
+                      style={{ color: '#F59E0B' }}
+                    >
+                      Sessions Max
+                    </label>
+                    <input
+                      id="admin-sessions"
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={settingsForm.maxSimultaneousSessions}
+                      onChange={(e) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          maxSimultaneousSessions: Math.max(1, Number(e.target.value) || 2),
+                        })
+                      }
+                      className="w-full min-h-[44px] px-3 py-2.5 text-sm font-mono tabular-nums border rounded"
+                      style={{
+                        backgroundColor: '#262629',
+                        borderColor: '#3A3A3F',
+                        color: '#FFFFFF',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-orange"
+                    className="block text-[11px] font-semibold uppercase tracking-[0.1em]"
+                    style={{ color: '#F59E0B' }}
+                  >
+                    Orange Money Burkina
+                  </label>
+                  <input
+                    id="admin-orange"
+                    type="text"
+                    value={settingsForm.orangeMerchantCode}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, orangeMerchantCode: e.target.value })
+                    }
+                    className="w-full min-h-[44px] px-3 py-2.5 text-sm font-mono border rounded"
+                    style={{
+                      backgroundColor: '#262629',
+                      borderColor: '#3A3A3F',
+                      color: '#FFFFFF',
+                    }}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="admin-moov"
+                    className="block text-[11px] font-semibold uppercase tracking-[0.1em]"
+                    style={{ color: '#F59E0B' }}
+                  >
+                    Moov Money / Agrégateur
+                  </label>
+                  <input
+                    id="admin-moov"
+                    type="text"
+                    value={settingsForm.moovPartnerId}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, moovPartnerId: e.target.value })
+                    }
+                    className="w-full min-h-[44px] px-3 py-2.5 text-sm font-mono border rounded"
+                    style={{
+                      backgroundColor: '#262629',
+                      borderColor: '#3A3A3F',
+                      color: '#FFFFFF',
+                    }}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdatePlatformSettings(settingsForm);
+                    setSavedNotice(true);
+                    setTimeout(() => setSavedNotice(false), 2000);
+                  }}
+                  className="w-full min-h-[46px] px-5 py-3 text-xs font-bold uppercase tracking-[0.1em] mt-2 hover:opacity-90 transition-opacity"
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    color: '#111113',
+                    borderRadius: '2px',
+                  }}
+                >
+                  Enregistrer les paramètres (Démo)
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
 
         {tab === 'overview' && (
-          <div className="space-y-6">
+          <div className="space-y-8">
+            <div className="space-y-2">
+              <h1
+                className="font-editorial font-semibold leading-none [text-wrap:balance]"
+                style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)', color: '#FFFFFF' }}
+              >
+                Statistiques globales.
+              </h1>
+              <p className="text-sm max-w-2xl" style={{ color: '#A1A1AA' }}>
+                Vue d’ensemble des boutiques inscrites, abonnements et revenus récurrents de la
+                démonstration.
+              </p>
+            </div>
+
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-1">
-                <p className="text-xs text-slate-500">Boutiques inscrites</p>
-                <p className="text-2xl font-display font-bold font-mono tabular-nums text-[#080E1E]">
+              <div
+                className="p-5 border space-y-1.5"
+                style={{ backgroundColor: '#1C1C1E', borderColor: '#2E2E32', borderRadius: '2px' }}
+              >
+                <p className="text-xs" style={{ color: '#A1A1AA' }}>
+                  Boutiques inscrites
+                </p>
+                <p
+                  className="text-2xl font-display font-bold font-mono tabular-nums"
+                  style={{ color: '#FFFFFF' }}
+                >
                   {stats.totalBoutiques}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-1">
-                <p className="text-xs text-slate-500">Abonnements actifs</p>
-                <p className="text-2xl font-display font-bold font-mono tabular-nums text-emerald-700">
+              <div
+                className="p-5 border space-y-1.5"
+                style={{ backgroundColor: '#1C1C1E', borderColor: '#2E2E32', borderRadius: '2px' }}
+              >
+                <p className="text-xs" style={{ color: '#A1A1AA' }}>
+                  Abonnements actifs
+                </p>
+                <p
+                  className="text-2xl font-display font-bold font-mono tabular-nums"
+                  style={{ color: '#22C55E' }}
+                >
                   {stats.active}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-1">
-                <p className="text-xs text-slate-500">Abonnements expirés</p>
-                <p className="text-2xl font-display font-bold font-mono tabular-nums text-amber-600">
+              <div
+                className="p-5 border space-y-1.5"
+                style={{ backgroundColor: '#1C1C1E', borderColor: '#2E2E32', borderRadius: '2px' }}
+              >
+                <p className="text-xs" style={{ color: '#A1A1AA' }}>
+                  Abonnements expirés
+                </p>
+                <p
+                  className="text-2xl font-display font-bold font-mono tabular-nums"
+                  style={{ color: '#F59E0B' }}
+                >
                   {stats.expired}
                 </p>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-1">
-                <p className="text-xs text-slate-500">Revenus récurrents (démo)</p>
-                <p className="text-2xl font-display font-bold font-mono tabular-nums text-blue-600">
+              <div
+                className="p-5 border space-y-1.5"
+                style={{ backgroundColor: '#1C1C1E', borderColor: '#2E2E32', borderRadius: '2px' }}
+              >
+                <p className="text-xs" style={{ color: '#A1A1AA' }}>
+                  Revenus récurrents (démo)
+                </p>
+                <p
+                  className="text-2xl font-display font-bold font-mono tabular-nums"
+                  style={{ color: '#FFFFFF' }}
+                >
                   {formatFCFA(stats.monthlyRev)}
                 </p>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-              <h2 className="text-base font-display font-bold text-[#080E1E]">
+            <div
+              className="border p-5 sm:p-6 space-y-4"
+              style={{ backgroundColor: '#1C1C1E', borderColor: '#2E2E32', borderRadius: '2px' }}
+            >
+              <h2 className="text-base font-display font-bold" style={{ color: '#FFFFFF' }}>
                 Aperçu rapide des boutiques sur la plateforme
               </h2>
-              <div className="overflow-x-auto">
+
+              <div className="sm:hidden divide-y" style={{ borderColor: '#2E2E32' }}>
+                {merchants.map((m) => (
+                  <div
+                    key={m.id}
+                    className="py-3 first:pt-0 last:pb-0 space-y-1.5"
+                    style={{ borderColor: '#2E2E32' }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p
+                          className="text-sm font-semibold break-words"
+                          style={{ color: '#FFFFFF' }}
+                        >
+                          {m.boutiqueName}
+                        </p>
+                        <p className="text-xs" style={{ color: '#A1A1AA' }}>
+                          {m.ownerName} · {m.city}
+                        </p>
+                      </div>
+                      <span
+                        className="font-mono text-sm font-bold tabular-nums shrink-0"
+                        style={{ color: '#FFFFFF' }}
+                      >
+                        {formatFCFA(m.monthlyRevenueFCFA)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono" style={{ color: '#A1A1AA' }}>
+                        {m.boutiqueId}
+                      </span>
+                      <span className="font-semibold" style={{ color: statusColor(m.status) }}>
+                        {m.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
-                    <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
+                    <tr
+                      className="border-b text-xs uppercase tracking-wider"
+                      style={{ borderColor: '#2E2E32', color: '#F59E0B' }}
+                    >
                       <th className="py-3 px-4 font-medium">ID Boutique</th>
                       <th className="py-3 px-4 font-medium">Boutique</th>
                       <th className="py-3 px-4 font-medium">Commerçant</th>
@@ -166,27 +470,33 @@ export const AdminConsoleView: React.FC<Props> = ({
                       <th className="py-3 px-4 text-right font-medium">Mensualité</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y" style={{ borderColor: '#2E2E32' }}>
                     {merchants.map((m) => (
-                      <tr key={m.id} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 font-mono text-xs text-slate-500">{m.boutiqueId}</td>
-                        <td className="py-3 px-4 font-semibold text-[#080E1E]">{m.boutiqueName}</td>
-                        <td className="py-3 px-4 text-slate-700">{m.ownerName}</td>
-                        <td className="py-3 px-4 text-xs text-slate-500">{m.city}</td>
+                      <tr key={m.id} style={{ borderColor: '#2E2E32' }}>
+                        <td className="py-3 px-4 font-mono text-xs" style={{ color: '#A1A1AA' }}>
+                          {m.boutiqueId}
+                        </td>
+                        <td className="py-3 px-4 font-semibold" style={{ color: '#FFFFFF' }}>
+                          {m.boutiqueName}
+                        </td>
+                        <td className="py-3 px-4" style={{ color: '#E4E4E7' }}>
+                          {m.ownerName}
+                        </td>
+                        <td className="py-3 px-4 text-xs" style={{ color: '#A1A1AA' }}>
+                          {m.city}
+                        </td>
                         <td className="py-3 px-4">
                           <span
-                            className={`text-xs font-semibold ${
-                              m.status === 'Actif'
-                                ? 'text-emerald-700'
-                                : m.status === 'Suspendu' || m.status === 'Expiré'
-                                  ? 'text-red-600'
-                                  : 'text-amber-700'
-                            }`}
+                            className="text-xs font-semibold"
+                            style={{ color: statusColor(m.status) }}
                           >
                             {m.status}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
+                        <td
+                          className="py-3 px-4 text-right font-mono font-semibold tabular-nums"
+                          style={{ color: '#FFFFFF' }}
+                        >
                           {formatFCFA(m.monthlyRevenueFCFA)}
                         </td>
                       </tr>
@@ -199,315 +509,411 @@ export const AdminConsoleView: React.FC<Props> = ({
         )}
 
         {tab === 'plans' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {plans.map((p) => (
-              <div key={p.id} className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-display font-bold text-[#080E1E]">{p.name}</h3>
-                  <span className="text-xs font-mono text-slate-500">ID : {p.id}</span>
-                </div>
+          <div className="space-y-8">
+            <div className="space-y-2">
+              <h1
+                className="font-editorial font-semibold leading-none [text-wrap:balance]"
+                style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)', color: '#FFFFFF' }}
+              >
+                Formules &amp; Tarifs.
+              </h1>
+              <p className="text-sm max-w-2xl" style={{ color: '#A1A1AA' }}>
+                Les modifications s’appliquent immédiatement sur la grille tarifaire publique.
+              </p>
+            </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Tarif (F CFA)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={500}
-                      value={p.priceFCFA}
-                      onChange={(e) =>
-                        onUpdatePlan(p.id, { priceFCFA: Math.max(0, Number(e.target.value) || 0) })
-                      }
-                      className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
-                    />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {plans.map((p) => (
+                <div
+                  key={p.id}
+                  className="border p-6 space-y-4"
+                  style={{ backgroundColor: '#1C1C1E', borderColor: '#2E2E32', borderRadius: '2px' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-display font-bold" style={{ color: '#FFFFFF' }}>
+                      {p.name}
+                    </h2>
+                    <span className="text-xs font-mono" style={{ color: '#A1A1AA' }}>
+                      ID : {p.id}
+                    </span>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Durée (jours)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={p.durationDays}
-                      onChange={(e) =>
-                        onUpdatePlan(p.id, { durationDays: Math.max(0, Number(e.target.value) || 0) })
-                      }
-                      className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Max boutiques
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={p.maxBoutiques}
-                      onChange={(e) =>
-                        onUpdatePlan(p.id, { maxBoutiques: Math.max(0, Number(e.target.value) || 0) })
-                      }
-                      className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Max produits
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={p.maxProducts}
-                      onChange={(e) =>
-                        onUpdatePlan(p.id, { maxProducts: Math.max(0, Number(e.target.value) || 0) })
-                      }
-                      className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Quota IA mensuel (requêtes / mois)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      step={50}
-                      value={p.aiMonthlyQuota}
-                      onChange={(e) =>
-                        onUpdatePlan(p.id, {
-                          aiMonthlyQuota: Math.max(0, Number(e.target.value) || 0),
-                        })
-                      }
-                      className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
-                    />
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        className="block text-[11px] font-semibold uppercase tracking-[0.08em] mb-1"
+                        style={{ color: '#F59E0B' }}
+                      >
+                        Tarif (F CFA)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={500}
+                        value={p.priceFCFA}
+                        onChange={(e) =>
+                          onUpdatePlan(p.id, { priceFCFA: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded border"
+                        style={{
+                          backgroundColor: '#262629',
+                          borderColor: '#3A3A3F',
+                          color: '#FFFFFF',
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="block text-[11px] font-semibold uppercase tracking-[0.08em] mb-1"
+                        style={{ color: '#F59E0B' }}
+                      >
+                        Durée (jours)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={p.durationDays}
+                        onChange={(e) =>
+                          onUpdatePlan(p.id, {
+                            durationDays: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded border"
+                        style={{
+                          backgroundColor: '#262629',
+                          borderColor: '#3A3A3F',
+                          color: '#FFFFFF',
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="block text-[11px] font-semibold uppercase tracking-[0.08em] mb-1"
+                        style={{ color: '#F59E0B' }}
+                      >
+                        Max boutiques
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={p.maxBoutiques}
+                        onChange={(e) =>
+                          onUpdatePlan(p.id, {
+                            maxBoutiques: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded border"
+                        style={{
+                          backgroundColor: '#262629',
+                          borderColor: '#3A3A3F',
+                          color: '#FFFFFF',
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="block text-[11px] font-semibold uppercase tracking-[0.08em] mb-1"
+                        style={{ color: '#F59E0B' }}
+                      >
+                        Max produits
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={p.maxProducts}
+                        onChange={(e) =>
+                          onUpdatePlan(p.id, {
+                            maxProducts: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded border"
+                        style={{
+                          backgroundColor: '#262629',
+                          borderColor: '#3A3A3F',
+                          color: '#FFFFFF',
+                        }}
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label
+                        className="block text-[11px] font-semibold uppercase tracking-[0.08em] mb-1"
+                        style={{ color: '#F59E0B' }}
+                      >
+                        Quota IA mensuel (requêtes / mois)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step={50}
+                        value={p.aiMonthlyQuota}
+                        onChange={(e) =>
+                          onUpdatePlan(p.id, {
+                            aiMonthlyQuota: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded border"
+                        style={{
+                          backgroundColor: '#262629',
+                          borderColor: '#3A3A3F',
+                          color: '#FFFFFF',
+                        }}
+                      />
+                    </div>
                   </div>
                 </div>
-
-                <p className="text-xs text-slate-500">
-                  Les modifications s’appliquent immédiatement sur la grille tarifaire publique.
-                </p>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
 
         {tab === 'merchants' && (
-          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200">
-              <h2 className="text-base font-display font-bold text-[#080E1E]">
-                Gestion des commerçants &amp; suspensions
-              </h2>
+          <div className="space-y-8">
+            <div className="space-y-2">
+              <h1
+                className="font-editorial font-semibold leading-none [text-wrap:balance]"
+                style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)', color: '#FFFFFF' }}
+              >
+                Commerçants &amp; Boutiques.
+              </h1>
+              <p className="text-sm max-w-2xl" style={{ color: '#A1A1AA' }}>
+                Supervision des abonnements et suspension ou réactivation en un clic.
+              </p>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
-                    <th className="py-3 px-4 font-medium">Boutique</th>
-                    <th className="py-3 px-4 font-medium">Propriétaire</th>
-                    <th className="py-3 px-4 font-medium">Téléphone</th>
-                    <th className="py-3 px-4 font-medium">Expiration</th>
-                    <th className="py-3 px-4 font-medium">Statut</th>
-                    <th className="py-3 px-4 text-right font-medium">Contrôle</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {merchants.map((m) => (
-                    <tr key={m.id} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-semibold text-[#080E1E]">{m.boutiqueName}</td>
-                      <td className="py-3 px-4 text-slate-700">{m.ownerName}</td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-500">{m.phone}</td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-500">{m.expirationDate}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`text-xs font-semibold ${
-                            m.status === 'Actif'
-                              ? 'text-emerald-700'
-                              : m.status === 'Suspendu' || m.status === 'Expiré'
-                                ? 'text-red-600'
-                                : 'text-amber-700'
-                          }`}
+
+            <div
+              className="border overflow-hidden"
+              style={{ backgroundColor: '#1C1C1E', borderColor: '#2E2E32', borderRadius: '2px' }}
+            >
+              <div className="sm:hidden divide-y" style={{ borderColor: '#2E2E32' }}>
+                {merchants.map((m) => (
+                  <div key={m.id} className="p-4 space-y-2.5" style={{ borderColor: '#2E2E32' }}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p
+                          className="text-sm font-semibold break-words"
+                          style={{ color: '#FFFFFF' }}
                         >
-                          {m.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => onToggleMerchantStatus(m.id)}
-                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg ${
-                            m.status === 'Suspendu'
-                              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                              : 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
-                          }`}
-                        >
-                          {m.status === 'Suspendu' ? 'Réactiver' : 'Suspendre'}
-                        </button>
-                      </td>
+                          {m.boutiqueName}
+                        </p>
+                        <p className="text-xs" style={{ color: '#A1A1AA' }}>
+                          {m.ownerName} · {m.phone}
+                        </p>
+                      </div>
+                      <span
+                        className="text-xs font-semibold shrink-0"
+                        style={{ color: statusColor(m.status) }}
+                      >
+                        {m.status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono" style={{ color: '#A1A1AA' }}>
+                        Exp. {m.expirationDate}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onToggleMerchantStatus(m.id)}
+                        className="px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded border"
+                        style={
+                          m.status === 'Suspendu'
+                            ? {
+                                backgroundColor: '#16A34A',
+                                color: '#FFFFFF',
+                                borderColor: '#16A34A',
+                              }
+                            : {
+                                backgroundColor: '#262629',
+                                color: '#FCA5A5',
+                                borderColor: '#7F1D1D',
+                              }
+                        }
+                      >
+                        {m.status === 'Suspendu' ? 'Réactiver' : 'Suspendre'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead>
+                    <tr
+                      className="border-b text-xs uppercase tracking-wider"
+                      style={{ borderColor: '#2E2E32', color: '#F59E0B' }}
+                    >
+                      <th className="py-3 px-4 font-medium">Boutique</th>
+                      <th className="py-3 px-4 font-medium">Propriétaire</th>
+                      <th className="py-3 px-4 font-medium">Téléphone</th>
+                      <th className="py-3 px-4 font-medium">Expiration</th>
+                      <th className="py-3 px-4 font-medium">Statut</th>
+                      <th className="py-3 px-4 text-right font-medium">Contrôle</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y" style={{ borderColor: '#2E2E32' }}>
+                    {merchants.map((m) => (
+                      <tr key={m.id} style={{ borderColor: '#2E2E32' }}>
+                        <td className="py-3 px-4 font-semibold" style={{ color: '#FFFFFF' }}>
+                          {m.boutiqueName}
+                        </td>
+                        <td className="py-3 px-4" style={{ color: '#E4E4E7' }}>
+                          {m.ownerName}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs" style={{ color: '#A1A1AA' }}>
+                          {m.phone}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs" style={{ color: '#A1A1AA' }}>
+                          {m.expirationDate}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className="text-xs font-semibold"
+                            style={{ color: statusColor(m.status) }}
+                          >
+                            {m.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <button
+                            type="button"
+                            onClick={() => onToggleMerchantStatus(m.id)}
+                            className="px-3.5 py-1.5 min-h-[36px] text-xs font-semibold rounded border"
+                            style={
+                              m.status === 'Suspendu'
+                                ? {
+                                    backgroundColor: '#16A34A',
+                                    color: '#FFFFFF',
+                                    borderColor: '#16A34A',
+                                  }
+                                : {
+                                    backgroundColor: '#262629',
+                                    color: '#FCA5A5',
+                                    borderColor: '#7F1D1D',
+                                  }
+                            }
+                          >
+                            {m.status === 'Suspendu' ? 'Réactiver' : 'Suspendre'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
 
         {tab === 'payments' && (
-          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200">
-              <h2 className="text-base font-display font-bold text-[#080E1E]">
-                Historique des paiements plateforme (F CFA)
-              </h2>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
-                    <th className="py-3 px-4 font-medium">Date</th>
-                    <th className="py-3 px-4 font-medium">Boutique</th>
-                    <th className="py-3 px-4 font-medium">Formule</th>
-                    <th className="py-3 px-4 font-medium">Opérateur</th>
-                    <th className="py-3 px-4 font-medium">Référence</th>
-                    <th className="py-3 px-4 font-medium">Statut</th>
-                    <th className="py-3 px-4 text-right font-medium">Montant</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {platformPayments.map((tx) => (
-                    <tr key={tx.id} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono text-xs text-slate-500">{tx.date}</td>
-                      <td className="py-3 px-4 font-semibold text-[#080E1E]">{tx.boutiqueName}</td>
-                      <td className="py-3 px-4 text-xs text-slate-600">{tx.planName}</td>
-                      <td className="py-3 px-4 text-xs text-slate-600">{tx.provider}</td>
-                      <td className="py-3 px-4 font-mono text-xs text-slate-500">{tx.reference}</td>
-                      <td className="py-3 px-4 text-xs font-semibold text-emerald-700">{tx.status}</td>
-                      <td className="py-3 px-4 text-right font-mono font-bold tabular-nums">
-                        {formatFCFA(tx.amountFCFA)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {tab === 'settings' && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 max-w-2xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-display font-bold text-[#080E1E]">
-                Paramètres globaux &amp; emplacements API (Phases 4 &amp; 5)
-              </h2>
-              {savedNotice && (
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                  <Check className="w-4 h-4" />
-                  Enregistré
-                </span>
-              )}
-            </div>
-
-            <div className="space-y-4 text-sm">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Modèle IA serveur (Phase 5 · aucune clé API côté frontend)
-                </label>
-                <select
-                  value={settingsForm.selectedModel}
-                  onChange={(e) =>
-                    setSettingsForm({ ...settingsForm, selectedModel: e.target.value })
-                  }
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
-                >
-                  <option value="gemini-2.5-flash (Recommandé · Économique — Phase 5)">
-                    gemini-2.5-flash (Recommandé · Économique — Phase 5)
-                  </option>
-                  <option value="gemini-2.5-pro (Analyse commerciale avancée — Phase 5)">
-                    gemini-2.5-pro (Analyse commerciale avancée — Phase 5)
-                  </option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Conservation mémoire active (mois avant archivage)
-                  </label>
-                  <input
-                    type="number"
-                    min={3}
-                    max={60}
-                    value={settingsForm.retentionMonths}
-                    onChange={(e) =>
-                      setSettingsForm({
-                        ...settingsForm,
-                        retentionMonths: Math.max(3, Number(e.target.value) || 12),
-                      })
-                    }
-                    className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Limite de sessions simultanées par compte
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={settingsForm.maxSimultaneousSessions}
-                    onChange={(e) =>
-                      setSettingsForm({
-                        ...settingsForm,
-                        maxSimultaneousSessions: Math.max(1, Number(e.target.value) || 2),
-                      })
-                    }
-                    className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Intégration Orange Money Burkina (identifiant marchand serveur)
-                </label>
-                <input
-                  type="text"
-                  value={settingsForm.orangeMerchantCode}
-                  onChange={(e) =>
-                    setSettingsForm({ ...settingsForm, orangeMerchantCode: e.target.value })
-                  }
-                  className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Intégration Moov Money / Agrégateur UEMOA (côté serveur uniquement)
-                </label>
-                <input
-                  type="text"
-                  value={settingsForm.moovPartnerId}
-                  onChange={(e) =>
-                    setSettingsForm({ ...settingsForm, moovPartnerId: e.target.value })
-                  }
-                  className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onUpdatePlatformSettings(settingsForm);
-                  setSavedNotice(true);
-                  setTimeout(() => setSavedNotice(false), 2000);
-                }}
-                className="px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+          <div className="space-y-8">
+            <div className="space-y-2">
+              <h1
+                className="font-editorial font-semibold leading-none [text-wrap:balance]"
+                style={{ fontSize: 'clamp(2.25rem, 4vw, 3.5rem)', color: '#FFFFFF' }}
               >
-                Enregistrer la configuration (Démo)
-              </button>
+                Historique des paiements.
+              </h1>
+              <p className="text-sm max-w-2xl" style={{ color: '#A1A1AA' }}>
+                Suivi des encaissements d’abonnements enregistrés en F CFA (mode démo).
+              </p>
+            </div>
+
+            <div
+              className="border overflow-hidden"
+              style={{ backgroundColor: '#1C1C1E', borderColor: '#2E2E32', borderRadius: '2px' }}
+            >
+              <div className="sm:hidden divide-y" style={{ borderColor: '#2E2E32' }}>
+                {platformPayments.map((tx) => (
+                  <div key={tx.id} className="p-4 space-y-1.5" style={{ borderColor: '#2E2E32' }}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p
+                          className="text-sm font-semibold break-words"
+                          style={{ color: '#FFFFFF' }}
+                        >
+                          {tx.boutiqueName}
+                        </p>
+                        <p className="text-xs" style={{ color: '#A1A1AA' }}>
+                          {tx.planName} · {tx.provider}
+                        </p>
+                      </div>
+                      <span
+                        className="font-mono text-sm font-bold tabular-nums shrink-0"
+                        style={{ color: '#FFFFFF' }}
+                      >
+                        {formatFCFA(tx.amountFCFA)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono" style={{ color: '#A1A1AA' }}>
+                        {tx.date} · {tx.reference}
+                      </span>
+                      <span className="font-semibold shrink-0" style={{ color: '#22C55E' }}>
+                        {tx.status}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead>
+                    <tr
+                      className="border-b text-xs uppercase tracking-wider"
+                      style={{ borderColor: '#2E2E32', color: '#F59E0B' }}
+                    >
+                      <th className="py-3 px-4 font-medium">Date</th>
+                      <th className="py-3 px-4 font-medium">Boutique</th>
+                      <th className="py-3 px-4 font-medium">Formule</th>
+                      <th className="py-3 px-4 font-medium">Opérateur</th>
+                      <th className="py-3 px-4 font-medium">Référence</th>
+                      <th className="py-3 px-4 font-medium">Statut</th>
+                      <th className="py-3 px-4 text-right font-medium">Montant</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y" style={{ borderColor: '#2E2E32' }}>
+                    {platformPayments.map((tx) => (
+                      <tr key={tx.id} style={{ borderColor: '#2E2E32' }}>
+                        <td className="py-3 px-4 font-mono text-xs" style={{ color: '#A1A1AA' }}>
+                          {tx.date}
+                        </td>
+                        <td className="py-3 px-4 font-semibold" style={{ color: '#FFFFFF' }}>
+                          {tx.boutiqueName}
+                        </td>
+                        <td className="py-3 px-4 text-xs" style={{ color: '#E4E4E7' }}>
+                          {tx.planName}
+                        </td>
+                        <td className="py-3 px-4 text-xs" style={{ color: '#E4E4E7' }}>
+                          {tx.provider}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs" style={{ color: '#A1A1AA' }}>
+                          {tx.reference}
+                        </td>
+                        <td className="py-3 px-4 text-xs font-semibold" style={{ color: '#22C55E' }}>
+                          {tx.status}
+                        </td>
+                        <td
+                          className="py-3 px-4 text-right font-mono font-bold tabular-nums"
+                          style={{ color: '#FFFFFF' }}
+                        >
+                          {formatFCFA(tx.amountFCFA)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
+
+        <footer
+          className="pt-6 border-t text-[11px] uppercase tracking-[0.2em]"
+          style={{ borderColor: '#2E2E32', color: '#71717A' }}
+        >
+          Propriétaire SaaS · Administration Générale · BF
+        </footer>
       </main>
     </div>
   );

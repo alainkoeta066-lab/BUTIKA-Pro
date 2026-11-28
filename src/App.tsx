@@ -59,6 +59,7 @@ import {
   DigestLogEntry,
   DigestLogStatus,
   MerchantSection,
+  OwnerProfileRecord,
   PaymentMethodBF,
   PlanId,
   PlatformPaymentRecord,
@@ -83,6 +84,23 @@ interface PersistedDemoState {
   memories: BoutiqueMemoryEntry[];
   digestSettings: DailyDigestSettings;
   digestLogs: DigestLogEntry[];
+  ownerProfile?: OwnerProfileRecord;
+  boutique?: BoutiqueProfile;
+  subscription?: SubscriptionRecord;
+  subscriptionPayments?: SubscriptionPayment[];
+}
+
+function defaultOwnerProfile(): OwnerProfileRecord {
+  return {
+    fullName: INITIAL_BOUTIQUE.ownerName,
+    whatsappPhone: INITIAL_BOUTIQUE.phone,
+    secondaryPhone: '',
+    email: '',
+    notes: '',
+    passwordHash: null,
+    passwordSalt: null,
+    updatedAt: '2026-11-27',
+  };
 }
 
 function defaultDigestSettings(): DailyDigestSettings {
@@ -112,8 +130,25 @@ function isDigestSettingsValue(u: unknown): u is DailyDigestSettings {
   );
 }
 
+function isOwnerProfileValue(u: unknown): u is OwnerProfileRecord {
+  if (!isPlainObj(u)) return false;
+  return (
+    typeof u.fullName === 'string' &&
+    typeof u.whatsappPhone === 'string' &&
+    typeof u.secondaryPhone === 'string' &&
+    typeof u.email === 'string' &&
+    typeof u.notes === 'string' &&
+    (u.passwordHash === null || typeof u.passwordHash === 'string') &&
+    (u.passwordSalt === null || typeof u.passwordSalt === 'string') &&
+    typeof u.updatedAt === 'string'
+  );
+}
+
 function isPersistedDemoState(u: unknown): u is PersistedDemoState {
   if (!isPlainObj(u)) return false;
+  if (u.ownerProfile !== undefined && !isOwnerProfileValue(u.ownerProfile)) {
+    return false;
+  }
   return (
     Array.isArray(u.sales) &&
     Array.isArray(u.expenses) &&
@@ -168,7 +203,7 @@ export default function App() {
       try {
         await StatusBar.setOverlaysWebView({ overlay: false });
         await StatusBar.setBackgroundColor({ color: '#080E1E' });
-        await StatusBar.setStyle({ style: Style.Light });
+        await StatusBar.setStyle({ style: Style.Dark });
       } catch {
         // Ignoré sur WebView non supporté
       }
@@ -227,10 +262,17 @@ export default function App() {
   const [platformSettings, setPlatformSettings] = useState<AiPlatformSettings>(
     INITIAL_AI_PLATFORM_SETTINGS,
   );
-  const [boutique, setBoutique] = useState<BoutiqueProfile>(INITIAL_BOUTIQUE);
-  const [subscription, setSubscription] = useState<SubscriptionRecord>(INITIAL_SUBSCRIPTION);
+  const [boutique, setBoutique] = useState<BoutiqueProfile>(
+    () => initialDemo?.boutique ?? INITIAL_BOUTIQUE,
+  );
+  const [subscription, setSubscription] = useState<SubscriptionRecord>(
+    () => initialDemo?.subscription ?? INITIAL_SUBSCRIPTION,
+  );
   const [subscriptionPayments, setSubscriptionPayments] = useState<SubscriptionPayment[]>(
-    INITIAL_SUBSCRIPTION_PAYMENTS,
+    () => initialDemo?.subscriptionPayments ?? INITIAL_SUBSCRIPTION_PAYMENTS,
+  );
+  const [ownerProfile, setOwnerProfile] = useState<OwnerProfileRecord>(
+    () => initialDemo?.ownerProfile ?? defaultOwnerProfile(),
   );
 
   const [products, setProducts] = useState<BoutikaProduct[]>(
@@ -290,12 +332,30 @@ export default function App() {
         memories,
         digestSettings,
         digestLogs: digestLogs.slice(0, 10),
+        ownerProfile,
+        boutique,
+        subscription,
+        subscriptionPayments,
       } satisfies PersistedDemoState);
       setStorageWarning(!ok);
     }, 500);
 
     return () => window.clearTimeout(timer);
-  }, [sales, expenses, products, movements, orders, clients, memories, digestSettings, digestLogs]);
+  }, [
+    sales,
+    expenses,
+    products,
+    movements,
+    orders,
+    clients,
+    memories,
+    digestSettings,
+    digestLogs,
+    ownerProfile,
+    boutique,
+    subscription,
+    subscriptionPayments,
+  ]);
 
   const handleRecordDigestAction = useCallback(
     (params: {
@@ -359,8 +419,30 @@ export default function App() {
     onDue: handleDigestDue,
   });
 
+  const handleSaveOwnerProfile = useCallback(
+    (nextOwner: OwnerProfileRecord, syncWhatsAppPhone: string) => {
+      setOwnerProfile(nextOwner);
+      setBoutique((prev) => ({
+        ...prev,
+        ownerName: nextOwner.fullName || prev.ownerName,
+        phone: syncWhatsAppPhone || prev.phone,
+      }));
+      if (syncWhatsAppPhone) {
+        setDigestSettings((prev) => ({
+          ...prev,
+          recipientPhone: syncWhatsAppPhone,
+        }));
+      }
+    },
+    [],
+  );
+
   const handleResetDemo = () => {
     safeRemove(DEMO_STORAGE_KEY);
+    setBoutique(INITIAL_BOUTIQUE);
+    setSubscription(INITIAL_SUBSCRIPTION);
+    setSubscriptionPayments(INITIAL_SUBSCRIPTION_PAYMENTS);
+    setOwnerProfile(defaultOwnerProfile());
     setProducts(INITIAL_PRODUCTS);
     setMovements(INITIAL_STOCK_MOVEMENTS);
     setSales(INITIAL_SALES);
@@ -1135,6 +1217,8 @@ export default function App() {
           storageWarning={storageWarning}
           assistantPrefill={assistantPrefill}
           onQuickSendToAssistant={handleQuickSendToAssistant}
+          ownerProfile={ownerProfile}
+          onSaveOwnerProfile={handleSaveOwnerProfile}
         />
       )}
 

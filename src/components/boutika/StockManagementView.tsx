@@ -150,7 +150,28 @@ export const StockManagementView: React.FC<Props> = ({
             </h2>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="sm:hidden divide-y divide-slate-100">
+            {movements.map((m) => (
+              <div key={m.id} className="p-4 flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-sm font-semibold text-[#080E1E] break-words">{m.productName}</p>
+                  <p className="text-xs text-slate-600 break-words">
+                    {m.type} · {m.reason}
+                  </p>
+                  <p className="text-[11px] font-mono text-slate-500">{m.createdAt}</p>
+                </div>
+                <span
+                  className={`font-mono text-sm font-bold tabular-nums shrink-0 ${
+                    m.quantityDelta > 0 ? 'text-emerald-700' : 'text-slate-800'
+                  }`}
+                >
+                  {m.quantityDelta > 0 ? `+${m.quantityDelta}` : m.quantityDelta}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead>
                 <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">

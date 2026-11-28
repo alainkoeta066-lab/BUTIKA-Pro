@@ -1,4 +1,5 @@
 import type { BilanReport } from '../utils/bilan';
+import type { DailyActionsReport } from '../utils/boutiqueKnowledge';
 
 export type PlanId = 'decouverte' | 'standard' | 'premium' | 'business';
 
@@ -220,6 +221,7 @@ export interface AiMessage {
   actionStatus?: 'pending' | 'confirmed' | 'cancelled';
   bilanReport?: BilanReport;
   bilanChoices?: ('day' | 'month' | 'year')[];
+  dailyActionsReport?: DailyActionsReport;
 }
 
 export interface AiConversationThread {
@@ -295,4 +297,15 @@ export interface DigestLogEntry {
   periodsLabel: string;
   message: string;
   status: DigestLogStatus;
+}
+
+export interface OwnerProfileRecord {
+  fullName: string;
+  whatsappPhone: string;
+  secondaryPhone: string;
+  email: string;
+  notes: string;
+  passwordHash: string | null;
+  passwordSalt: string | null;
+  updatedAt: string;
 }

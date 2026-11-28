@@ -33,6 +33,7 @@
   --boutika-gold: #D97706;
   --boutika-green: #16A34A;
   --font-display: "Plus Jakarta Sans", system-ui, -apple-system, Roboto, sans-serif;
+  --font-editorial: "Cormorant Garamond", Georgia, "Times New Roman", serif;
   --font-sans: "DM Sans", system-ui, -apple-system, Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
@@ -49,6 +50,10 @@
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+  }
+
+  .font-editorial {
+    font-family: var(--font-editorial);
   }
 
   .font-mono {

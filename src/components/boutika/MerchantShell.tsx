@@ -39,6 +39,7 @@ import {
   DigestLogEntry,
   DigestLogStatus,
   MerchantSection,
+  OwnerProfileRecord,
   PaymentMethodBF,
   PlanId,
   SaleLineItem,
@@ -160,6 +161,8 @@ interface Props {
   storageWarning: boolean;
   assistantPrefill: { id: number; text: string } | null;
   onQuickSendToAssistant: (phrase: string) => void;
+  ownerProfile: OwnerProfileRecord;
+  onSaveOwnerProfile: (nextOwner: OwnerProfileRecord, syncWhatsAppPhone: string) => void;
 }
 
 const OPERATIONS_ITEMS: { id: MerchantSection; label: string; icon: React.ReactNode }[] = [
@@ -376,7 +379,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
           </div>
         </header>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-24 space-y-5">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-28 space-y-5">
           <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
             <span className="font-semibold text-[#080E1E]">MODE DÉMO : données fictives</span>
             {props.storageWarning && (
@@ -477,6 +480,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                     orders={props.orders}
                     expenses={props.expenses}
                     movements={props.movements}
+                    today={props.today}
                     onNavigate={selectSection}
                   />
                 </div>
@@ -507,6 +511,10 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onToggleArchiveMemory={props.onToggleArchiveMemory}
                   onDeleteMemory={props.onDeleteMemory}
                   prefillQuery={props.assistantPrefill}
+                  subscription={props.subscription}
+                  ownerProfile={props.ownerProfile}
+                  ownerWhatsAppPhone={props.digestSettings.recipientPhone}
+                  today={props.today}
                 />
               )}
               {section === 'products' && (
@@ -555,6 +563,9 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   products={props.products}
                   sales={props.sales}
                   expenses={props.expenses}
+                  orders={props.orders}
+                  movements={props.movements}
+                  ownerName={props.ownerProfile.fullName || props.boutique.ownerName}
                   today={props.today}
                   digestRecipientPhone={props.digestSettings.recipientPhone}
                 />
@@ -569,6 +580,13 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   today={props.today}
                   digestSettings={props.digestSettings}
                   digestLogs={props.digestLogs}
+                  ownerProfile={props.ownerProfile}
+                  subscription={props.subscription}
+                  currentPlan={currentPlan}
+                  subscriptionPayments={props.subscriptionPayments}
+                  creditsUsedThisMonth={creditsUsedThisMonth}
+                  onSaveOwnerProfile={props.onSaveOwnerProfile}
+                  onGoToSubscription={() => selectSection('subscription')}
                   onSaveBoutique={props.onUpdateBoutique}
                   onRevokeOtherSessions={props.onRevokeOtherSessions}
                   onChangeDigestSettings={props.onChangeDigestSettings}

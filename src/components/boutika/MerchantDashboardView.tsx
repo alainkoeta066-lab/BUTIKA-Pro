@@ -14,6 +14,8 @@ import {
   buildLast7DaysSalesSeries,
   calculateBoutiqueFinancials,
 } from '../../utils/finance';
+import type { DateKey } from '../../utils/bilan';
+import { BoutiqueTrendChart } from './BoutiqueTrendChart';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -22,6 +24,7 @@ interface Props {
   orders: BoutikaOrder[];
   expenses: BoutikaExpense[];
   movements: StockMovement[];
+  today: DateKey;
   onNavigate: (section: MerchantSection) => void;
 }
 
@@ -32,6 +35,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
   orders,
   expenses,
   movements,
+  today,
   onNavigate,
 }) => {
   const financials = useMemo(
@@ -169,6 +173,14 @@ export const MerchantDashboardView: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Courbe d'évolution sur le tableau de bord */}
+      <BoutiqueTrendChart
+        sales={sales}
+        expenses={expenses}
+        products={products}
+        today={today}
+      />
+
       {/* Graphique des ventes réelles (7 jours) + Alertes de stock complètes */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <section className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-5">
@@ -215,14 +227,12 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   </span>
                   <div className="w-full max-w-[44px] flex-1 flex items-end">
                     <div
-                      className={`w-full rounded-t-lg transition-all ${
-                        d.total === 0
-                          ? 'bg-slate-200'
-                          : d.isToday
-                            ? 'bg-[#080E1E]'
-                            : 'bg-blue-600'
-                      }`}
-                      style={{ height: `${h}%` }}
+                      className="w-full rounded-t-lg transition-all"
+                      style={{
+                        height: `${h}%`,
+                        backgroundColor:
+                          d.total === 0 ? '#E2E8F0' : d.isToday ? '#080E1E' : '#2563EB',
+                      }}
                     />
                   </div>
                   <span

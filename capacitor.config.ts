@@ -13,8 +13,12 @@ const config: CapacitorConfig = {
     },
     StatusBar: {
       overlaysWebView: false,
-      style: 'LIGHT',
+      style: 'DARK',
       backgroundColor: '#080E1E',
+    },
+    SystemBars: {
+      insetsHandling: 'native',
+      style: 'DARK',
     },
   },
 };

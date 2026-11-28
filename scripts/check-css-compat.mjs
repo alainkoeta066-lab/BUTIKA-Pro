@@ -1,0 +1,52 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ASSETS_DIR = path.resolve(import.meta.dirname, '..', 'dist', 'assets');
+const AT_CONTAINER = '@' + 'container';
+const FORBIDDEN_PATTERNS = [
+  { label: 'oklch(', regex: /oklch\(/g },
+  { label: 'd' + 'vh', regex: new RegExp('\\b\\d*\\.?\\d+' + 'd' + 'vh\\b|(?<![a-zA-Z0-9_-])' + 'd' + 'vh\\b', 'g') },
+  { label: 's' + 'vh', regex: new RegExp('\\b\\d*\\.?\\d+' + 's' + 'vh\\b|(?<![a-zA-Z0-9_-])' + 's' + 'vh\\b', 'g') },
+  { label: 'l' + 'vh', regex: new RegExp('\\b\\d*\\.?\\d+' + 'l' + 'vh\\b|(?<![a-zA-Z0-9_-])' + 'l' + 'vh\\b', 'g') },
+  { label: ':has(', regex: /:has\(/g },
+  { label: AT_CONTAINER, regex: new RegExp(AT_CONTAINER + '\\b', 'g') },
+];
+
+if (!fs.existsSync(ASSETS_DIR)) {
+  console.error(`[check-css-compat] Échec : dossier introuvable (${ASSETS_DIR}).`);
+  process.exit(1);
+}
+
+const cssFiles = fs
+  .readdirSync(ASSETS_DIR)
+  .filter((name) => name.endsWith('.css'))
+  .sort();
+
+if (cssFiles.length === 0) {
+  console.error(`[check-css-compat] Échec : aucun fichier CSS trouvé dans ${ASSETS_DIR}.`);
+  process.exit(1);
+}
+
+const violations = [];
+
+for (const fileName of cssFiles) {
+  const fullPath = path.join(ASSETS_DIR, fileName);
+  const content = fs.readFileSync(fullPath, 'utf8');
+  for (const { label, regex } of FORBIDDEN_PATTERNS) {
+    regex.lastIndex = 0;
+    const matches = content.match(regex);
+    if (matches && matches.length > 0) {
+      violations.push({ fileName, label, count: matches.length });
+    }
+  }
+}
+
+if (violations.length > 0) {
+  console.error(`[check-css-compat] Échec : CSS incompatible avec Chrome/WebView 100 détecté dans ${cssFiles.length} fichier(s) vérifié(s) :`);
+  for (const v of violations) {
+    console.error(`  - ${v.fileName} : ${v.count} occurrence(s) de "${v.label}"`);
+  }
+  process.exit(1);
+}
+
+console.log(`[check-css-compat] OK : ${cssFiles.length} fichier(s) CSS vérifié(s), aucune syntaxe incompatible (oklch, dvh/svh/lvh, :has, ${AT_CONTAINER}).`);

@@ -5,19 +5,24 @@ import {
   Check,
   Copy,
   Database,
+  Download,
+  FileText,
   Gauge,
   MessageCircle,
   MessageSquarePlus,
   Pencil,
   Search,
   Send,
+  Share2,
   Store,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
 import { generateContextualAssistantReply } from '../../services/aiMemoryArchitecture';
-import { formatFCFA } from '../../utils/bilan';
+import { DateKey, formatFCFA } from '../../utils/bilan';
+import { formatDailyActionsWhatsAppText } from '../../utils/pdfDailyActions';
+import { downloadDailyActionsPdf, shareDailyActionsPdf } from '../../utils/pdfDownloadShare';
 import { buildWhatsAppLink, formatBilanMessage } from '../../utils/whatsapp';
 import {
   AiConversationThread,
@@ -33,8 +38,10 @@ import {
   BoutiqueMemoryEntry,
   BoutiqueProfile,
   BoutiqueSupplier,
+  OwnerProfileRecord,
   StockMovement,
   SubscriptionPlan,
+  SubscriptionRecord,
 } from '../../types/boutika';
 import { BoutiqueMemoryPanel } from './BoutiqueMemoryPanel';
 
@@ -78,6 +85,10 @@ interface Props {
   onToggleArchiveMemory: (id: string) => void;
   onDeleteMemory: (id: string) => void;
   prefillQuery?: { id: number; text: string } | null;
+  subscription?: SubscriptionRecord;
+  ownerProfile?: OwnerProfileRecord;
+  ownerWhatsAppPhone?: string;
+  today?: DateKey;
 }
 
 type PromptTheme = 'all' | 'sales' | 'margins' | 'stock' | 'clients';
@@ -85,11 +96,23 @@ type PromptTheme = 'all' | 'sales' | 'margins' | 'stock' | 'clients';
 const COMMERCE_PROMPTS: { theme: Exclude<PromptTheme, 'all'>; label: string }[] = [
   {
     theme: 'sales',
+    label: 'Génère un PDF avec toutes mes actions d’aujourd’hui pour WhatsApp.',
+  },
+  {
+    theme: 'sales',
     label: 'Bilan du jour',
   },
   {
     theme: 'sales',
     label: 'Bilan du mois',
+  },
+  {
+    theme: 'stock',
+    label: 'Quel produit est fini ou en rupture ?',
+  },
+  {
+    theme: 'clients',
+    label: 'Est-ce que Mariam Kaboré a fait ses achats et qu’a-t-elle acheté ?',
   },
   {
     theme: 'sales',
@@ -176,6 +199,10 @@ export const AssistantAiView: React.FC<Props> = ({
   onToggleArchiveMemory,
   onDeleteMemory,
   prefillQuery,
+  subscription,
+  ownerProfile,
+  ownerWhatsAppPhone,
+  today,
 }) => {
   const [subTab, setSubTab] = useState<AssistantSubTab>('chat');
   const [language, setLanguage] = useState<'fr' | 'mos' | 'dyu'>('fr');
@@ -187,6 +214,7 @@ export const AssistantAiView: React.FC<Props> = ({
   const [renameDraft, setRenameDraft] = useState('');
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [bilanPhoneErrorId, setBilanPhoneErrorId] = useState<string | null>(null);
+  const [pdfFeedbackByMsg, setPdfFeedbackByMsg] = useState<Record<string, string>>({});
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const handledPrefillIdRef = useRef<number | null>(null);
 
@@ -284,6 +312,10 @@ export const AssistantAiView: React.FC<Props> = ({
         movements,
         suppliers,
         memories,
+        subscription,
+        currentPlan,
+        ownerProfile,
+        todayOverride: today,
       });
 
       const isStructured = reply.executionMode === 'structured_function';
@@ -468,7 +500,7 @@ export const AssistantAiView: React.FC<Props> = ({
       {subTab === 'chat' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Colonne gauche : Historique, Recherche & Nouvelle conversation */}
-          <aside className="lg:col-span-4 xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+          <aside className="order-3 lg:order-1 lg:col-span-4 xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
             <button
               type="button"
               onClick={handleNewConversation}
@@ -577,7 +609,7 @@ export const AssistantAiView: React.FC<Props> = ({
           </aside>
 
           {/* Zone centrale : Fil actif */}
-          <div className="lg:col-span-8 xl:col-span-6 rounded-2xl border border-slate-200 bg-white flex flex-col h-[580px]">
+          <div className="order-1 lg:order-2 lg:col-span-8 xl:col-span-6 rounded-2xl border border-slate-200 bg-white flex flex-col h-[460px] sm:h-[580px]">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-lg bg-[#080E1E] text-amber-400 flex items-center justify-center shrink-0">
@@ -645,11 +677,15 @@ export const AssistantAiView: React.FC<Props> = ({
                     )}
 
                     {msg.bilanReport && (() => {
+                      const targetPhone =
+                        ownerWhatsAppPhone?.trim() ||
+                        ownerProfile?.whatsappPhone.trim() ||
+                        boutique.phone;
                       const waText = formatBilanMessage([msg.bilanReport], {
                         boutiqueName: boutique.name,
                         isDemo: true,
                       });
-                      const waUrl = buildWhatsAppLink(boutique.phone, waText);
+                      const waUrl = buildWhatsAppLink(targetPhone, waText);
                       return (
                         <div className="mt-3 rounded-xl border border-slate-300 bg-white p-3 space-y-2.5 text-xs text-slate-800">
                           <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
@@ -734,6 +770,91 @@ export const AssistantAiView: React.FC<Props> = ({
                               <span>{copiedMessageId === msg.id ? 'Copié' : 'Copier'}</span>
                             </button>
                           </div>
+                        </div>
+                      );
+                    })()}
+
+                    {msg.dailyActionsReport && (() => {
+                      const report = msg.dailyActionsReport;
+                      const targetPhone =
+                        ownerWhatsAppPhone?.trim() ||
+                        ownerProfile?.whatsappPhone.trim() ||
+                        boutique.phone;
+                      const pdfCtx = {
+                        boutiqueName: boutique.name,
+                        ownerName: ownerProfile?.fullName.trim() || boutique.ownerName,
+                        city: boutique.city,
+                        whatsappPhone: targetPhone,
+                        generatedAtStamp: `${report.date} ${msg.timestamp || ''}`.trim(),
+                        isDemo: true,
+                      };
+                      const waSummary = formatDailyActionsWhatsAppText(report, { isDemo: true });
+                      const waUrl = buildWhatsAppLink(targetPhone, waSummary);
+                      const pdfStatus = pdfFeedbackByMsg[msg.id];
+
+                      return (
+                        <div className="mt-3 rounded-xl border border-slate-300 bg-white p-3 space-y-2.5 text-xs text-slate-800">
+                          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                            <span className="inline-flex items-center gap-1.5 font-bold text-[#080E1E]">
+                              <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                              PDF Actions du {report.date}
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-500">
+                              {report.totalActionsCount} action(s)
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = downloadDailyActionsPdf(report, pdfCtx);
+                                setPdfFeedbackByMsg((prev) => ({ ...prev, [msg.id]: res.message }));
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-[#080E1E] hover:bg-slate-800 rounded-lg"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>Télécharger le PDF</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void shareDailyActionsPdf(report, pdfCtx, waSummary).then((res) => {
+                                  setPdfFeedbackByMsg((prev) => ({
+                                    ...prev,
+                                    [msg.id]: res.message,
+                                  }));
+                                });
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+                            >
+                              <Share2 className="w-3.5 h-3.5" />
+                              <span>Partager PDF (WhatsApp)</span>
+                            </button>
+
+                            {waUrl ? (
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>Envoyer résumé WhatsApp</span>
+                              </a>
+                            ) : (
+                              <span className="text-[11px] text-red-700">
+                                Numéro WhatsApp invalide (Paramètres &gt; Espace Propriétaire).
+                              </span>
+                            )}
+                          </div>
+
+                          {pdfStatus && (
+                            <p className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                              {pdfStatus}
+                            </p>
+                          )}
                         </div>
                       );
                     })()}
@@ -856,12 +977,13 @@ export const AssistantAiView: React.FC<Props> = ({
                       ? 'Quota mensuel IA atteint pour cette formule'
                       : 'Posez une question commerce (ventes, marges, caisse, stock, clients)...'
                 }
-                className="flex-1 px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
               <button
                 type="submit"
                 disabled={!canSendAi}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-xl shrink-0 whitespace-nowrap"
+                aria-label="Envoyer"
+                className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-xl shrink-0 whitespace-nowrap"
               >
                 <Send className="w-4 h-4" />
                 <span className="hidden sm:inline">Envoyer</span>
@@ -870,7 +992,7 @@ export const AssistantAiView: React.FC<Props> = ({
           </div>
 
           {/* Colonne droite : Suggestions métier par domaine commercial */}
-          <aside className="lg:col-span-12 xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+          <aside className="order-2 lg:order-3 lg:col-span-12 xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
             <div>
               <h3 className="text-sm font-display font-bold text-[#080E1E]">
                 Actions &amp; questions commerce

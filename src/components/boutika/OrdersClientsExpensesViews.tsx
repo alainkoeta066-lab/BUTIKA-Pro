@@ -58,7 +58,7 @@ export const OrdersView: React.FC<{
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleCreate}
-        className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
+        className="order-2 lg:order-1 lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
       >
         <h2 className="text-base font-display font-bold text-[#080E1E]">Nouvelle commande client</h2>
 
@@ -135,7 +135,7 @@ export const OrdersView: React.FC<{
         </button>
       </form>
 
-      <section className="lg:col-span-8 space-y-4">
+      <section className="order-1 lg:order-2 lg:col-span-8 space-y-4">
         <div className="flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl overflow-x-auto">
           {(['Toutes', 'En attente', 'En préparation', 'Livrée', 'Annulée'] as const).map((st) => (
             <button
@@ -292,7 +292,26 @@ export const ClientsView: React.FC<{
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-          <div className="overflow-x-auto">
+          <div className="sm:hidden divide-y divide-slate-100">
+            {filtered.map((c) => (
+              <div key={c.id} className="p-4 space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#080E1E] break-words">{c.name}</p>
+                    <p className="text-xs font-mono text-slate-600">{c.phone}</p>
+                  </div>
+                  <span className="font-mono text-sm font-bold tabular-nums text-[#080E1E] shrink-0">
+                    {formatFCFA(c.totalSpent)}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500">
+                  {c.city} · {c.ordersCount} achat{c.ordersCount > 1 ? 's' : ''}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead>
                 <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
@@ -411,7 +430,23 @@ export const ExpensesView: React.FC<{
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="sm:hidden divide-y divide-slate-100">
+          {expenses.map((exp) => (
+            <div key={exp.id} className="p-4 flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-sm font-medium text-[#080E1E] break-words">{exp.label}</p>
+                <p className="text-xs text-slate-500">
+                  {exp.date} · {exp.category}
+                </p>
+              </div>
+              <span className="font-mono text-sm font-semibold tabular-nums text-red-600 shrink-0">
+                -{formatFCFA(exp.amount)}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead>
               <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">

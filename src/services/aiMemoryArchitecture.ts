@@ -9,12 +9,23 @@ import {
   BoutiqueMemoryEntry,
   BoutiqueProfile,
   BoutiqueSupplier,
+  OwnerProfileRecord,
   StockMovement,
+  SubscriptionPlan,
+  SubscriptionRecord,
 } from '../types/boutika';
 import { calculateBoutiqueFinancials, getTodayIso } from '../utils/finance';
-import { computeBilan, formatFCFA as formatBilanFCFA } from '../utils/bilan';
+import { computeBilan, DateKey, formatFCFA as formatBilanFCFA } from '../utils/bilan';
 import { parseBilanRequest } from '../utils/bilanRequest';
 import { todayKey } from '../utils/digestSchedule';
+import {
+  analyzeStockStatus,
+  buildBoutiqueOverview,
+  collectDailyActions,
+  extractClientNameFromQuery,
+  lookupClientActivity,
+} from '../utils/boutiqueKnowledge';
+import { subscriptionDaysRemaining } from '../utils/ownerSecurity';
 
 /**
  * Fondation technique Phase 1 — Architecture hybride Base de données + Mémoire + IA
@@ -196,6 +207,37 @@ const COMMERCE_DOMAIN_KEYWORDS = [
   'fcfa',
   'f cfa',
   'franc',
+  'fini',
+  'finit',
+  'epuise',
+  'manquant',
+  'zero',
+  'pdf',
+  'action',
+  'actions',
+  'proprietaire',
+  'abonnement',
+  'expire',
+  'expiration',
+  'formule',
+  'forfait',
+  'etat',
+  'resume',
+  'mouvement',
+  'catalogue',
+  'categorie',
+  'adresse',
+  'telephone',
+  'ville',
+  'numero',
+  'annul',
+  'rapport',
+  'document',
+  'memoire',
+  'achats',
+  'tout',
+  'infos',
+  'info',
 ];
 
 const OFF_TOPIC_MARKERS = [
@@ -243,21 +285,46 @@ function isOutsideCommerceDomain(
   products: BoutikaProduct[],
   clients: BoutikaClient[],
   suppliers: BoutiqueSupplier[],
+  sales: BoutikaSale[],
+  orders: BoutikaOrder[],
+  memories: BoutiqueMemoryEntry[],
 ): boolean {
   const mentionsCatalogProduct = Boolean(matchProductByQuery(q, products));
-  const mentionsClient = clients.some((c) =>
-    normalizeText(c.name)
-      .split(/\s+/)
-      .some((part) => part.length > 3 && q.includes(part)),
-  );
+  const mentionsClient =
+    clients.some((c) =>
+      normalizeText(c.name)
+        .split(/\s+/)
+        .some((part) => part.length >= 3 && q.includes(part)),
+    ) ||
+    sales.some((s) =>
+      normalizeText(s.clientName)
+        .split(/\s+/)
+        .some((part) => part.length >= 3 && q.includes(part)),
+    ) ||
+    orders.some((o) =>
+      normalizeText(o.clientName)
+        .split(/\s+/)
+        .some((part) => part.length >= 3 && q.includes(part)),
+    );
   const mentionsSupplier = suppliers.some((s) =>
     normalizeText(s.name)
       .split(/\s+/)
-      .some((part) => part.length > 3 && q.includes(part)),
+      .some((part) => part.length >= 3 && q.includes(part)),
+  );
+  const mentionsMemory = memories.some((m) =>
+    normalizeText(`${m.title} ${m.content}`)
+      .split(/[^a-z0-9]+/)
+      .some((w) => w.length >= 5 && q.includes(w)),
   );
   const hasCommerceKeyword = COMMERCE_DOMAIN_KEYWORDS.some((kw) => q.includes(kw));
 
-  if (mentionsCatalogProduct || mentionsClient || mentionsSupplier || hasCommerceKeyword) {
+  if (
+    mentionsCatalogProduct ||
+    mentionsClient ||
+    mentionsSupplier ||
+    mentionsMemory ||
+    hasCommerceKeyword
+  ) {
     return false;
   }
 
@@ -287,6 +354,10 @@ export interface AssistantBuildParams {
   movements: StockMovement[];
   suppliers: BoutiqueSupplier[];
   memories: BoutiqueMemoryEntry[];
+  subscription?: SubscriptionRecord;
+  currentPlan?: SubscriptionPlan;
+  ownerProfile?: OwnerProfileRecord;
+  todayOverride?: DateKey;
 }
 
 export function generateContextualAssistantReply(params: AssistantBuildParams): AiMessage {
@@ -316,6 +387,10 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
     movements,
     suppliers,
     memories,
+    subscription,
+    currentPlan,
+    ownerProfile,
+    todayOverride,
   } = params;
 
   const q = normalizeText(rawQuery);
@@ -323,11 +398,13 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
   const nowTime = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(
     now,
   );
-  const freshnessStamp = `${getTodayIso()} à ${nowTime}`;
+  const activeToday = todayOverride ?? todayKey(now);
+  const freshnessStamp = `${activeToday} à ${nowTime}`;
 
   // Isolation stricte par boutiqueId avant toute lecture
   const scopedProducts = products.filter((p) => p.boutiqueId === boutique.id);
-  const scopedSales = sales.filter((s) => s.boutiqueId === boutique.id && s.status === 'Validée');
+  const scopedSalesAll = sales.filter((s) => s.boutiqueId === boutique.id);
+  const scopedSales = scopedSalesAll.filter((s) => s.status === 'Validée');
   const scopedOrders = orders.filter((o) => o.boutiqueId === boutique.id);
   const scopedClients = clients.filter((c) => c.boutiqueId === boutique.id);
   const scopedExpenses = expenses.filter((e) => e.boutiqueId === boutique.id);
@@ -336,21 +413,69 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
   const scopedMemories = memories.filter((m) => m.boutiqueId === boutique.id && !m.archived);
 
   // 0. Garde-fou métier : assistant strictement spécialisé dans le domaine du commerce
-  if (isOutsideCommerceDomain(q, scopedProducts, scopedClients, scopedSuppliers)) {
+  if (
+    isOutsideCommerceDomain(
+      q,
+      scopedProducts,
+      scopedClients,
+      scopedSuppliers,
+      scopedSalesAll,
+      scopedOrders,
+      scopedMemories,
+    )
+  ) {
     return {
       id: `ai-${Date.now()}`,
       sender: 'assistant',
       timestamp: nowTime,
       executionMode: 'structured_function',
       sources: [`Périmètre métier exclusif · ${boutique.name}`],
-      text: `Je suis exclusivement spécialisé dans le domaine du commerce et la gestion de votre boutique (${boutique.name}). Je ne traite pas les questions hors commerce.\n\nVoici ce que je peux faire pour vous :\n• Suivre vos ventes, encaissements (Orange Money, Moov Money, Espèces) et clôture du jour.\n• Calculer vos marges par produit, vos dépenses et votre bénéfice net.\n• Gérer vos stocks, alertes de rupture, commandes clients et fournisseurs.\n• Rédiger des messages commerciaux pour vos clients et retenir vos règles de boutique.`,
+      text: `Je suis exclusivement spécialisé dans le domaine du commerce et la gestion de votre boutique (${boutique.name}). Je ne traite pas les questions hors commerce.\n\nVoici ce que je peux faire pour vous :\n• Répondre à toute question sur vos produits (produits finis, stock bas, prix, valeur du stock).\n• Vérifier les achats d’un client précis (ex. « Est-ce que Mariam ou Ami a fait ses achats et qu’a-t-il acheté ? »).\n• Générer le PDF de toutes vos actions du jour et le partager sur WhatsApp.\n• Suivre vos ventes, marges, dépenses, commandes, fournisseurs, infos propriétaire et abonnement.`,
+    };
+  }
+
+  // 0a. Génération PDF des actions du jour + partage WhatsApp (0 crédit IA)
+  const asksDailyPdf =
+    q.includes('pdf') ||
+    ((q.includes('action') || q.includes('activite')) &&
+      (q.includes('aujourd') || q.includes('aujourduit') || q.includes('jour')));
+  if (asksDailyPdf) {
+    const dailyReport = collectDailyActions(activeToday, {
+      boutiqueName: boutique.name,
+      sales: scopedSalesAll,
+      orders: scopedOrders,
+      movements: scopedMovements,
+      expenses: scopedExpenses,
+    });
+    const targetWhatsApp = ownerProfile?.whatsappPhone.trim() || boutique.phone;
+
+    const summaryLines = [
+      `• Ventes validées : ${dailyReport.validatedSales.length} (${formatBilanFCFA(dailyReport.totalRevenue)})`,
+      `• Ventes annulées : ${dailyReport.cancelledSales.length} (${formatBilanFCFA(dailyReport.totalCancelled)})`,
+      `• Commandes créées : ${dailyReport.orders.length}`,
+      `• Mouvements de stock : ${dailyReport.movements.length}`,
+      `• Dépenses enregistrées : ${dailyReport.expenses.length} (${formatBilanFCFA(dailyReport.totalExpenses)})`,
+    ];
+
+    return {
+      id: `ai-${Date.now()}`,
+      sender: 'assistant',
+      timestamp: nowTime,
+      executionMode: 'structured_function',
+      sources: [
+        `Ventes (${dailyReport.validatedSales.length + dailyReport.cancelledSales.length})`,
+        `Commandes (${dailyReport.orders.length})`,
+        `Stock (${dailyReport.movements.length})`,
+        `Dépenses (${dailyReport.expenses.length})`,
+      ],
+      dailyActionsReport: dailyReport,
+      text: `Rapport des actions d’aujourd’hui (${activeToday}) prêt en PDF pour ${boutique.name} :\n${summaryLines.join('\n')}\n\nNuméro WhatsApp cible : ${targetWhatsApp || 'non configuré (Paramètres > Espace propriétaire)'}.\nUtilisez les boutons ci-dessous pour télécharger le PDF ou l’envoyer sur WhatsApp. Données à jour le ${freshnessStamp}.`,
     };
   }
 
   // 0b. Intention Bilan (0 crédit IA, calculs exacts via computeBilan)
   if (/\bbilan\b/.test(q)) {
-    const today = todayKey(now);
-    const parsedPeriod = parseBilanRequest(rawQuery, today);
+    const parsedPeriod = parseBilanRequest(rawQuery, activeToday);
     if (!parsedPeriod) {
       return {
         id: `ai-${Date.now()}`,
@@ -362,7 +487,6 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
         bilanChoices: ['day', 'month', 'year'],
       };
     }
-    const scopedSalesAll = sales.filter((s) => s.boutiqueId === boutique.id);
     const report = computeBilan(parsedPeriod, {
       sales: scopedSalesAll,
       expenses: scopedExpenses,
@@ -639,15 +763,121 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
     };
   }
 
-  // 7. Rédaction de message client / relance WhatsApp / devis panier (commerce uniquement)
-  if (
+  // 6b. Recherche précise sur un client (ex: « est-ce que le client Ami a fait ses achats et qu'a-t-il acheté ? »)
+  const isWhatsAppDraftingQuery =
     q.includes('message') ||
-    q.includes('whatsapp') ||
     q.includes('relance') ||
     q.includes('repondre') ||
     q.includes('ecris au client') ||
-    q.includes('devis')
-  ) {
+    q.includes('devis') ||
+    (q.includes('whatsapp') && !q.includes('numero') && !q.includes('mon whatsapp'));
+
+  if (!isWhatsAppDraftingQuery) {
+    const searchedClientName = extractClientNameFromQuery(rawQuery, {
+      clients: scopedClients,
+      sales: scopedSalesAll,
+      orders: scopedOrders,
+    });
+    const asksSpecificClient =
+      searchedClientName !== null &&
+      (q.includes('client') ||
+        q.includes('achat') ||
+        q.includes('achete') ||
+        q.includes('commande') ||
+        q.includes('pris') ||
+        q.includes('paye') ||
+        q.includes('depense'));
+
+    if (asksSpecificClient && searchedClientName) {
+      const lookup = lookupClientActivity(searchedClientName, {
+        clients: scopedClients,
+        sales: scopedSalesAll,
+        orders: scopedOrders,
+      });
+
+      if (lookup.matches.length === 0) {
+        const knownClients = scopedClients.map((c) => c.name).slice(0, 5);
+        return {
+          id: `ai-${Date.now()}`,
+          sender: 'assistant',
+          timestamp: nowTime,
+          executionMode: 'structured_function',
+          sources: [
+            `Base clients (${scopedClients.length})`,
+            `Base ventes (${scopedSalesAll.length})`,
+            `Base commandes (${scopedOrders.length})`,
+          ],
+          text: `Non, aucun client correspondant à « ${searchedClientName} » n’a d’achat ni de commande enregistrée dans ${boutique.name}.\n${
+            knownClients.length > 0
+              ? `\nClients enregistrés actuellement : ${knownClients.join(', ')}.`
+              : ''
+          }\nDonnées locales à jour le ${freshnessStamp}.`,
+        };
+      }
+
+      const blocks = lookup.matches.map((entry) => {
+        const lines: string[] = [`Client : ${entry.displayName}`];
+        if (entry.profile) {
+          lines.push(
+            `• Fiche : ${entry.profile.phone} · ${entry.profile.city} (${entry.profile.ordersCount} visite(s) enregistrée(s), total cumulé fiche : ${formatFCFA(entry.profile.totalSpent)})`,
+          );
+        }
+
+        if (entry.validatedSales.length > 0) {
+          lines.push(
+            `• Achat(s) validé(s) : Oui (${entry.validatedSales.length} vente(s) pour ${formatFCFA(entry.totalSpentValidated)})`,
+          );
+          lines.push(
+            `• Articles achetés : ${entry.distinctItemsPurchased
+              .map((i) => `${i.totalQuantity} × ${i.productName} (${formatFCFA(i.totalAmount)})`)
+              .join(', ')}`,
+          );
+          for (const s of entry.validatedSales) {
+            const itemsTxt = s.items
+              .map((i) => `${i.quantity} × ${i.productName}`)
+              .join(', ');
+            lines.push(
+              `  – ${s.dateTime} (#${s.saleId}, ${s.paymentMethod}) : ${itemsTxt} = ${formatFCFA(s.total)}`,
+            );
+          }
+        } else {
+          lines.push('• Achat(s) validé(s) : Aucun achat réglé enregistré dans les ventes.');
+        }
+
+        if (entry.cancelledSales.length > 0) {
+          lines.push(`• Vente(s) annulée(s) : ${entry.cancelledSales.length}`);
+        }
+
+        if (entry.orders.length > 0) {
+          lines.push(`• Commande(s) : ${entry.orders.length}`);
+          for (const o of entry.orders) {
+            const itemsTxt = o.items.map((i) => `${i.quantity} × ${i.productName}`).join(', ');
+            lines.push(
+              `  – ${o.dateTime} (#${o.orderId}, ${o.status}) : ${itemsTxt} = ${formatFCFA(o.total)}`,
+            );
+          }
+        }
+
+        return lines.join('\n');
+      });
+
+      return {
+        id: `ai-${Date.now()}`,
+        sender: 'assistant',
+        timestamp: nowTime,
+        executionMode: 'structured_function',
+        sources: [
+          `Base clients (${scopedClients.length})`,
+          `Base ventes (${scopedSalesAll.length})`,
+          `Base commandes (${scopedOrders.length})`,
+        ],
+        text: `${blocks.join('\n\n')}\n\nDonnées locales à jour le ${freshnessStamp}.`,
+      };
+    }
+  }
+
+  // 7. Rédaction de message client / relance WhatsApp / devis panier (commerce uniquement)
+  if (isWhatsAppDraftingQuery) {
     const matchedProduct = matchProductByQuery(q, scopedProducts) || scopedProducts[0];
     const matchedClient = scopedClients.find((c) =>
       normalizeText(c.name)
@@ -954,8 +1184,10 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
         .split(/[^a-z0-9]+/)
         .some((w) => w.length > 3 && q.includes(w)),
     );
-    const docMatch = scopedMemories.find(
-      (m) => m.category === 'documentary' && normalizeText(m.content).includes('pagne'),
+    const docMatch = scopedMemories.find((m) =>
+      normalizeText(`${m.title} ${m.content}`)
+        .split(/[^a-z0-9]+/)
+        .some((w) => w.length >= 4 && q.includes(w)),
     );
     const list = matchedSup ? [matchedSup] : scopedSuppliers;
     const lines = list
@@ -980,53 +1212,157 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
     };
   }
 
-  // 18. Renouvellement / alertes de stock
+  // 18. Produits finis (stock = 0) & alertes de stock / réassort
   if (
+    q.includes('fini') ||
+    q.includes('finit') ||
+    q.includes('epuise') ||
+    q.includes('zero') ||
     q.includes('renouvel') ||
     q.includes('termine') ||
     q.includes('alerte') ||
     q.includes('rupture') ||
     q.includes('manque')
   ) {
-    const low = scopedProducts.filter((p) => p.quantity <= p.alertThreshold);
+    const stockSummary = analyzeStockStatus(scopedProducts);
     const convHint = scopedMemories.find((m) => m.category === 'conversational');
-    if (low.length === 0) {
+
+    if (stockSummary.outOfStock.length === 0 && stockSummary.lowStockOnly.length === 0) {
       return {
         id: `ai-${Date.now()}`,
         sender: 'assistant',
         timestamp: nowTime,
         executionMode: 'structured_function',
-        sources: ['Base produits'],
-        text: `Aucun produit n’est sous le seuil d’alerte actuellement dans votre boutique (données à jour le ${freshnessStamp}).`,
+        sources: [`Catalogue produits (${scopedProducts.length})`],
+        text: `Aucun produit n’est fini (0 en stock) ni sous le seuil d’alerte actuellement dans ${boutique.name}.\nDonnées locales à jour le ${freshnessStamp}.`,
       };
     }
-    const lines = low
-      .map((p) => `• ${p.name} : ${p.quantity} restant(s) (seuil d’alerte : ${p.alertThreshold})`)
-      .join('\n');
+
+    const outLines =
+      stockSummary.outOfStock.length > 0
+        ? stockSummary.outOfStock.map((p) => `• ${p.name} : 0 en stock (FINI / ÉPUISÉ)`).join('\n')
+        : '• Aucun produit n’est à 0 en stock pour le moment.';
+    const lowLines =
+      stockSummary.lowStockOnly.length > 0
+        ? stockSummary.lowStockOnly
+            .map((p) => `• ${p.name} : ${p.quantity} restant(s) (seuil d’alerte : ${p.alertThreshold})`)
+            .join('\n')
+        : '• Aucun autre article sous le seuil d’alerte.';
+
     return {
       id: `ai-${Date.now()}`,
       sender: 'assistant',
       timestamp: nowTime,
-      executionMode: 'ai_synthesis',
+      executionMode: 'structured_function',
       sources: [
-        `Base produits (${low.length} alertes)`,
-        ...(convHint ? [`Mémoire conversationnelle · ${convHint.title}`] : []),
+        `Catalogue produits (${scopedProducts.length})`,
+        ...(convHint ? [`Mémoire · ${convHint.title}`] : []),
       ],
-      text: `Marchandises à renouveler en priorité (${low.length}) :\n${lines}${
-        convHint ? `\n\nRappel de votre décision précédente : ${convHint.content}` : ''
+      text: `État des ruptures et produits bientôt finis (${boutique.name}) :\n\nProduits finis (stock = 0) :\n${outLines}\n\nProduits presque finis (sous seuil d’alerte) :\n${lowLines}${
+        convHint ? `\n\nRappel : ${convHint.content}` : ''
       }\n\nDonnées locales à jour le ${freshnessStamp}.`,
     };
   }
 
-  // 19. Consultation simple du stock ou prix d'un article
-  if (q.includes('combien') || q.includes('reste') || q.includes('stock') || q.includes('prix')) {
+  // 19. Infos propriétaire, boutique, numéro WhatsApp et suivi d'abonnement
+  if (
+    q.includes('proprietaire') ||
+    q.includes('abonnement') ||
+    q.includes('formule') ||
+    q.includes('expire') ||
+    q.includes('expiration') ||
+    q.includes('adresse') ||
+    q.includes('telephone') ||
+    q.includes('numero whatsapp') ||
+    q.includes('mon whatsapp') ||
+    (q.includes('info') && q.includes('boutique'))
+  ) {
+    const ownerName = ownerProfile?.fullName.trim() || boutique.ownerName;
+    const ownerWa = ownerProfile?.whatsappPhone.trim() || boutique.phone;
+    const daysLeft = subscription
+      ? subscriptionDaysRemaining(subscription.expirationDate, activeToday)
+      : null;
+    const daysTxt =
+      daysLeft === null
+        ? ''
+        : daysLeft >= 0
+          ? ` (${daysLeft} jour(s) restant(s))`
+          : ` (expiré depuis ${Math.abs(daysLeft)} jour(s))`;
+
+    return {
+      id: `ai-${Date.now()}`,
+      sender: 'assistant',
+      timestamp: nowTime,
+      executionMode: 'structured_function',
+      sources: ['Profil boutique', 'Espace propriétaire', 'Abonnement'],
+      text: `Informations complètes de ${boutique.name} :\n• Propriétaire : ${ownerName}\n• WhatsApp bilans fin de journée : ${ownerWa}\n• Ville & adresse : ${boutique.city} — ${boutique.address}\n• Horaires : ${boutique.openingHours}\n• Paiements acceptés : ${boutique.acceptedPayments.join(', ')}\n• Abonnement : ${currentPlan?.name || subscription?.planId || 'Non défini'} — Statut : ${subscription?.status || 'Non défini'}${
+        subscription ? ` · Expiration : ${subscription.expirationDate}${daysTxt}` : ''
+      }\n\nPour modifier les infos propriétaire ou sécuriser le numéro WhatsApp, allez dans Paramètres > Espace Propriétaire.`,
+    };
+  }
+
+  // 20. Mouvements de stock & historique des ventes récentes (ou qui a acheté tel produit)
+  if (q.includes('mouvement') || q.includes('historique') || q.includes('dernier') || q.includes('annul')) {
+    const matchedProd = matchProductByQuery(q, scopedProducts);
+    if (matchedProd && (q.includes('qui') || q.includes('achat') || q.includes('achete') || q.includes('vendu'))) {
+      const matchingSales = scopedSales.filter((s) =>
+        s.items.some((i) => i.productId === matchedProd.id),
+      );
+      const saleLines = matchingSales
+        .map((s) => {
+          const item = s.items.find((i) => i.productId === matchedProd.id);
+          return `• ${s.createdAt} — ${s.clientName} : ${item?.quantity ?? 0} unité(s) (${formatFCFA(item?.lineTotal ?? 0)}) · ${s.paymentMethod}`;
+        })
+        .join('\n');
+      return {
+        id: `ai-${Date.now()}`,
+        sender: 'assistant',
+        timestamp: nowTime,
+        executionMode: 'structured_function',
+        sources: [`Ventes (${matchingSales.length})`, `Produit · ${matchedProd.name}`],
+        text: `Ventes enregistrées pour « ${matchedProd.name} » :\n${
+          saleLines || '• Aucune vente validée pour cet article pour le moment.'
+        }\n\nStock actuel : ${matchedProd.quantity} unité(s).`,
+      };
+    }
+
+    const mvtLines = scopedMovements
+      .slice(0, 8)
+      .map(
+        (m) =>
+          `• ${m.createdAt} — ${m.type} : ${m.productName} (${m.quantityDelta > 0 ? '+' : ''}${m.quantityDelta}) · ${m.reason}`,
+      )
+      .join('\n');
+    const cancelledList = scopedSalesAll.filter((s) => s.status === 'Annulée');
+    return {
+      id: `ai-${Date.now()}`,
+      sender: 'assistant',
+      timestamp: nowTime,
+      executionMode: 'structured_function',
+      sources: [`Mouvements de stock (${scopedMovements.length})`, `Ventes (${scopedSalesAll.length})`],
+      text: `Derniers mouvements de stock (${boutique.name}) :\n${
+        mvtLines || '• Aucun mouvement enregistré.'
+      }\n\nVentes annulées enregistrées : ${cancelledList.length}.\nDonnées à jour le ${freshnessStamp}.`,
+    };
+  }
+
+  // 21. Consultation simple du stock ou prix d'un article (ou catalogue complet)
+  if (
+    q.includes('combien') ||
+    q.includes('reste') ||
+    q.includes('stock') ||
+    q.includes('prix') ||
+    q.includes('catalogue') ||
+    q.includes('produit') ||
+    q.includes('article')
+  ) {
     const matched = matchProductByQuery(q, scopedProducts);
     const list = matched ? [matched] : scopedProducts;
-    const totalStockValue = list.reduce((sum, p) => sum + p.costPrice * p.quantity, 0);
+    const stockSummary = analyzeStockStatus(list);
     const lines = list
       .map(
         (p) =>
-          `• ${p.name} : ${p.quantity} unité(s) · vente ${formatFCFA(p.sellingPrice)} (achat ${formatFCFA(p.costPrice)})`,
+          `• ${p.name} (${p.category}) : ${p.quantity} unité(s) · vente ${formatFCFA(p.sellingPrice)} (achat ${formatFCFA(p.costPrice)})${p.quantity <= 0 ? ' [FINI]' : p.quantity <= p.alertThreshold ? ' [STOCK BAS]' : ''}`,
       )
       .join('\n');
     return {
@@ -1034,14 +1370,26 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
       sender: 'assistant',
       timestamp: nowTime,
       executionMode: 'structured_function',
-      sources: [`Base produits (${list.length})`],
-      text: `État du stock dans ${boutique.name} :\n${lines}\n\nValeur d’achat immobilisée : ${formatFCFA(totalStockValue)}\nDonnées locales à jour le ${freshnessStamp}.`,
+      sources: [`Catalogue produits (${list.length})`],
+      text: `État du stock dans ${boutique.name} :\n${lines || '• Catalogue vide.'}\n\nValeur d’achat : ${formatFCFA(stockSummary.totalPurchaseValue)} · Valeur de vente potentielle : ${formatFCFA(stockSummary.totalRetailValue)}\nDonnées locales à jour le ${freshnessStamp}.`,
     };
   }
 
-  // 20. Bilan commercial exact (fonction structurée sans estimation)
+  // 22. Bilan commercial exact ou vue complète de toute la boutique
   const financials = calculateBoutiqueFinancials(scopedSales, scopedProducts, scopedExpenses);
-  const lowCount = scopedProducts.filter((p) => p.quantity <= p.alertThreshold).length;
+  const overview = buildBoutiqueOverview({
+    boutique,
+    products: scopedProducts,
+    sales: scopedSalesAll,
+    orders: scopedOrders,
+    clients: scopedClients,
+    expenses: scopedExpenses,
+    suppliers: scopedSuppliers,
+    memories: scopedMemories,
+    subscription,
+    currentPlan,
+    ownerProfile,
+  });
 
   if (
     q.includes('bilan') ||
@@ -1050,7 +1398,10 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
     q.includes('journee') ||
     q.includes('cloture') ||
     q.includes('chiffre') ||
-    q.includes('ca')
+    q.includes('ca') ||
+    q.includes('tout') ||
+    q.includes('etat') ||
+    q.includes('resume')
   ) {
     return {
       id: `ai-${Date.now()}`,
@@ -1058,11 +1409,32 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
       timestamp: nowTime,
       executionMode: 'structured_function',
       sources: [
-        `Base ventes (${financials.validSalesCount} validées)`,
-        `Base dépenses (${scopedExpenses.length})`,
-        `Catalogue produits (${scopedProducts.length})`,
+        `Base ventes (${overview.validatedSalesCount} validées)`,
+        `Base dépenses (${overview.expensesCount})`,
+        `Catalogue produits (${overview.productsCount})`,
+        `Commandes (${scopedOrders.length})`,
+        `Clients (${overview.clientsCount})`,
       ],
-      text: `Bilan commercial exact calculé pour ${boutique.name} :\n• Ventes aujourd’hui : ${financials.todaySalesCount} transaction(s) pour ${formatFCFA(financials.revenueToday)}\n• CA cumulé validé : ${formatFCFA(financials.totalRevenue)}\n• Coût des marchandises vendues : ${formatFCFA(financials.costOfGoodsSold)}\n• Autres dépenses : ${formatFCFA(financials.totalExpenses)}\n• Bénéfice net réel : ${financials.netProfit >= 0 ? '+' : ''}${formatFCFA(financials.netProfit)}\n• Alertes stock : ${lowCount} article(s) à surveiller.\n\nDonnées locales à jour le ${freshnessStamp}.`,
+      text: `Vue complète de ${overview.boutiqueName} (${overview.city}) :\n• Propriétaire : ${overview.ownerName} (WhatsApp : ${overview.whatsappPhone})\n• Abonnement : ${overview.planName} — ${overview.subscriptionStatus} (exp. ${overview.expirationDate})\n• Produits : ${overview.productsCount} références (${overview.outOfStockCount} fini(s), ${overview.lowStockCount} en stock bas)\n• Valeur du stock : ${formatFCFA(overview.stockPurchaseValue)} (achat) / ${formatFCFA(overview.stockRetailValue)} (vente)\n• Ventes validées : ${overview.validatedSalesCount} (${formatFCFA(overview.validatedRevenue)}) · Annulées : ${overview.cancelledSalesCount}\n• Commandes en cours : ${overview.pendingOrdersCount} · Livrées : ${overview.deliveredOrdersCount}\n• Clients : ${overview.clientsCount} · Fournisseurs : ${overview.suppliersCount}\n• Dépenses : ${formatFCFA(overview.expensesTotal)} · Bénéfice net : ${financials.netProfit >= 0 ? '+' : ''}${formatFCFA(financials.netProfit)}\n\nDonnées locales à jour le ${freshnessStamp}.`,
+    };
+  }
+
+  // 23. Recherche libre dans la mémoire documentaire / préférences si question spécifique
+  const queryWords = q.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+  const matchingMemories = scopedMemories.filter((m) => {
+    const hay = normalizeText(`${m.title} ${m.content} ${m.sourceLabel}`);
+    return queryWords.some((w) => hay.includes(w));
+  });
+  if (matchingMemories.length > 0) {
+    return {
+      id: `ai-${Date.now()}`,
+      sender: 'assistant',
+      timestamp: nowTime,
+      executionMode: 'structured_function',
+      sources: matchingMemories.map((m) => `Mémoire · ${m.title}`),
+      text: `Voici ce que j’ai trouvé dans la mémoire de ${boutique.name} :\n${matchingMemories
+        .map((m) => `• ${m.title} : ${m.content}`)
+        .join('\n')}`,
     };
   }
 
@@ -1076,6 +1448,6 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
       `Base commerciale (${scopedProducts.length} produits, ${financials.validSalesCount} ventes)`,
       `Mémoire active (${memCtx.activePreferencesCount + memCtx.activeConversationalCount + memCtx.activeDocumentaryCount} éléments)`,
     ],
-    text: `Je suis votre assistant spécialisé 100 % commerce pour ${boutique.name} (${scopedProducts.length} produits, ${financials.validSalesCount} ventes, ${scopedOrders.length} commandes, ${scopedSuppliers.length} fournisseurs et ${memCtx.activePreferencesCount + memCtx.activeConversationalCount + memCtx.activeDocumentaryCount} souvenirs actifs).\n\nDemandez-moi par exemple :\n• « Fais le bilan de mes ventes et de mon bénéfice net »\n• « Détaille mes encaissements Orange Money, Moov Money et Espèces »\n• « Calcule mes marges par produit »\n• « Prépare un message WhatsApp client pour le Pagne Wax Prestige »\n• « Ajoute une dépense de 3 000 F CFA pour le transport »`,
+    text: `Je connais toute votre boutique ${boutique.name} (${overview.productsCount} produits, ${overview.validatedSalesCount} ventes, ${scopedOrders.length} commandes, ${overview.clientsCount} clients, ${overview.suppliersCount} fournisseurs et ${memCtx.activePreferencesCount + memCtx.activeConversationalCount + memCtx.activeDocumentaryCount} règles/documents en mémoire).\n\nDemandez-moi par exemple :\n• « Quel produit est fini ou en rupture ? »\n• « Est-ce que le client Mariam (ou Ami) a fait ses achats et qu’a-t-il acheté ? »\n• « Génère et envoie sur mon WhatsApp un PDF avec toutes mes actions d’aujourd’hui »\n• « Quel est l’état complet de ma boutique et de mon abonnement ? »`,
   };
 }
