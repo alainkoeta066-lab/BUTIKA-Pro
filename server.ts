@@ -147,10 +147,22 @@ async function authenticateFirebase(req: Request, res: Response, next: NextFunct
     return;
   }
 
+  if (!FIREBASE_PROJECT_ID) {
+    res.status(503).json({ ok: false, error: 'Authentification serveur temporairement indisponible.' });
+    return;
+  }
   try {
     req.firebaseUser = await verifyFirebaseIdToken(token);
     next();
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (
+      message.includes('Impossible de vérifier la signature') ||
+      message.includes('Aucun certificat Firebase')
+    ) {
+      res.status(503).json({ ok: false, error: 'Vérification de session temporairement indisponible.' });
+      return;
+    }
     res.status(401).json({ ok: false, error: 'Session invalide ou expirée. Reconnectez-vous.' });
   }
 }
@@ -219,6 +231,10 @@ function apiCorsMiddleware(req: Request, res: Response, next: NextFunction): voi
     res.setHeader('Vary', 'Origin');
   }
 
+  res.setHeader('Cache-Control', 'no-store, private');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.setHeader('Access-Control-Max-Age', '600');
@@ -336,7 +352,13 @@ async function startServer(): Promise<void> {
         suppliers: snapshot.suppliers.map((supplier) => ({ ...supplier, phone: '' })),
         memories: [],
       };
-      const shopContext = buildShopAssistantContext(privacySafeSnapshot);
+      let shopContext: string;
+      try {
+        shopContext = buildShopAssistantContext(privacySafeSnapshot);
+      } catch {
+        res.status(400).json({ ok: false, error: 'Les données commerciales transmises sont invalides.' });
+        return;
+      }
       const systemInstruction = [
         `Tu es BOUTIKA AI, assistant commercial de la boutique "${verifiedBoutique.name}".`,
         'Le compte Firebase est authentifié et le serveur a vérifié que ce compte est propriétaire de la boutique.',
@@ -383,6 +405,9 @@ async function startServer(): Promise<void> {
   );
 
   const httpServer = http.createServer(app);
+  httpServer.requestTimeout = 15_000;
+  httpServer.headersTimeout = 20_000;
+  httpServer.keepAliveTimeout = 5_000;
   if (process.env.NODE_ENV !== 'production') {
     process.env.DISABLE_HMR = 'true';
     const { createServer: createViteServer } = await import('vite');
