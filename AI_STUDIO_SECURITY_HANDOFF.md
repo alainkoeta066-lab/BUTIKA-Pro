@@ -52,3 +52,8 @@ Configurer dans l'environnement du serveur (jamais dans une variable `VITE_*`) :
 - Le snapshot commercial reste fourni par le client. L'API vérifie l'identité et la propriété de la boutique, mais ne certifie pas encore les chiffres envoyés. Les réponses IA ne doivent donc jamais servir de preuve comptable ni déclencher une écriture.
 - La lecture serveur de toutes les données Firestore, les quotas globaux, les tests de sécurité automatisés et les tests de non-régression restent à faire.
 - Cette étape ne doit pas être déployée tant que les variables serveur, le build, les tests et les essais avec comptes autorisés/non autorisés n'ont pas été validés.
+
+
+## Mise à jour — synchronisation du lockfile
+
+Le fichier `package-lock.json` a été régénéré par npm 11 sous Node.js 24.12.0, sans exécuter de scripts de cycle de vie, puis enregistré sur la branche sécurité. Le workflow temporaire utilisé pour cette opération a été supprimé immédiatement après afin de ne pas conserver une permission d'écriture automatisée inutile.
