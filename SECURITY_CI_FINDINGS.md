@@ -1,0 +1,36 @@
+# Résultats CI — première exécution de la branche sécurité
+
+Date : 2026-11-29
+Branche : `security/hardening-phase-1`
+Exécution GitHub Actions : `46277060012`
+
+## Résultats observés
+
+### 1. Analyse des dépendances — échec réel à traiter
+L'installation `npm ci` a réussi, mais `npm audit --audit-level=high` a détecté 8 vulnérabilités : 4 modérées et 4 élevées.
+
+Les vulnérabilités élevées signalées concernent `@grpc/grpc-js` (version verrouillée 1.9.16, plage signalée jusqu'à 1.13.5), dépendance transitive de Firebase Firestore.
+
+Les vulnérabilités modérées signalées concernent `glob` et `minimatch`, transitives de `workbox-build` / `vite-plugin-pwa`.
+
+Ne pas lancer `npm audit fix --force` aveuglément : npm annonce des changements majeurs ou des rétrogradations incompatibles (notamment Firebase 9.14.0 et vite-plugin-pwa 1.1.0). La correction doit être faite par mise à jour compatible, overrides justifiés si nécessaire, puis tests de build et de fonctionnement PWA.
+
+### 2. Analyse des secrets — échec d'autorisation du workflow, pas un résultat de fuite
+Gitleaks n'a pas pu démarrer son analyse PR : GitHub a répondu 403 `Resource not accessible by integration` lors de la lecture des commits de la Pull Request. Le workflow ne disposait pas de la permission `pull-requests: read`.
+
+Le workflow a été corrigé pour ajouter cette permission minimale. Aucun résultat de détection de secret n'a été obtenu lors de cette première exécution.
+
+### 3. Compatibilité Node.js
+La première exécution utilisait Node.js 22 alors que plusieurs paquets Firebase verrouillés déclarent Node.js `>=24.12.0`. Le workflow et `package.json` sont désormais alignés sur Node.js 24.12.0.
+
+## Prochaine validation
+
+- Relancer les contrôles après ce correctif de workflow.
+- Lire le rapport complet `npm audit` sur Node.js 24.12.0.
+- Mettre à jour les dépendances vulnérables sans `--force` et sans rétrograder les briques de l'application.
+- Obtenir un résultat Gitleaks réel avant de conclure qu'aucun secret n'est exposé.
+- Exécuter lint, tests unitaires et build indépendamment de l'audit afin de conserver un diagnostic complet.
+
+## Règle de sécurité
+
+Un pipeline rouge n'est pas à contourner en désactivant les contrôles. Il doit rester rouge tant qu'une vulnérabilité élevée n'est pas corrigée ou formellement évaluée et acceptée avec justification.
