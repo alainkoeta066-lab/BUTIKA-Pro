@@ -70,3 +70,24 @@ Impact: unauthorized API use, quota/cost exhaustion, and untrusted AI answers ba
 ## Important status
 
 This branch currently contains the audit and automated security checks only. The vulnerable AI route is not yet fixed by this document. Do not describe BOUTIKA AI as secure or production-ready until the implementation gates above have been completed and tested.
+
+
+## Mise à jour — API IA (branche de sécurité, non encore validée en CI)
+
+Le code de la branche inclut désormais une première couche runtime :
+- Firebase ID token requis et signature RS256 vérifiée avec les certificats publics Secure Token.
+- Contrôle des claims issuer, audience, exp, iat, auth_time, subject et email_verified.
+- Vérification de l'ownership via le document Firestore `boutiques/{boutiqueId}` lu avec le jeton utilisateur.
+- CORS exact, JSON 256 Ko, limite de débit locale 12 requêtes/minute/UID, erreurs génériques.
+- Minimisation des champs personnels transmis à Gemini.
+- Le snapshot demeure non fiable et n'est pas recalculé depuis Firestore. Les chiffres IA restent provisoires.
+
+### Configuration serveur à effectuer avant les tests
+`FIREBASE_PROJECT_ID`, `FIRESTORE_DATABASE_ID`, `APP_URL`, `APP_ALLOWED_ORIGINS` (si plusieurs origines), `GEMINI_API_KEY`.
+
+### Vérifications manquantes
+- Vérification de révocation des jetons et comptes désactivés.
+- Rate limiting partagé multi-instance.
+- Lecture et agrégation des données commerciales depuis Firestore côté serveur.
+- Tests automatisés de jetons invalides/expirés, ownership, CORS, rate limit et données falsifiées.
+- CI complète : le lockfile est actuellement désynchronisé et bloque `npm ci`. Gitleaks a réussi sur les commits examinés, mais cela ne constitue pas un audit de tous les secrets de l'historique complet du dépôt.
