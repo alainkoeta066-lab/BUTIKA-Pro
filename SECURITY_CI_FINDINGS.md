@@ -34,3 +34,8 @@ La première exécution utilisait Node.js 22 alors que plusieurs paquets Firebas
 ## Règle de sécurité
 
 Un pipeline rouge n'est pas à contourner en désactivant les contrôles. Il doit rester rouge tant qu'une vulnérabilité élevée n'est pas corrigée ou formellement évaluée et acceptée avec justification.
+
+
+## Mise à jour — lockfile synchronisé
+
+Le lockfile a été régénéré avec `npm install --package-lock-only --ignore-scripts --no-audit --no-fund` sous Node.js 24.12.0, puis commité sur la branche sécurité. La prochaine exécution CI doit confirmer que `npm ci` fonctionne et révéler le rapport d'audit actuel. La synchronisation du lockfile ne signifie pas que les vulnérabilités npm ont été corrigées.
