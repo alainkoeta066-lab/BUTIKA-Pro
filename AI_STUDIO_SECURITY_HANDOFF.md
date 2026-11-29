@@ -24,3 +24,31 @@ First implementation priority:
 5. Add Firestore Emulator tests and security regression tests.
 
 Important: The current branch initially contains the audit, plan and CI checks. These are not a replacement for the runtime fixes listed above. Verify each implementation and its tests before marking an item complete.
+
+
+## Mise à jour — authentification de l'API IA
+
+La branche de sécurité ajoute maintenant :
+- Envoi du Firebase ID token depuis le client connecté.
+- Vérification cryptographique RS256 du jeton Firebase côté serveur avec les certificats publics Google.
+- Contrôle de l'émetteur, du projet destinataire, de l'expiration, de l'heure d'émission, de l'identité et de l'adresse e-mail vérifiée.
+- Lecture du document `boutiques/{boutiqueId}` avec le jeton de l'utilisateur afin de confirmer que son `ownerUid` correspond à l'UID authentifié.
+- Limite provisoire de 12 requêtes par utilisateur et par minute dans chaque instance serveur.
+- CORS limité à des origines exactes configurées, JSON limité à 256 Ko et réponses d'erreur génériques.
+- Réduction des données personnelles envoyées au modèle : numéros de téléphone et noms des clients sont masqués, profil propriétaire et mémoires libres sont exclus.
+
+### Variables serveur obligatoires
+
+Configurer dans l'environnement du serveur (jamais dans une variable `VITE_*`) :
+- `FIREBASE_PROJECT_ID=strong-gearbox-c3bk6`
+- `FIRESTORE_DATABASE_ID=ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d`
+- `APP_URL` avec l'origine exacte de l'application web, et éventuellement `APP_ALLOWED_ORIGINS` avec une liste séparée par des virgules d'origines exactes.
+- `GEMINI_API_KEY` côté serveur uniquement.
+
+### Limites connues — ne pas ignorer
+
+- Le contrôle de révocation Firebase (jetons révoqués ou comptes désactivés) n'est pas encore implémenté ; le jeton est toutefois limité par son expiration Firebase.
+- Le limiteur est en mémoire locale à une instance. Il ne constitue pas un quota global sur plusieurs instances Cloud Run ; ajouter un stockage partagé ou une protection périphérique avant la production.
+- Le snapshot commercial reste fourni par le client. L'API vérifie l'identité et la propriété de la boutique, mais ne certifie pas encore les chiffres envoyés. Les réponses IA ne doivent donc jamais servir de preuve comptable ni déclencher une écriture.
+- La lecture serveur de toutes les données Firestore, les quotas globaux, les tests de sécurité automatisés et les tests de non-régression restent à faire.
+- Cette étape ne doit pas être déployée tant que les variables serveur, le build, les tests et les essais avec comptes autorisés/non autorisés n'ont pas été validés.
