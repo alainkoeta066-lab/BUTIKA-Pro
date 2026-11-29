@@ -1,4 +1,4 @@
-name: Refresh lockfile preview
+name: Refresh npm lockfile on security branch
 
 on:
   push:
@@ -7,16 +7,24 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: lockfile-refresh-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   regenerate-lockfile:
-    name: Regenerate npm lockfile without lifecycle scripts
+    if: startsWith(github.ref, 'refs/heads/security/')
+    name: Regenerate and commit npm lockfile safely
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Checkout
+      - name: Checkout security branch
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -24,16 +32,20 @@ jobs:
           node-version: "24.12.0"
           cache: npm
 
-      - name: Regenerate lockfile only
+      - name: Regenerate lockfile only (no lifecycle scripts)
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
       - name: Verify package manifest was not changed
         run: git diff --exit-code -- package.json
 
-      - name: Upload regenerated lockfile for review
-        uses: actions/upload-artifact@v4
-        with:
-          name: boutika-lockfile-preview
-          path: package-lock.json
-          if-no-files-found: error
-          retention-days: 3
+      - name: Commit lockfile if it changed
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "Lockfile already synchronized."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "chore(security): synchronize npm lockfile"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
