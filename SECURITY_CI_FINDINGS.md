@@ -39,3 +39,13 @@ Un pipeline rouge n'est pas à contourner en désactivant les contrôles. Il doi
 ## Mise à jour — lockfile synchronisé
 
 Le lockfile a été régénéré avec `npm install --package-lock-only --ignore-scripts --no-audit --no-fund` sous Node.js 24.12.0, puis commité sur la branche sécurité. La prochaine exécution CI doit confirmer que `npm ci` fonctionne et révéler le rapport d'audit actuel. La synchronisation du lockfile ne signifie pas que les vulnérabilités npm ont été corrigées.
+
+
+## Mise à jour — correctifs de dépendances ciblés
+
+Les avis npm identifiaient :
+- `@grpc/grpc-js` vulnérable dans la version verrouillée 1.9.16 ; le projet verrouille désormais 1.14.7.
+- `glob` vulnérable dans la branche Workbox ; le verrouillage force désormais glob 14.0.6.
+- `minimatch` vulnérable sous 11.0.1 ; le verrouillage force désormais minimatch 11.0.9 dans la chaîne glob corrigée.
+
+Les versions retenues dépassent les versions corrigées publiées pour les avis consultés. Les overrides ont été appliqués dans `package.json` et le lockfile a été régénéré. Le contrôle npm audit et le build doivent être relancés sur ce nouveau lockfile avant de considérer les alertes résolues.
