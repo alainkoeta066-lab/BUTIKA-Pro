@@ -43,6 +43,7 @@ interface Props {
   ownerName?: string;
   today: DateKey;
   recipientPhone?: string;
+  isDemo?: boolean;
 }
 
 type PeriodKind = BilanPeriod['kind'];
@@ -96,6 +97,7 @@ export const BilanCenter: React.FC<Props> = ({
   ownerName,
   today,
   recipientPhone,
+  isDemo = false,
 }) => {
   const [period, setPeriod] = useState<BilanPeriod>({ kind: 'day', date: today });
   const [copied, setCopied] = useState(false);
@@ -117,9 +119,9 @@ export const BilanCenter: React.FC<Props> = ({
     () =>
       formatBilanMessage([report], {
         boutiqueName: boutique.name,
-        isDemo: true,
+        isDemo,
       }),
-    [report, boutique.name],
+    [report, boutique.name, isDemo],
   );
 
   const targetPhone = (recipientPhone ?? boutique.phone).trim();
@@ -460,7 +462,7 @@ export const BilanCenter: React.FC<Props> = ({
               city: boutique.city,
               whatsappPhone: targetPhone,
               generatedAtStamp: today,
-              isDemo: true,
+              isDemo,
             });
             setPdfFeedback(res.message);
           }}
@@ -484,7 +486,7 @@ export const BilanCenter: React.FC<Props> = ({
               movements: scopedMovements,
               expenses: scopedExpenses,
             });
-            const waSummary = formatDailyActionsWhatsAppText(daily, { isDemo: true });
+            const waSummary = formatDailyActionsWhatsAppText(daily, { isDemo });
             void shareDailyActionsPdf(
               daily,
               {
@@ -493,7 +495,7 @@ export const BilanCenter: React.FC<Props> = ({
                 city: boutique.city,
                 whatsappPhone: targetPhone,
                 generatedAtStamp: today,
-                isDemo: true,
+                isDemo,
               },
               waSummary,
             ).then((res) => setPdfFeedback(res.message));

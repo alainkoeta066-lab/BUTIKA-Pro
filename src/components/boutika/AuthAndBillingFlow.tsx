@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Check, Info, Lock, ShieldCheck, Smartphone, Store } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, Check, Cloud, Info, Lock, ShieldCheck, Smartphone, Store, UserCheck } from 'lucide-react';
 import { formatFCFA, slugifyBoutique } from '../../data/boutikaSeed';
 import {
   BoutiqueProfile,
@@ -15,12 +15,22 @@ interface Props {
   initialPlanId: PlanId;
   plans: SubscriptionPlan[];
   initialBoutique: BoutiqueProfile;
+  cloudUserEmail?: string | null;
+  cloudUserName?: string | null;
+  hasCloudBoutique?: boolean;
+  cloudBoutiqueLoading?: boolean;
+  isCloudAdmin?: boolean;
+  cloudAuthBusy?: boolean;
+  cloudAuthError?: string | null;
+  onGoogleSignIn?: (emailHint?: string) => Promise<boolean>;
+  onGoogleSignOut?: () => Promise<void>;
+  onOpenCloudAdmin?: () => void;
   onBackToPublic: () => void;
   onCompleteOnboarding: (params: {
     planId: PlanId;
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
     boutique: BoutiqueProfile;
-  }) => void;
+  }) => void | Promise<void>;
   onLoginExisting: () => void;
 }
 
@@ -29,6 +39,7 @@ const ALL_PAYMENT_OPTIONS: PaymentMethodBF[] = [
   'Orange Money',
   'Moov Money',
   'Carte bancaire',
+  'Crédit client',
 ];
 
 export const AuthAndBillingFlow: React.FC<Props> = ({
@@ -37,48 +48,70 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   initialPlanId,
   plans,
   initialBoutique,
+  cloudUserEmail = null,
+  cloudUserName = null,
+  hasCloudBoutique = false,
+  cloudBoutiqueLoading = false,
+  isCloudAdmin = false,
+  cloudAuthBusy = false,
+  cloudAuthError = null,
+  onGoogleSignIn,
+  onGoogleSignOut,
+  onOpenCloudAdmin,
   onBackToPublic,
   onCompleteOnboarding,
   onLoginExisting,
 }) => {
+  const isCloudSignedIn = Boolean(cloudUserEmail);
   const [step, setStep] = useState<'auth' | 'billing' | 'onboarding'>(initialStep);
   const [authMode, setAuthMode] = useState<'register' | 'login'>(initialAuthMode);
+  const [submittingOnboarding, setSubmittingOnboarding] = useState(false);
+  const [identityError, setIdentityError] = useState<string | null>(null);
+  const [onboardingError, setOnboardingError] = useState<string | null>(null);
 
-  // Auth fields
-  const [fullName, setFullName] = useState(initialBoutique.ownerName);
-  const [phone, setPhone] = useState(initialBoutique.phone);
-  const [email, setEmail] = useState('aminata.elegance@boutika-demo.bf');
-  const [password, setPassword] = useState('••••••••••••');
+  // Étape 1 : Identité vierge obligatoire + compte Google pour sauvegarde automatique
+  const [fullName, setFullName] = useState(cloudUserName || '');
+  const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('');
+  const [googleEmailHint, setGoogleEmailHint] = useState(cloudUserEmail || '');
 
-  // Billing fields
-  const [selectedPlanId, setSelectedPlanId] = useState<PlanId>(
-    initialPlanId === 'decouverte' ? 'standard' : initialPlanId,
-  );
+  // Étape 2 : Formule
+  const [selectedPlanId, setSelectedPlanId] = useState<PlanId>(initialPlanId);
   const [provider, setProvider] = useState<'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA'>(
     'Orange Money',
   );
-  const [payerNumber, setPayerNumber] = useState('+226 70 45 18 92');
-  const [paymentState, setPaymentState] = useState<'En attente de paiement' | 'Actif'>(
-    'En attente de paiement',
-  );
+  const [payerNumber, setPayerNumber] = useState('');
+  const [paymentState, setPaymentState] = useState<'En attente' | 'Validé'>('En attente');
 
-  // 10-field Boutique customization
-  const [boutiqueName, setBoutiqueName] = useState(initialBoutique.name);
-  const [logoPreset, setLogoPreset] = useState<BoutiqueProfile['logoPreset']>(
-    initialBoutique.logoPreset,
-  );
-  const [ownerName, setOwnerName] = useState(initialBoutique.ownerName);
-  const [boutiquePhone, setBoutiquePhone] = useState(initialBoutique.phone);
-  const [city, setCity] = useState(initialBoutique.city);
-  const [address, setAddress] = useState(initialBoutique.address);
-  const [openingHours, setOpeningHours] = useState(initialBoutique.openingHours);
-  const [category, setCategory] = useState(initialBoutique.category);
-  const [acceptedPayments, setAcceptedPayments] = useState<PaymentMethodBF[]>(
-    initialBoutique.acceptedPayments,
-  );
-  const [currency, setCurrency] = useState(initialBoutique.currency);
+  // Étape 3 : Boutique vierge (aucune donnée pré-remplie fictive)
+  const [boutiqueName, setBoutiqueName] = useState('');
+  const [logoPreset, setLogoPreset] = useState<BoutiqueProfile['logoPreset']>('gold-loom');
+  const [ownerName, setOwnerName] = useState(cloudUserName || '');
+  const [boutiquePhone, setBoutiquePhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [openingHours, setOpeningHours] = useState('');
+  const [category, setCategory] = useState('');
+  const [acceptedPayments, setAcceptedPayments] = useState<PaymentMethodBF[]>([
+    'Espèces',
+    'Orange Money',
+    'Moov Money',
+    'Crédit client',
+  ]);
+  const [currency, setCurrency] = useState(initialBoutique.currency || 'F CFA');
 
-  const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[1];
+  useEffect(() => {
+    if (cloudUserEmail && !googleEmailHint) {
+      setGoogleEmailHint(cloudUserEmail);
+    }
+    if (cloudUserName && !fullName) {
+      setFullName(cloudUserName);
+    }
+    if (cloudUserName && !ownerName) {
+      setOwnerName(cloudUserName);
+    }
+  }, [cloudUserEmail, cloudUserName, googleEmailHint, fullName, ownerName]);
+
+  const selectedPlan = plans.find((p) => p.id === selectedPlanId) || plans[0];
 
   const toggleAcceptedPayment = (method: PaymentMethodBF) => {
     setAcceptedPayments((prev) =>
@@ -86,43 +119,101 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     );
   };
 
-  const handleAuthSubmit = (e: React.FormEvent) => {
+  const handleIdentitySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (authMode === 'login') {
-      onLoginExisting();
+    if (cloudAuthBusy) return;
+    setIdentityError(null);
+
+    const cleanName = fullName.trim();
+    const cleanPhone = phone.trim();
+    const cleanCity = city.trim();
+
+    if (cleanName.length < 2) {
+      setIdentityError('Veuillez saisir votre nom et prénom.');
       return;
     }
-    setOwnerName(fullName || 'Aminata Ouédraogo');
-    setBoutiquePhone(phone || '+226 70 45 18 92');
+    if (cleanPhone.length < 6) {
+      setIdentityError('Veuillez saisir un numéro de téléphone / WhatsApp valide.');
+      return;
+    }
+    if (cleanCity.length < 2) {
+      setIdentityError('Veuillez saisir votre ville.');
+      return;
+    }
+
+    setOwnerName(cleanName);
+    setBoutiquePhone(cleanPhone);
+    if (!payerNumber.trim()) {
+      setPayerNumber(cleanPhone);
+    }
+
+    if (!isCloudSignedIn && onGoogleSignIn) {
+      const ok = await onGoogleSignIn(googleEmailHint);
+      if (!ok) return;
+    }
+
     setStep('billing');
   };
 
-  const handleSimulateServerPayment = () => {
+  const handleConfirmPlan = () => {
     if (!selectedPlan.dashboardAccess) return;
-    setPaymentState('Actif');
+    setPaymentState('Validé');
     setStep('onboarding');
   };
 
-  const handleOnboardingSubmit = (e: React.FormEvent) => {
+  const handleOnboardingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onCompleteOnboarding({
-      planId: selectedPlanId,
-      provider,
-      boutique: {
-        id: initialBoutique.id,
-        subdomainSlug: slugifyBoutique(boutiqueName),
-        name: boutiqueName.trim() || 'Élégance Mode',
-        logoPreset,
-        ownerName: ownerName.trim() || 'Aminata Ouédraogo',
-        phone: boutiquePhone.trim() || '+226 70 45 18 92',
-        city: city.trim() || 'Ouagadougou',
-        address: address.trim(),
-        openingHours: openingHours.trim(),
-        category: category.trim() || 'Commerce général',
-        acceptedPayments,
-        currency,
-      },
-    });
+    if (submittingOnboarding || cloudAuthBusy) return;
+    setOnboardingError(null);
+
+    const cleanBoutiqueName = boutiqueName.trim();
+    const cleanOwner = ownerName.trim() || fullName.trim() || cloudUserName || '';
+    const cleanPhone = boutiquePhone.trim() || phone.trim();
+    const cleanCity = city.trim();
+
+    if (cleanBoutiqueName.length < 2) {
+      setOnboardingError('Veuillez saisir le nom de votre boutique.');
+      return;
+    }
+    if (cleanOwner.length < 2 || cleanPhone.length < 6 || cleanCity.length < 2) {
+      setOnboardingError('Les informations d’identité (nom, téléphone, ville) sont obligatoires.');
+      return;
+    }
+
+    if (!isCloudSignedIn && onGoogleSignIn) {
+      const signed = await onGoogleSignIn(googleEmailHint);
+      if (!signed) {
+        setOnboardingError(
+          'Connexion Google requise pour activer la sauvegarde Cloud automatique de votre boutique.',
+        );
+        return;
+      }
+    }
+
+    setSubmittingOnboarding(true);
+    try {
+      const localId = `BTK-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      await onCompleteOnboarding({
+        planId: selectedPlanId,
+        provider,
+        boutique: {
+          id: localId,
+          subdomainSlug: slugifyBoutique(cleanBoutiqueName),
+          name: cleanBoutiqueName,
+          logoPreset,
+          ownerName: cleanOwner,
+          phone: cleanPhone,
+          city: cleanCity,
+          address: address.trim(),
+          openingHours: openingHours.trim(),
+          category: category.trim() || 'Commerce général',
+          acceptedPayments,
+          currency,
+        },
+      });
+    } finally {
+      setSubmittingOnboarding(false);
+    }
   };
 
   return (
@@ -141,11 +232,11 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
           <BoutikaLogo />
 
           <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500">
-            <span className={step === 'auth' ? 'font-semibold text-blue-600' : ''}>1. Compte</span>
+            <span className={step === 'auth' ? 'font-semibold text-blue-600' : ''}>1. Identité &amp; Google</span>
             <span>/</span>
-            <span className={step === 'billing' ? 'font-semibold text-blue-600' : ''}>2. Abonnement</span>
+            <span className={step === 'billing' ? 'font-semibold text-blue-600' : ''}>2. Formule</span>
             <span>/</span>
-            <span className={step === 'onboarding' ? 'font-semibold text-blue-600' : ''}>3. Boutique</span>
+            <span className={step === 'onboarding' ? 'font-semibold text-blue-600' : ''}>3. Boutique vierge</span>
           </div>
         </div>
       </header>
@@ -154,117 +245,300 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
         {step === 'auth' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-6">
+              {isCloudSignedIn && hasCloudBoutique && !cloudBoutiqueLoading && (
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-emerald-900 inline-flex items-center gap-1.5">
+                      <Cloud className="w-4 h-4 text-emerald-700" />
+                      <span>Boutique Cloud trouvée sur {cloudUserEmail}</span>
+                    </p>
+                    <p className="text-xs text-emerald-800 leading-relaxed">
+                      Votre compte Google possède déjà une boutique sauvegardée dans le Cloud.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={onLoginExisting}
+                      className="flex-1 py-2.5 px-4 min-h-[44px] text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
+                    >
+                      Ouvrir ma boutique
+                    </button>
+                    {isCloudAdmin && onOpenCloudAdmin && (
+                      <button
+                        type="button"
+                        onClick={onOpenCloudAdmin}
+                        className="py-2.5 px-3 min-h-[44px] text-xs font-semibold text-[#080E1E] bg-amber-400 hover:bg-amber-300 rounded-lg"
+                      >
+                        Console Admin
+                      </button>
+                    )}
+                    {onGoogleSignOut && (
+                      <button
+                        type="button"
+                        onClick={() => void onGoogleSignOut()}
+                        className="py-2.5 px-3 min-h-[44px] text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                      >
+                        Changer de compte
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
                 <button
                   type="button"
-                  onClick={() => setAuthMode('register')}
+                  onClick={() => {
+                    setAuthMode('register');
+                    setIdentityError(null);
+                  }}
                   className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors ${
                     authMode === 'register' ? 'bg-white text-[#080E1E] shadow-sm' : 'text-slate-600'
                   }`}
                 >
-                  Créer mon compte commerçant
+                  Nouveau commerçant
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAuthMode('login')}
+                  onClick={() => {
+                    setAuthMode('login');
+                    setIdentityError(null);
+                  }}
                   className={`flex-1 py-2 text-xs font-semibold rounded-md transition-colors ${
                     authMode === 'login' ? 'bg-white text-[#080E1E] shadow-sm' : 'text-slate-600'
                   }`}
                 >
-                  Se connecter
+                  Déjà une boutique
                 </button>
               </div>
 
-              <div className="space-y-1">
-                <h1 className="text-xl font-display font-bold text-[#080E1E]">
-                  {authMode === 'register'
-                    ? 'Inscription commerçant BOUTIKA AI'
-                    : 'Connexion à votre espace privé'}
-                </h1>
-                <p className="text-xs text-slate-500">
-                  {authMode === 'register'
-                    ? 'Après inscription, sélectionnez votre abonnement pour activer votre boutique.'
-                    : 'Vérification de session sécurisée et contrôle automatique de votre abonnement.'}
-                </p>
-              </div>
+              {authMode === 'login' ? (
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <h1 className="text-xl font-display font-bold text-[#080E1E]">
+                      Retrouver ma boutique Cloud
+                    </h1>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Connectez le compte Google utilisé lors de votre inscription pour charger automatiquement votre boutique, vos produits et vos ventes.
+                    </p>
+                  </div>
 
-              <form onSubmit={handleAuthSubmit} className="space-y-4">
-                {authMode === 'register' && (
-                  <>
+                  {cloudAuthError && (
+                    <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                      {cloudAuthError}
+                    </p>
+                  )}
+
+                  {isCloudSignedIn && !cloudBoutiqueLoading && !hasCloudBoutique && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-2">
+                      <p>
+                        Aucune boutique n’est encore créée pour <strong>{cloudUserEmail}</strong>.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setAuthMode('register')}
+                        className="font-semibold text-blue-700 hover:underline"
+                      >
+                        Remplir mon identité pour créer ma boutique vierge →
+                      </button>
+                    </div>
+                  )}
+
+                  <div>
+                    <label
+                      htmlFor="login-google-hint"
+                      className="block text-xs font-medium text-slate-700 mb-1.5"
+                    >
+                      Compte Gmail (facultatif)
+                    </label>
+                    <input
+                      id="login-google-hint"
+                      type="email"
+                      value={googleEmailHint}
+                      onChange={(e) => setGoogleEmailHint(e.target.value)}
+                      placeholder="Ex. monnom@gmail.com"
+                      className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+
+                  {onGoogleSignIn && (
+                    <button
+                      type="button"
+                      disabled={cloudAuthBusy}
+                      onClick={() => void onGoogleSignIn(googleEmailHint)}
+                      className="w-full py-3 px-4 min-h-[46px] text-sm font-semibold text-white bg-[#080E1E] hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors inline-flex items-center justify-center gap-2"
+                    >
+                      <Cloud className="w-4 h-4 text-emerald-400" />
+                      <span>
+                        {cloudAuthBusy
+                          ? 'Connexion Google en cours…'
+                          : isCloudSignedIn
+                            ? 'Choisir un autre compte Google'
+                            : 'Se connecter avec Google'}
+                      </span>
+                    </button>
+                  )}
+
+                  {isCloudAdmin && onOpenCloudAdmin && (
+                    <button
+                      type="button"
+                      onClick={onOpenCloudAdmin}
+                      className="w-full py-2.5 px-4 min-h-[42px] text-xs font-semibold text-[#080E1E] bg-amber-400 hover:bg-amber-300 rounded-lg"
+                    >
+                      Ouvrir la Console Admin Générale
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1">
+                    <h1 className="text-xl font-display font-bold text-[#080E1E] inline-flex items-center gap-2">
+                      <UserCheck className="w-5 h-5 text-blue-600" />
+                      <span>1. Identité du commerçant</span>
+                    </h1>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Remplissez votre identité avant de créer votre boutique vierge. Le compte Google connecté servira pour la sauvegarde Cloud automatique.
+                    </p>
+                  </div>
+
+                  {cloudAuthError && (
+                    <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                      {cloudAuthError}
+                    </p>
+                  )}
+                  {identityError && (
+                    <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                      {identityError}
+                    </p>
+                  )}
+
+                  <form onSubmit={(e) => void handleIdentitySubmit(e)} className="space-y-4">
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        Nom et prénom du commerçant
+                      <label
+                        htmlFor="identity-fullname"
+                        className="block text-xs font-medium text-slate-700 mb-1.5"
+                      >
+                        Nom et prénom du commerçant *
                       </label>
                       <input
+                        id="identity-fullname"
                         type="text"
                         required
                         value={fullName}
                         onChange={(e) => setFullName(e.target.value)}
+                        placeholder="Ex. Aminata Traoré"
                         className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        Téléphone (Burkina Faso)
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                      />
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div>
+                        <label
+                          htmlFor="identity-phone"
+                          className="block text-xs font-medium text-slate-700 mb-1.5"
+                        >
+                          Téléphone / WhatsApp *
+                        </label>
+                        <input
+                          id="identity-phone"
+                          type="tel"
+                          required
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="Ex. +226 70 12 34 56"
+                          className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="identity-city"
+                          className="block text-xs font-medium text-slate-700 mb-1.5"
+                        >
+                          Ville *
+                        </label>
+                        <input
+                          id="identity-city"
+                          type="text"
+                          required
+                          value={city}
+                          onChange={(e) => setCity(e.target.value)}
+                          placeholder="Ex. Ouagadougou"
+                          className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        />
+                      </div>
                     </div>
-                  </>
-                )}
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Adresse e-mail
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 space-y-3">
+                      <div className="space-y-1">
+                        <p className="text-xs font-bold text-[#080E1E] inline-flex items-center gap-1.5">
+                          <Cloud className="w-4 h-4 text-blue-600" />
+                          <span>Compte Google (Sauvegarde Cloud automatique) *</span>
+                        </p>
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          {isCloudSignedIn
+                            ? `Connecté avec ${cloudUserEmail}. Toutes vos ventes, produits et clients seront sauvegardés automatiquement sur ce compte.`
+                            : 'Indiquez votre adresse Gmail puis validez pour associer votre sauvegarde automatique Cloud.'}
+                        </p>
+                      </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Mot de passe
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
+                      {!isCloudSignedIn ? (
+                        <div>
+                          <input
+                            id="identity-google-email"
+                            type="email"
+                            value={googleEmailHint}
+                            onChange={(e) => setGoogleEmailHint(e.target.value)}
+                            placeholder="Ex. moncompte@gmail.com (ou choisir dans Google)"
+                            className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-emerald-700 inline-flex items-center gap-1">
+                            <Check className="w-4 h-4" />
+                            Compte Google vérifié : {cloudUserEmail}
+                          </span>
+                          {onGoogleSignOut && (
+                            <button
+                              type="button"
+                              onClick={() => void onGoogleSignOut()}
+                              className="text-slate-700 underline font-medium"
+                            >
+                              Changer de compte
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
 
-                <button
-                  type="submit"
-                  className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
-                >
-                  {authMode === 'register'
-                    ? 'Continuer vers le choix d’abonnement'
-                    : 'Accéder à mon tableau de bord (Démo)'}
-                </button>
-              </form>
+                    <button
+                      type="submit"
+                      disabled={cloudAuthBusy}
+                      className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors"
+                    >
+                      {cloudAuthBusy
+                        ? 'Connexion Google en cours…'
+                        : isCloudSignedIn
+                          ? 'Continuer vers le choix de formule →'
+                          : 'Connecter Google & continuer →'}
+                    </button>
+                  </form>
+                </>
+              )}
             </div>
 
             <aside className="lg:col-span-5 rounded-2xl border border-slate-200 bg-[#080E1E] text-white p-6 space-y-5">
               <div className="flex items-center gap-2.5 text-amber-400">
                 <ShieldCheck className="w-5 h-5" />
-                <h2 className="text-sm font-display font-bold">Protection de votre compte</h2>
+                <h2 className="text-sm font-display font-bold">Mode Réel · Espace vierge &amp; Cloud</h2>
               </div>
               <ul className="space-y-3 text-xs text-slate-300 leading-relaxed">
-                <li>• Aucun essai gratuit non autorisé : l’espace boutique s’ouvre après confirmation de l’abonnement.</li>
-                <li>• Limitation des sessions simultanées (max 2 appareils actifs par défaut).</li>
-                <li>• Historique des connexions consultable et révocation des autres appareils.</li>
-                <li>• Isolation complète par identifiant de boutique unique.</li>
+                <li>• Chaque nouvelle boutique démarre à zéro : 0 produit, 0 vente, 0 fausse donnée.</li>
+                <li>• Sauvegarde automatique dans le Cloud sur votre compte Google (et cache hors ligne sur l’appareil).</li>
+                <li>• Essai gratuit encadré de 2 jours (100 ventes/jour max), puis abonnement dès 2 000 F CFA/mois.</li>
+                <li>• Après votre première connexion, l’application s’ouvre directement sur votre tableau de bord.</li>
               </ul>
             </aside>
           </div>
@@ -272,17 +546,27 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
         {step === 'billing' && (
           <div className="space-y-6">
-            <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 flex items-start gap-3 text-xs text-amber-900">
-              <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-              <p>
-                <strong>Démonstration visuelle (Phase 1) :</strong> aucun paiement réel n’est effectué et aucune clé API Orange Money / Moov Money n’est encore connectée. En production (Phase 4), l’activation dépendra exclusivement d’une confirmation serveur vérifiée par webhook.
-              </p>
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setStep('auth')}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#080E1E]"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Modifier mon identité</span>
+              </button>
+              {cloudUserEmail && (
+                <span className="text-xs font-medium text-emerald-700 inline-flex items-center gap-1.5">
+                  <Cloud className="w-3.5 h-3.5" />
+                  <span>Sauvegarde auto : {cloudUserEmail}</span>
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
                 <h1 className="text-lg font-display font-bold text-[#080E1E]">
-                  1. Choisissez votre formule d’abonnement
+                  2. Choisissez votre formule d’abonnement
                 </h1>
 
                 <div className="space-y-2.5">
@@ -323,16 +607,28 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   <div className="rounded-xl border border-red-200 bg-red-50 p-4 flex items-start gap-3 text-xs text-red-800">
                     <Lock className="w-4 h-4 shrink-0 mt-0.5" />
                     <div>
-                      <p className="font-semibold">Accès au tableau de bord bloqué sur la Formule Découverte</p>
+                      <p className="font-semibold">Accès bloqué sur cette formule</p>
                       <p className="mt-1">
-                        Sélectionnez Standard (2 000 F CFA), Premium (5 000 F CFA) ou Business (10 000 F CFA) pour créer et personnaliser votre boutique.
+                        Sélectionnez Essai Gratuit (2 jours), Standard, Premium ou Business pour créer votre boutique.
+                      </p>
+                    </div>
+                  </div>
+                ) : selectedPlan.priceFCFA === 0 ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 flex items-start gap-3 text-xs text-emerald-900">
+                    <Check className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+                    <div className="space-y-1">
+                      <p className="font-semibold">
+                        Essai gratuit de {selectedPlan.durationDays} jours ({selectedPlan.maxDailySales ?? 100} ventes/jour max)
+                      </p>
+                      <p>
+                        Aucun paiement n’est requis pour démarrer votre test réel. À la fin des {selectedPlan.durationDays} jours, toutes vos données restent conservées dans votre compte Google.
                       </p>
                     </div>
                   </div>
                 ) : (
                   <div className="space-y-4 pt-3 border-t border-slate-200">
                     <h2 className="text-sm font-display font-bold text-[#080E1E]">
-                      2. Moyen de paiement (Burkina Faso)
+                      Moyen de paiement (Burkina Faso)
                     </h2>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       {(['Orange Money', 'Moov Money', 'Agrégateur UEMOA'] as const).map((prov) => (
@@ -355,7 +651,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                               provider === prov ? 'text-blue-100' : 'text-slate-400'
                             }`}
                           >
-                            Emplacement API prêt
+                            Mobile Money
                           </p>
                         </button>
                       ))}
@@ -363,12 +659,13 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
                     <div>
                       <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        Numéro Mobile Money / Référence de test
+                        Numéro Mobile Money
                       </label>
                       <input
                         type="text"
                         value={payerNumber}
                         onChange={(e) => setPayerNumber(e.target.value)}
+                        placeholder="Ex. +226 70 12 34 56"
                         className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border border-slate-300"
                       />
                     </div>
@@ -378,7 +675,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
               <aside className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-5">
                 <h2 className="text-base font-display font-bold text-[#080E1E]">
-                  Récapitulatif de l’abonnement
+                  Récapitulatif de la formule
                 </h2>
 
                 <div className="space-y-2.5 text-xs border-y border-slate-200 py-4">
@@ -391,7 +688,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     <span className="font-mono">{selectedPlan.durationDays} jours</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Statut actuel</span>
+                    <span className="text-slate-500">Statut</span>
                     <span className="font-semibold text-amber-700">{paymentState}</span>
                   </div>
                   <div className="flex justify-between text-sm font-bold pt-2 border-t border-slate-100">
@@ -402,20 +699,27 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="space-y-2 text-[11px] text-slate-500">
+                <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 flex items-start gap-2 text-[11px] text-blue-900">
+                  <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-blue-600" />
                   <p>
-                    Règle de sécurité : une capture d’écran n’est jamais acceptée comme preuve. L’API serveur interrogera le statut officiel de transaction ({provider}).
+                    {selectedPlan.priceFCFA === 0
+                      ? `Essai gratuit valable ${selectedPlan.durationDays} jours, limité à ${selectedPlan.maxDailySales ?? 100} ventes validées par jour.`
+                      : `Règlement enregistré sur ${provider} et vérifiable dans la Console Admin.`}
                   </p>
                 </div>
 
                 <button
                   type="button"
                   disabled={!selectedPlan.dashboardAccess}
-                  onClick={handleSimulateServerPayment}
+                  onClick={handleConfirmPlan}
                   className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg transition-colors inline-flex items-center justify-center gap-2"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Simuler confirmation paiement &amp; continuer</span>
+                  <span>
+                    {selectedPlan.priceFCFA === 0
+                      ? `Démarrer l’essai gratuit (${selectedPlan.durationDays} jours)`
+                      : 'Continuer vers ma boutique →'}
+                  </span>
                 </button>
               </aside>
             </div>
@@ -424,20 +728,40 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
         {step === 'onboarding' && (
           <form
-            onSubmit={handleOnboardingSubmit}
+            onSubmit={(e) => void handleOnboardingSubmit(e)}
             className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 space-y-6"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-emerald-700">
-                  Abonnement {selectedPlan.name} activé (Démo)
+                  {selectedPlan.priceFCFA === 0
+                    ? `${selectedPlan.name} (${selectedPlan.durationDays} jours · ${selectedPlan.maxDailySales ?? 100} ventes/jour max)`
+                    : `Formule ${selectedPlan.name}`}
                 </p>
                 <h1 className="text-xl font-display font-bold text-[#080E1E]">
-                  Créez et personnalisez votre espace boutique
+                  3. Créez votre boutique vierge
                 </h1>
               </div>
               <BoutiqueEmblem preset={logoPreset} size="lg" />
             </div>
+
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-emerald-950">
+              <span className="font-medium">
+                Espace vierge garanti : 0 produit, 0 vente, 0 donnée pré-remplie.
+              </span>
+              <span className="font-semibold text-emerald-800 inline-flex items-center gap-1.5">
+                <Cloud className="w-3.5 h-3.5" />
+                {cloudUserEmail
+                  ? `Sauvegarde Cloud auto : ${cloudUserEmail}`
+                  : 'Connexion Google requise à la validation'}
+              </span>
+            </div>
+
+            {(onboardingError || cloudAuthError) && (
+              <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                {onboardingError || cloudAuthError}
+              </p>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -449,16 +773,19 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   required
                   value={boutiqueName}
                   onChange={(e) => setBoutiqueName(e.target.value)}
+                  placeholder="Ex. Alimentation Wend-Panga"
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300"
                 />
-                <p className="text-[11px] text-slate-500 mt-1 font-mono">
-                  Adresse future : {slugifyBoutique(boutiqueName)}.boutika.ai
-                </p>
+                {boutiqueName.trim() && (
+                  <p className="text-[11px] text-slate-500 mt-1 font-mono">
+                    Identifiant URL : {slugifyBoutique(boutiqueName)}.boutika.ai
+                  </p>
+                )}
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Logo de la boutique (Emblème)
+                  Emblème de la boutique
                 </label>
                 <div className="grid grid-cols-4 gap-2">
                   {(['gold-loom', 'electric-arch', 'emerald-crown', 'midnight-seal'] as const).map(
@@ -489,6 +816,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   required
                   value={ownerName}
                   onChange={(e) => setOwnerName(e.target.value)}
+                  placeholder="Ex. Aminata Traoré"
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300"
                 />
               </div>
@@ -502,6 +830,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   required
                   value={boutiquePhone}
                   onChange={(e) => setBoutiquePhone(e.target.value)}
+                  placeholder="Ex. +226 70 12 34 56"
                   className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border border-slate-300"
                 />
               </div>
@@ -515,18 +844,20 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   required
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
+                  placeholder="Ex. Ouagadougou"
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Adresse
+                  Adresse (quartier / marché)
                 </label>
                 <input
                   type="text"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
+                  placeholder="Ex. Marché Central, secteur 4"
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300"
                 />
               </div>
@@ -539,6 +870,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   type="text"
                   value={openingHours}
                   onChange={(e) => setOpeningHours(e.target.value)}
+                  placeholder="Ex. 08h00 - 20h00"
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300"
                 />
               </div>
@@ -551,6 +883,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   type="text"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
+                  placeholder="Ex. Alimentation, Mode, Électronique..."
                   className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300"
                 />
               </div>
@@ -596,13 +929,26 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-200 flex items-center justify-end gap-3">
+            <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setStep('billing')}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#080E1E]"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Retour</span>
+              </button>
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 px-6 py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
+                disabled={submittingOnboarding || cloudAuthBusy}
+                className="inline-flex items-center gap-2 px-6 py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors"
               >
                 <Store className="w-4 h-4" />
-                <span>Ouvrir mon espace « {boutiqueName || 'Ma boutique'} »</span>
+                <span>
+                  {submittingOnboarding
+                    ? 'Création dans le Cloud…'
+                    : `Créer ma boutique vierge « ${boutiqueName || 'Ma boutique'} »`}
+                </span>
               </button>
             </div>
           </form>

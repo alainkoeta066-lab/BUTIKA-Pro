@@ -1,0 +1,665 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSignedIn() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedSignedIn() && request.auth.token.email == 'alainkoeta066@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() || (isVerifiedSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isBoutiqueOwner(boutiqueId) {
+      return isVerifiedSignedIn()
+        && isValidId(boutiqueId)
+        && exists(/databases/$(database)/documents/boutiques/$(boutiqueId))
+        && get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.ownerUid == request.auth.uid;
+    }
+
+    function boutiqueOwnerUid(boutiqueId) {
+      return get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.ownerUid;
+    }
+
+    function isBoutiqueOwnerAfter(boutiqueId) {
+      return isVerifiedSignedIn()
+        && isValidId(boutiqueId)
+        && existsAfter(/databases/$(database)/documents/boutiques/$(boutiqueId))
+        && getAfter(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.ownerUid == request.auth.uid;
+    }
+
+    function boutiqueOwnerUidAfter(boutiqueId) {
+      return getAfter(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.ownerUid;
+    }
+
+    function isPaymentMethod(val) {
+      return val in ['Espèces', 'Orange Money', 'Moov Money', 'Carte bancaire', 'Agrégateur UEMOA', 'Crédit client'];
+    }
+
+    function isProviderBF(val) {
+      return val in ['Orange Money', 'Moov Money', 'Agrégateur UEMOA'];
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Aligned verbatim with src/types/boutika.ts)
+    // =========================================================================
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlatformConfig(data) {
+      return data.keys().hasAll(['plans', 'platformSettings', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['plans', 'platformSettings', 'updatedByUid', 'updatedAt'])
+        && data.plans is list && data.plans.size() >= 1 && data.plans.size() <= 10 && data.plans[0] is map
+        && data.platformSettings is map
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppRelease(data) {
+      return data.keys().hasAll(['latestAppVersion', 'apkDownloadUrl', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['latestAppVersion', 'apkDownloadUrl', 'releaseNotes', 'updatedByUid', 'updatedAt'])
+        && data.latestAppVersion is string && data.latestAppVersion.size() >= 1 && data.latestAppVersion.size() <= 24
+        && data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 1500
+        && (data.apkDownloadUrl.size() == 0 || data.apkDownloadUrl.matches('^https?://.*'))
+        && (!('releaseNotes' in data) || (data.releaseNotes is string && data.releaseNotes.size() <= 300))
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoutique(data) {
+      return data.keys().hasAll([
+          'boutiqueId', 'ownerUid', 'ownerEmail', 'subdomainSlug', 'name',
+          'logoPreset', 'ownerName', 'phone', 'city', 'address',
+          'openingHours', 'category', 'acceptedPayments', 'currency',
+          'planId', 'subscriptionStatus', 'subscriptionStartDate',
+          'subscriptionExpirationDate', 'autoRenew', 'monthlyRevenueFCFA',
+          'productsCount', 'salesCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'boutiqueId', 'ownerUid', 'ownerEmail', 'subdomainSlug', 'name',
+          'logoPreset', 'ownerName', 'phone', 'city', 'address',
+          'openingHours', 'category', 'acceptedPayments', 'currency',
+          'planId', 'subscriptionStatus', 'subscriptionStartDate',
+          'subscriptionExpirationDate', 'autoRenew', 'monthlyRevenueFCFA',
+          'productsCount', 'salesCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && isValidId(data.ownerUid)
+        && data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 160
+        && data.subdomainSlug is string && data.subdomainSlug.size() >= 1 && data.subdomainSlug.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.logoPreset in ['emerald-crown', 'electric-arch', 'gold-loom', 'midnight-seal']
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 32
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.address is string && data.address.size() <= 200
+        && data.openingHours is string && data.openingHours.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.acceptedPayments is list && data.acceptedPayments.size() >= 1 && data.acceptedPayments.size() <= 6 && isPaymentMethod(data.acceptedPayments[0])
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 24
+        && data.planId in ['decouverte', 'standard', 'premium', 'business']
+        && data.subscriptionStatus in ['En attente de paiement', 'Actif', 'Expiré', 'Suspendu', 'Annulé']
+        && data.subscriptionStartDate is string && data.subscriptionStartDate.size() <= 16
+        && data.subscriptionExpirationDate is string && data.subscriptionExpirationDate.size() <= 16
+        && data.autoRenew is bool
+        && data.monthlyRevenueFCFA is number && data.monthlyRevenueFCFA >= 0
+        && data.productsCount is number && data.productsCount >= 0
+        && data.salesCount is number && data.salesCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'name', 'description', 'imageUrl',
+          'category', 'costPrice', 'sellingPrice', 'quantity', 'alertThreshold',
+          'createdAtStr', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'name', 'description', 'imageUrl',
+          'category', 'costPrice', 'sellingPrice', 'wholesalePrice', 'wholesaleMinQty',
+          'quantity', 'alertThreshold', 'createdAtStr', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.description is string && data.description.size() <= 500
+        && data.imageUrl is string && data.imageUrl.size() <= 300
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.costPrice is number && data.costPrice >= 0
+        && data.sellingPrice is number && data.sellingPrice >= 0
+        && (!('wholesalePrice' in data) || (data.wholesalePrice is number && data.wholesalePrice >= 0))
+        && (!('wholesaleMinQty' in data) || (data.wholesaleMinQty is number && data.wholesaleMinQty >= 0))
+        && data.quantity is number && data.quantity >= 0
+        && data.alertThreshold is number && data.alertThreshold >= 0
+        && data.createdAtStr is string && data.createdAtStr.size() <= 24
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'productId', 'productName',
+          'type', 'quantityDelta', 'reason', 'createdAtStr', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'productId', 'productName',
+          'type', 'quantityDelta', 'reason', 'createdAtStr', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && isValidId(data.productId)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120
+        && data.type in ['Entrée', 'Sortie', 'Vente', 'Annulation']
+        && data.quantityDelta is number
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200
+        && data.createdAtStr is string && data.createdAtStr.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'items',
+          'subtotal', 'discount', 'total', 'paymentMethod',
+          'clientName', 'status', 'createdAtStr', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'items',
+          'subtotal', 'discount', 'total', 'paidAmount', 'creditRemaining', 'paymentMethod',
+          'clientName', 'status', 'createdAtStr', 'cancelReason', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map
+        && data.subtotal is number && data.subtotal >= 0
+        && data.discount is number && data.discount >= 0
+        && data.total is number && data.total >= 0
+        && (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0))
+        && (!('creditRemaining' in data) || (data.creditRemaining is number && data.creditRemaining >= 0))
+        && isPaymentMethod(data.paymentMethod)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.status in ['Validée', 'Annulée']
+        && data.createdAtStr is string && data.createdAtStr.size() <= 32
+        && (!('cancelReason' in data) || (data.cancelReason is string && data.cancelReason.size() <= 200))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'clientName',
+          'clientPhone', 'items', 'total', 'paymentMethod',
+          'status', 'createdAtStr', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'clientName',
+          'clientPhone', 'items', 'total', 'paymentMethod',
+          'status', 'createdAtStr', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.clientPhone is string && data.clientPhone.size() <= 32
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50 && data.items[0] is map
+        && data.total is number && data.total >= 0
+        && isPaymentMethod(data.paymentMethod)
+        && data.status in ['En attente', 'En préparation', 'Livrée', 'Annulée']
+        && data.createdAtStr is string && data.createdAtStr.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'name', 'phone',
+          'city', 'totalSpent', 'ordersCount', 'lastVisit',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'name', 'phone',
+          'city', 'totalSpent', 'ordersCount', 'creditBalance', 'lastVisit',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() <= 32
+        && data.city is string && data.city.size() <= 80
+        && data.totalSpent is number && data.totalSpent >= 0
+        && data.ordersCount is number && data.ordersCount >= 0
+        && (!('creditBalance' in data) || (data.creditBalance is number && data.creditBalance >= 0))
+        && data.lastVisit is string && data.lastVisit.size() <= 24
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'label',
+          'category', 'amount', 'date', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'label',
+          'category', 'amount', 'date', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.amount is number && data.amount >= 0
+        && data.date is string && data.date.size() <= 24
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMemory(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'category', 'title',
+          'content', 'sourceLabel', 'confidence', 'archived',
+          'createdAtStr', 'updatedAtStr', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'category', 'title',
+          'content', 'sourceLabel', 'confidence', 'archived',
+          'createdAtStr', 'updatedAtStr', 'documentMeta', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.category in ['preferences', 'conversational', 'documentary']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.sourceLabel is string && data.sourceLabel.size() <= 120
+        && data.confidence in ['Confirmé par le commerçant', 'Document importé']
+        && data.archived is bool
+        && data.createdAtStr is string && data.createdAtStr.size() <= 24
+        && data.updatedAtStr is string && data.updatedAtStr.size() <= 24
+        && (!('documentMeta' in data) || data.documentMeta is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionPayment(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'date', 'planName',
+          'amountFCFA', 'provider', 'reference', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'date', 'planName',
+          'amountFCFA', 'provider', 'reference', 'status', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.date is string && data.date.size() <= 24
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && data.amountFCFA is number && data.amountFCFA >= 0
+        && isProviderBF(data.provider)
+        && data.reference is string && data.reference.size() >= 2 && data.reference.size() <= 80
+        && data.status in ['Confirmé (Démo)', 'En attente', 'Échoué']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminPayment(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'boutiqueName', 'ownerName',
+          'planName', 'amountFCFA', 'provider', 'reference', 'date',
+          'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'boutiqueName', 'ownerName',
+          'planName', 'amountFCFA', 'provider', 'reference', 'date',
+          'status', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && data.amountFCFA is number && data.amountFCFA >= 0
+        && isProviderBF(data.provider)
+        && data.reference is string && data.reference.size() >= 2 && data.reference.size() <= 80
+        && data.date is string && data.date.size() <= 24
+        && data.status in ['Confirmé (Démo)', 'En attente', 'Suspendu']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUnsupportedQuestion(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'boutiqueName', 'ownerUid',
+          'text', 'createdAtLabel', 'closestSamples', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'boutiqueName', 'ownerUid',
+          'text', 'createdAtLabel', 'closestSamples', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && isValidId(data.ownerUid)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAtLabel is string && data.createdAtLabel.size() <= 32
+        && data.closestSamples is list && data.closestSamples.size() <= 3
+        && (data.closestSamples.size() == 0 || data.closestSamples[0] is string)
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collections & Master Gate Rules
+    // =========================================================================
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isVerifiedSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(uid) && isAdmin() && isValidAdminUser(incoming()) && incoming().uid == uid;
+      allow delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    match /platformConfig/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(configId)
+        && isAdmin()
+        && isValidPlatformConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /appReleases/{releaseId} {
+      allow get: if releaseId == 'latest';
+      allow list: if isSuperAdmin();
+      allow create, update: if releaseId == 'latest'
+        && isAdmin()
+        && isValidAppRelease(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /adminPayments/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(txId)
+        && isVerifiedSignedIn()
+        && isValidAdminPayment(incoming())
+        && incoming().id == txId
+        && incoming().ownerUid == request.auth.uid
+        && existsAfter(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId))
+        && getAfter(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId)).data.ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(txId)
+        && isAdmin()
+        && isValidAdminPayment(incoming())
+        && incoming().id == existing().id
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    match /unsupportedQuestions/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(entryId)
+        && isVerifiedSignedIn()
+        && isValidUnsupportedQuestion(incoming())
+        && incoming().id == entryId
+        && incoming().ownerUid == request.auth.uid
+        && exists(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId))
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    match /boutiques/{boutiqueId} {
+      allow get: if isValidId(boutiqueId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(boutiqueId)
+        && isVerifiedSignedIn()
+        && isValidBoutique(incoming())
+        && incoming().boutiqueId == boutiqueId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(boutiqueId)
+        && isVerifiedSignedIn()
+        && isValidBoutique(incoming())
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'subdomainSlug', 'name', 'logoPreset', 'ownerName', 'phone',
+                'city', 'address', 'openingHours', 'category', 'acceptedPayments',
+                'currency', 'autoRenew', 'monthlyRevenueFCFA', 'productsCount', 'salesCount', 'updatedAt'
+              ])
+              || (
+                existing().subscriptionStatus != 'Suspendu'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'planId', 'subscriptionStatus', 'subscriptionStartDate',
+                  'subscriptionExpirationDate', 'autoRenew', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if false;
+
+      match /products/{productId} {
+        allow get: if isValidId(productId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(productId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidProduct(incoming())
+          && incoming().id == productId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(productId)
+          && isValidProduct(incoming())
+          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAtStr == existing().createdAtStr
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'imageUrl', 'category',
+            'costPrice', 'sellingPrice', 'wholesalePrice', 'wholesaleMinQty',
+            'quantity', 'alertThreshold', 'updatedAt'
+          ]);
+        allow delete: if isValidId(productId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+      }
+
+      match /movements/{movementId} {
+        allow get: if isValidId(movementId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(movementId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidStockMovement(incoming())
+          && incoming().id == movementId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /sales/{saleId} {
+        allow get: if isValidId(saleId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(saleId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidSale(incoming())
+          && incoming().id == saleId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(saleId)
+          && isValidSale(incoming())
+          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && (existing().status != 'Annulée' || isAdmin())
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /orders/{orderId} {
+        allow get: if isValidId(orderId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(orderId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidOrder(incoming())
+          && incoming().id == orderId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(orderId)
+          && isValidOrder(incoming())
+          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && (!(existing().status in ['Livrée', 'Annulée']) || isAdmin())
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /clients/{clientId} {
+        allow get: if isValidId(clientId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(clientId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidClient(incoming())
+          && incoming().id == clientId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clientId)
+          && isValidClient(incoming())
+          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'phone', 'city', 'totalSpent', 'ordersCount', 'creditBalance', 'lastVisit', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(expenseId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(expenseId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidExpense(incoming())
+          && incoming().id == expenseId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /memories/{memoryId} {
+        allow get: if isValidId(memoryId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(memoryId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidMemory(incoming())
+          && incoming().id == memoryId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(memoryId)
+          && isValidMemory(incoming())
+          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'content', 'archived', 'updatedAtStr', 'updatedAt'
+          ]);
+        allow delete: if isValidId(memoryId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+      }
+
+      match /subscriptionPayments/{paymentId} {
+        allow get: if isValidId(paymentId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(paymentId)
+          && isBoutiqueOwnerAfter(boutiqueId)
+          && isValidSubscriptionPayment(incoming())
+          && incoming().id == paymentId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUidAfter(boutiqueId)
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(paymentId)
+          && isAdmin()
+          && isValidSubscriptionPayment(incoming())
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+        allow delete: if false;
+      }
+    }
+  }
+}

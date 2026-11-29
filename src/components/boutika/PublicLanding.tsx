@@ -26,8 +26,8 @@ interface Props {
 
 const FAQ_ITEMS = [
   {
-    q: 'Puis-je utiliser Boutika AI gratuitement sans abonnement ?',
-    a: 'Non. La Formule Découverte permet uniquement de consulter la présentation publique. Pour accéder au tableau de bord privé, gérer votre stock et utiliser l’assistant IA, un abonnement actif (à partir de 2 000 F CFA/mois) est obligatoire.',
+    q: 'Puis-je tester Boutika AI gratuitement avant de payer ?',
+    a: 'Oui. L’Essai Gratuit vous donne accès à votre boutique pendant 2 jours (limité à 100 ventes par jour) pour tester en conditions réelles. Ensuite, passez à une formule mensuelle dès 2 000 F CFA/mois.',
   },
   {
     q: 'Comment fonctionnent les paiements Orange Money et Moov Money ?',
@@ -91,7 +91,7 @@ export const PublicLanding: React.FC<Props> = ({
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
-              onClick={() => onStartAuth('register', 'standard')}
+              onClick={() => onStartAuth('register', 'decouverte')}
               className="px-2.5 sm:px-4 py-2 sm:py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               Créer ma boutique
@@ -156,7 +156,7 @@ export const PublicLanding: React.FC<Props> = ({
                 }}
                 className="w-full py-2.5 px-3 min-h-[42px] text-xs font-semibold text-white bg-[#080E1E] rounded-lg text-center"
               >
-                Ouvrir démo Commerçant
+                Ouvrir mon espace Commerçant
               </button>
               <button
                 type="button"
@@ -166,7 +166,7 @@ export const PublicLanding: React.FC<Props> = ({
                 }}
                 className="w-full py-2.5 px-3 min-h-[42px] text-xs font-semibold text-slate-800 bg-slate-100 border border-slate-300 rounded-lg text-center"
               >
-                Ouvrir démo Admin Générale
+                Console Admin Générale
               </button>
             </div>
           </div>
@@ -235,7 +235,7 @@ export const PublicLanding: React.FC<Props> = ({
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-x-0 bottom-0 p-6 bg-gradient-to-t from-[#080E1E] via-[#080E1E]/60 to-transparent">
-                  <p className="text-xs text-amber-400 font-medium">Espace boutique isolé · Élégance Mode</p>
+                  <p className="text-xs text-amber-400 font-medium">Espace boutique isolé · Sauvegarde Cloud Google</p>
                   <p className="text-sm sm:text-base font-medium text-white mt-1">
                     Suivi des ventes, alertes de rupture et assistant conversationnel sur smartphone, tablette ou PC.
                   </p>
@@ -321,29 +321,29 @@ export const PublicLanding: React.FC<Props> = ({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-semibold text-blue-600">Aperçu interactif · Phase 1</p>
+              <p className="text-xs font-semibold text-blue-600">Aperçu de l’interface commerçant</p>
               <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#080E1E]">
-                Découvrez l’espace privé « Bienvenue chez Élégance Mode »
+                Exemple d’organisation d’une boutique sur BOUTIKA AI
               </h2>
               <p className="text-sm text-slate-600">
-                Prévisualisez le tableau de bord avant de souscrire, ou ouvrez la démonstration complète (Commerçant ou Administration Générale).
+                À l’inscription, vous remplissez votre identité et recevez un espace vierge (0 produit, 0 vente) sauvegardé automatiquement sur votre compte Google.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={onEnterMerchantDemo}
+                onClick={() => onStartAuth('register', 'decouverte')}
                 className="px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#080E1E] hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
               >
-                Ouvrir démo Commerçant
+                Créer ma boutique vierge
               </button>
               <button
                 type="button"
                 onClick={onEnterAdminDemo}
                 className="px-4 py-2.5 min-h-[44px] text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
               >
-                Ouvrir démo Admin Générale
+                Console Admin Générale
               </button>
             </div>
           </div>
@@ -351,9 +351,9 @@ export const PublicLanding: React.FC<Props> = ({
           <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
             <div className="bg-[#080E1E] text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <p className="text-sm font-display font-bold">Bienvenue chez Élégance Mode</p>
+                <p className="text-sm font-display font-bold">Exemple · Boutique connectée</p>
                 <p className="text-xs text-slate-400">
-                  Ouagadougou · Formule Premium active · Propulsé par BOUTIKA AI
+                  Aperçu illustratif · Votre propre boutique démarre vierge avec sauvegarde Cloud
                 </p>
               </div>
               <div className="flex items-center gap-1 p-1 bg-slate-900 rounded-lg border border-slate-800">
@@ -431,7 +431,7 @@ export const PublicLanding: React.FC<Props> = ({
                     </div>
                   </div>
                   <div className="bg-slate-100 border border-slate-200 text-slate-800 text-sm px-4 py-3 rounded-xl space-y-2">
-                    <p className="font-semibold text-[#080E1E]">Boutika AI (données réelles d’Élégance Mode) :</p>
+                    <p className="font-semibold text-[#080E1E]">Boutika AI (exemple de réponse sur votre boutique) :</p>
                     <p>
                       Aujourd’hui, vous avez réalisé 2 ventes pour un total de <strong>45 000 F CFA</strong> (30 000 F CFA via Orange Money et 15 000 F CFA via Moov Money).
                     </p>
@@ -469,12 +469,12 @@ export const PublicLanding: React.FC<Props> = ({
       {/* E. Section des tarifs */}
       <section id="tarifs" className="max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-20 space-y-10">
         <div className="max-w-2xl space-y-3">
-          <p className="text-xs font-semibold text-blue-600">Abonnements SaaS · Sans essai gratuit caché</p>
+          <p className="text-xs font-semibold text-blue-600">Abonnements SaaS · Essai gratuit 2 jours</p>
           <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#080E1E] [text-wrap:balance]">
             Des formules transparentes en F CFA, adaptées à chaque taille de boutique.
           </h2>
           <p className="text-sm sm:text-base text-slate-600">
-            L’accès à l’espace privé commerçant s’active uniquement après paiement vérifié d’une formule payante (Standard, Premium ou Business).
+            Testez gratuitement pendant 2 jours (100 ventes/jour max), puis activez une formule mensuelle (Standard, Premium ou Business).
           </p>
         </div>
 
@@ -508,7 +508,11 @@ export const PublicLanding: React.FC<Props> = ({
                       {formatFCFA(plan.priceFCFA)}
                     </p>
                     <p className={`text-xs mt-0.5 ${isHighlighted ? 'text-slate-400' : 'text-slate-500'}`}>
-                      {plan.priceFCFA === 0 ? 'Présentation publique uniquement' : `Pour ${plan.durationDays} jours`}
+                      {plan.priceFCFA === 0
+                        ? plan.dashboardAccess
+                          ? `${plan.durationDays} jours gratuits · ${plan.maxDailySales ?? 100} ventes/jour max`
+                          : 'Présentation publique uniquement'
+                        : `Pour ${plan.durationDays} jours`}
                     </p>
                   </div>
 
@@ -537,7 +541,9 @@ export const PublicLanding: React.FC<Props> = ({
                           : 'bg-blue-600 hover:bg-blue-700 text-white'
                       }`}
                     >
-                      Choisir {plan.name.replace('Formule ', '')}
+                      {plan.priceFCFA === 0
+                        ? 'Tester 2 jours gratuits'
+                        : `Choisir ${plan.name.replace('Formule ', '')}`}
                     </button>
                   ) : (
                     <a
@@ -581,20 +587,20 @@ export const PublicLanding: React.FC<Props> = ({
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[
                 {
-                  step: '01. Créer votre compte',
-                  desc: 'Inscrivez-vous avec votre nom, votre numéro de téléphone et votre mot de passe sécurisé.',
+                  step: '01. Identité & Compte Google',
+                  desc: 'Renseignez votre identité (nom, téléphone, ville) et connectez votre compte Google pour la sauvegarde Cloud automatique.',
                 },
                 {
                   step: '02. Choisir votre formule',
-                  desc: 'Sélectionnez Standard (2 000 F CFA), Premium (5 000 F CFA) ou Business (10 000 F CFA).',
+                  desc: 'Démarrez avec 2 jours gratuits (100 ventes/jour) ou choisissez Standard, Premium ou Business.',
                 },
                 {
-                  step: '03. Payer via Mobile Money',
-                  desc: 'Réglez par Orange Money, Moov Money ou agrégateur avec vérification côté serveur.',
+                  step: '03. Créer votre boutique vierge',
+                  desc: 'Votre espace s’ouvre vierge (0 produit, 0 vente), prêt pour enregistrer vos articles réels.',
                 },
                 {
-                  step: '04. Personnaliser votre boutique',
-                  desc: 'Ajoutez votre logo, ville, horaires et commencez à vendre avec l’assistant Boutika AI.',
+                  step: '04. Sauvegarde Cloud continue',
+                  desc: 'Vos données sont sauvegardées en continu sur votre compte Google et restent accessibles directement à chaque ouverture.',
                 },
               ].map((item) => (
                 <div key={item.step} className="rounded-xl border border-slate-200 bg-white p-5 space-y-2">
@@ -663,14 +669,14 @@ export const PublicLanding: React.FC<Props> = ({
           </div>
 
           <div className="md:col-span-4 space-y-2 text-xs">
-            <p className="font-semibold text-white">Accès rapides (Phase 1 · Démonstration)</p>
+            <p className="font-semibold text-white">Accès rapides</p>
             <div className="space-y-2 pt-1">
               <button
                 type="button"
                 onClick={onEnterMerchantDemo}
                 className="block text-left text-blue-400 hover:text-blue-300 font-medium"
               >
-                Accéder à la démo Commerçant (Élégance Mode)
+                Ouvrir mon espace Commerçant
               </button>
               <button
                 type="button"
@@ -681,10 +687,10 @@ export const PublicLanding: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onStartAuth('register', 'premium')}
+                onClick={() => onStartAuth('register', 'decouverte')}
                 className="block text-left text-slate-300 hover:text-white"
               >
-                Parcours Inscription &amp; Abonnement
+                Créer ma boutique vierge (Essai 2 jours)
               </button>
             </div>
           </div>

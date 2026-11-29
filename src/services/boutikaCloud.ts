@@ -1,0 +1,1846 @@
+import {
+  browserPopupRedirectResolver,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+  type DocumentData,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { IMG_PAGNE_WAX, slugifyBoutique } from '../data/boutikaSeed';
+import {
+  APP_VERSION,
+  type AppReleaseInfo,
+  MAX_UPDATE_URL_LENGTH,
+  normalizeUpdateUrlInput,
+  sanitizeUpdateUrl,
+} from '../utils/appVersion';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  SUPER_ADMIN_EMAIL,
+} from '../firebase';
+import type {
+  AdminMerchantRecord,
+  AiPlatformSettings,
+  BoutikaClient,
+  BoutikaExpense,
+  BoutikaOrder,
+  BoutikaProduct,
+  BoutikaSale,
+  BoutiqueMemoryEntry,
+  BoutiqueProfile,
+  PaymentMethodBF,
+  PlanId,
+  PlatformPaymentRecord,
+  SaleLineItem,
+  StockMovement,
+  SubscriptionPayment,
+  SubscriptionPlan,
+  SubscriptionRecord,
+  SubscriptionStatus,
+  UnsupportedQuestionEntry,
+} from '../types/boutika';
+
+export function isSuperAdminEmail(email?: string | null): boolean {
+  return typeof email === 'string' && email.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+}
+
+let activeGoogleSignInPromise: Promise<User> | null = null;
+
+export function isPendingPromiseAssertionError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message)
+        : typeof error === 'string'
+          ? error
+          : '';
+  return message.includes('Pending promise was never set');
+}
+
+export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
+  if (activeGoogleSignInPromise) {
+    return activeGoogleSignInPromise;
+  }
+
+  const cleanHint = typeof emailHint === 'string' ? emailHint.trim() : '';
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters(
+    cleanHint && cleanHint.includes('@')
+      ? { prompt: 'select_account', login_hint: cleanHint }
+      : { prompt: 'select_account' },
+  );
+
+  const run = (async (): Promise<User> => {
+    if (typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
+    const result = browserPopupRedirectResolver
+      ? await signInWithPopup(auth, provider, browserPopupRedirectResolver)
+      : await signInWithPopup(auth, provider);
+    return result.user;
+  })();
+
+  activeGoogleSignInPromise = run;
+  try {
+    return await run;
+  } finally {
+    if (activeGoogleSignInPromise === run) {
+      activeGoogleSignInPromise = null;
+    }
+  }
+}
+
+export async function signOutCloud(): Promise<void> {
+  await signOut(auth);
+}
+
+export function formatAuthErrorFr(error: unknown): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : '';
+  if (
+    isPendingPromiseAssertionError(error) ||
+    code.includes('cancelled-popup-request') ||
+    code.includes('internal-error')
+  ) {
+    return 'La connexion Google a été interrompue avant la fin. Cliquez à nouveau sur « Se connecter avec Google ».';
+  }
+  if (code.includes('popup-closed-by-user')) {
+    return 'Connexion annulée avant la fin.';
+  }
+  if (code.includes('popup-blocked')) {
+    return 'Fenêtre de connexion bloquée par le navigateur : autorisez l’ouverture puis réessayez.';
+  }
+  if (code.includes('web-storage-unsupported')) {
+    return 'Le stockage du navigateur bloque la connexion Google (autorisez les cookies tiers ou quittez la navigation privée).';
+  }
+  if (code.includes('network-request-failed')) {
+    return 'Réseau indisponible : vérifiez la connexion Internet avant de vous connecter au cloud.';
+  }
+  if (code.includes('unauthorized-domain')) {
+    return 'Domaine non autorisé dans Firebase Auth pour cette URL.';
+  }
+  if (
+    code.includes('permission-denied') ||
+    (error instanceof Error && error.message.includes('Missing or insufficient permissions'))
+  ) {
+    return 'Permissions Firestore insuffisantes pour enregistrer la boutique. Vérifiez votre connexion Google et réessayez.';
+  }
+  return error instanceof Error && error.message
+    ? error.message
+    : 'Impossible de finaliser la connexion Google.';
+}
+
+function sanitizeId(raw: string, fallback: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/-+/g, '-').slice(0, 72);
+  return cleaned.length >= 2 ? cleaned : fallback;
+}
+
+function clampInt(value: unknown): number {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.round(n);
+}
+
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function asBool(value: unknown, fallback = false): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function asPaymentMethod(value: unknown): PaymentMethodBF {
+  if (
+    value === 'Orange Money' ||
+    value === 'Moov Money' ||
+    value === 'Carte bancaire' ||
+    value === 'Agrégateur UEMOA' ||
+    value === 'Crédit client'
+  ) {
+    return value;
+  }
+  return 'Espèces';
+}
+
+function asPaymentsList(value: unknown): PaymentMethodBF[] {
+  if (!Array.isArray(value)) return ['Espèces', 'Orange Money'];
+  const valid: PaymentMethodBF[] = [
+    'Espèces',
+    'Orange Money',
+    'Moov Money',
+    'Carte bancaire',
+    'Agrégateur UEMOA',
+    'Crédit client',
+  ];
+  const out = value.filter(
+    (v): v is PaymentMethodBF => typeof v === 'string' && valid.includes(v as PaymentMethodBF),
+  );
+  return out.length > 0 ? out.slice(0, 6) : ['Espèces', 'Orange Money'];
+}
+
+function mapDocToBoutique(data: DocumentData): {
+  boutique: BoutiqueProfile;
+  subscription: SubscriptionRecord;
+  merchantRecord: AdminMerchantRecord;
+} {
+  const boutiqueId = asString(data.boutiqueId, 'btk-cloud');
+  const logoRaw = asString(data.logoPreset, 'gold-loom');
+  const logoPreset: BoutiqueProfile['logoPreset'] =
+    logoRaw === 'emerald-crown' ||
+    logoRaw === 'electric-arch' ||
+    logoRaw === 'midnight-seal'
+      ? logoRaw
+      : 'gold-loom';
+  const planIdRaw = asString(data.planId, 'standard');
+  const planId: PlanId =
+    planIdRaw === 'decouverte' || planIdRaw === 'premium' || planIdRaw === 'business'
+      ? planIdRaw
+      : 'standard';
+  const statusRaw = asString(data.subscriptionStatus, 'Actif');
+  const status: SubscriptionStatus =
+    statusRaw === 'En attente de paiement' ||
+    statusRaw === 'Expiré' ||
+    statusRaw === 'Suspendu' ||
+    statusRaw === 'Annulé'
+      ? statusRaw
+      : 'Actif';
+
+  const boutique: BoutiqueProfile = {
+    id: boutiqueId,
+    subdomainSlug: asString(data.subdomainSlug, slugifyBoutique(asString(data.name, 'boutique'))),
+    name: asString(data.name, 'Boutique'),
+    logoPreset,
+    ownerName: asString(data.ownerName, 'Propriétaire'),
+    phone: asString(data.phone, '+226 00 00 00 00'),
+    city: asString(data.city, 'Ouahigouya'),
+    address: asString(data.address, ''),
+    openingHours: asString(data.openingHours, '08h00 - 20h00'),
+    category: asString(data.category, 'Commerce général'),
+    acceptedPayments: asPaymentsList(data.acceptedPayments),
+    currency: asString(data.currency, 'F CFA'),
+  };
+
+  const subscription: SubscriptionRecord = {
+    planId,
+    status,
+    startDate: asString(data.subscriptionStartDate, ''),
+    expirationDate: asString(data.subscriptionExpirationDate, ''),
+    autoRenew: asBool(data.autoRenew, false),
+  };
+
+  const merchantRecord: AdminMerchantRecord = {
+    id: boutiqueId,
+    boutiqueId,
+    boutiqueName: boutique.name,
+    ownerName: boutique.ownerName,
+    phone: boutique.phone,
+    city: boutique.city,
+    planId,
+    status,
+    expirationDate: subscription.expirationDate,
+    monthlyRevenueFCFA: clampInt(data.monthlyRevenueFCFA),
+  };
+
+  return { boutique, subscription, merchantRecord };
+}
+
+function mapDocToProduct(data: DocumentData): BoutikaProduct {
+  const prod: BoutikaProduct = {
+    id: asString(data.id),
+    boutiqueId: asString(data.boutiqueId),
+    name: asString(data.name),
+    description: asString(data.description),
+    imageUrl: asString(data.imageUrl, IMG_PAGNE_WAX),
+    category: asString(data.category),
+    costPrice: clampInt(data.costPrice),
+    sellingPrice: clampInt(data.sellingPrice),
+    quantity: clampInt(data.quantity),
+    alertThreshold: clampInt(data.alertThreshold),
+    createdAt: asString(data.createdAtStr),
+  };
+  if (typeof data.wholesalePrice === 'number' && Number.isFinite(data.wholesalePrice) && data.wholesalePrice > 0) {
+    prod.wholesalePrice = clampInt(data.wholesalePrice);
+  }
+  if (typeof data.wholesaleMinQty === 'number' && Number.isFinite(data.wholesaleMinQty) && data.wholesaleMinQty > 0) {
+    prod.wholesaleMinQty = clampInt(data.wholesaleMinQty);
+  }
+  return prod;
+}
+
+function mapDocToMovement(data: DocumentData): StockMovement {
+  const typeRaw = asString(data.type, 'Entrée');
+  const type: StockMovement['type'] =
+    typeRaw === 'Sortie' || typeRaw === 'Vente' || typeRaw === 'Annulation' ? typeRaw : 'Entrée';
+  const rawDelta = typeof data.quantityDelta === 'number' ? data.quantityDelta : Number(data.quantityDelta);
+  const quantityDelta = Number.isFinite(rawDelta) ? Math.round(rawDelta) : 0;
+  return {
+    id: asString(data.id),
+    boutiqueId: asString(data.boutiqueId),
+    productId: asString(data.productId),
+    productName: asString(data.productName),
+    type,
+    quantityDelta,
+    reason: asString(data.reason),
+    createdAt: asString(data.createdAtStr),
+  };
+}
+
+function mapDocToSale(data: DocumentData): BoutikaSale {
+  const status: BoutikaSale['status'] =
+    asString(data.status) === 'Annulée' ? 'Annulée' : 'Validée';
+  const rawItems = Array.isArray(data.items) ? data.items : [];
+  const items: SaleLineItem[] = rawItems.map((it) => {
+    const row = typeof it === 'object' && it !== null ? (it as Record<string, unknown>) : {};
+    const qty = Math.max(1, clampInt(row.quantity));
+    const unitPrice = clampInt(row.unitPrice);
+    const line: SaleLineItem = {
+      productId: asString(row.productId),
+      productName: asString(row.productName),
+      quantity: qty,
+      unitPrice,
+      lineTotal: clampInt(row.lineTotal) || qty * unitPrice,
+    };
+    if (typeof row.unitCost === 'number' && Number.isFinite(row.unitCost)) {
+      line.unitCost = clampInt(row.unitCost);
+    }
+    if (row.priceTier === 'detail' || row.priceTier === 'gros') {
+      line.priceTier = row.priceTier;
+    }
+    return line;
+  });
+  const sale: BoutikaSale = {
+    id: asString(data.id),
+    boutiqueId: asString(data.boutiqueId),
+    items,
+    subtotal: clampInt(data.subtotal),
+    discount: clampInt(data.discount),
+    total: clampInt(data.total),
+    paymentMethod: asPaymentMethod(data.paymentMethod),
+    clientName: asString(data.clientName, 'Client comptoir'),
+    status,
+    createdAt: asString(data.createdAtStr),
+  };
+  if (typeof data.paidAmount === 'number' && Number.isFinite(data.paidAmount)) {
+    sale.paidAmount = clampInt(data.paidAmount);
+  }
+  if (typeof data.creditRemaining === 'number' && Number.isFinite(data.creditRemaining)) {
+    sale.creditRemaining = clampInt(data.creditRemaining);
+  }
+  if (typeof data.cancelReason === 'string' && data.cancelReason.trim()) {
+    sale.cancelReason = data.cancelReason;
+  }
+  return sale;
+}
+
+function mapDocToOrder(data: DocumentData): BoutikaOrder {
+  const statusRaw = asString(data.status, 'En attente');
+  const status: BoutikaOrder['status'] =
+    statusRaw === 'En préparation' || statusRaw === 'Livrée' || statusRaw === 'Annulée'
+      ? statusRaw
+      : 'En attente';
+  const rawItems = Array.isArray(data.items) ? data.items : [];
+  const items: SaleLineItem[] = rawItems.map((it) => {
+    const row = typeof it === 'object' && it !== null ? (it as Record<string, unknown>) : {};
+    const qty = Math.max(1, clampInt(row.quantity));
+    const unitPrice = clampInt(row.unitPrice);
+    return {
+      productId: asString(row.productId),
+      productName: asString(row.productName),
+      quantity: qty,
+      unitPrice,
+      lineTotal: clampInt(row.lineTotal) || qty * unitPrice,
+    };
+  });
+  return {
+    id: asString(data.id),
+    boutiqueId: asString(data.boutiqueId),
+    clientName: asString(data.clientName),
+    clientPhone: asString(data.clientPhone),
+    items,
+    total: clampInt(data.total),
+    paymentMethod: asPaymentMethod(data.paymentMethod),
+    status,
+    createdAt: asString(data.createdAtStr),
+  };
+}
+
+function mapDocToClient(data: DocumentData): BoutikaClient {
+  return {
+    id: asString(data.id),
+    boutiqueId: asString(data.boutiqueId),
+    name: asString(data.name),
+    phone: asString(data.phone),
+    city: asString(data.city),
+    totalSpent: clampInt(data.totalSpent),
+    ordersCount: clampInt(data.ordersCount),
+    creditBalance: clampInt(data.creditBalance),
+    lastVisit: asString(data.lastVisit),
+  };
+}
+
+function mapDocToExpense(data: DocumentData): BoutikaExpense {
+  return {
+    id: asString(data.id),
+    boutiqueId: asString(data.boutiqueId),
+    label: asString(data.label),
+    category: asString(data.category),
+    amount: clampInt(data.amount),
+    date: asString(data.date),
+  };
+}
+
+function mapDocToMemory(data: DocumentData): BoutiqueMemoryEntry {
+  const catRaw = asString(data.category, 'preferences');
+  const category: BoutiqueMemoryEntry['category'] =
+    catRaw === 'conversational' || catRaw === 'documentary' ? catRaw : 'preferences';
+  const confidence: BoutiqueMemoryEntry['confidence'] =
+    asString(data.confidence) === 'Document importé'
+      ? 'Document importé'
+      : 'Confirmé par le commerçant';
+  const out: BoutiqueMemoryEntry = {
+    id: asString(data.id),
+    boutiqueId: asString(data.boutiqueId),
+    category,
+    title: asString(data.title),
+    content: asString(data.content),
+    sourceLabel: asString(data.sourceLabel),
+    confidence,
+    createdAt: asString(data.createdAtStr),
+    updatedAt: asString(data.updatedAtStr),
+    archived: asBool(data.archived, false),
+  };
+  if (typeof data.documentMeta === 'object' && data.documentMeta !== null) {
+    const dm = data.documentMeta as Record<string, unknown>;
+    const fileTypeRaw = asString(dm.fileType, 'Note fournisseur');
+    const fileType: NonNullable<BoutiqueMemoryEntry['documentMeta']>['fileType'] =
+      fileTypeRaw === 'PDF' || fileTypeRaw === 'Catalogue' || fileTypeRaw === 'Liste de prix'
+        ? fileTypeRaw
+        : 'Note fournisseur';
+    out.documentMeta = {
+      fileName: asString(dm.fileName),
+      fileType,
+      sizeLabel: asString(dm.sizeLabel),
+      indexedChunks: clampInt(dm.indexedChunks),
+    };
+  }
+  return out;
+}
+
+function mapDocToSubPayment(data: DocumentData): SubscriptionPayment {
+  const providerRaw = asString(data.provider, 'Orange Money');
+  const provider: SubscriptionPayment['provider'] =
+    providerRaw === 'Moov Money' || providerRaw === 'Agrégateur UEMOA'
+      ? providerRaw
+      : 'Orange Money';
+  const statusRaw = asString(data.status, 'En attente');
+  const status: SubscriptionPayment['status'] =
+    statusRaw === 'Échoué' || statusRaw === 'Confirmé (Démo)' ? statusRaw : 'En attente';
+  return {
+    id: asString(data.id),
+    date: asString(data.date),
+    planName: asString(data.planName),
+    amountFCFA: clampInt(data.amountFCFA),
+    provider,
+    reference: asString(data.reference),
+    status,
+  };
+}
+
+export interface MerchantCloudState {
+  loading: boolean;
+  boutique: BoutiqueProfile | null;
+  subscription: SubscriptionRecord | null;
+  subscriptionPayments: SubscriptionPayment[];
+  products: BoutikaProduct[];
+  movements: StockMovement[];
+  sales: BoutikaSale[];
+  orders: BoutikaOrder[];
+  clients: BoutikaClient[];
+  expenses: BoutikaExpense[];
+  memories: BoutiqueMemoryEntry[];
+}
+
+export interface AdminCloudState {
+  loading: boolean;
+  merchants: AdminMerchantRecord[];
+  platformPayments: PlatformPaymentRecord[];
+  unsupportedQuestions: UnsupportedQuestionEntry[];
+  plans: SubscriptionPlan[] | null;
+  platformSettings: AiPlatformSettings | null;
+}
+
+export function subscribeMerchantCloudData(
+  ownerUid: string,
+  onUpdate: (state: MerchantCloudState) => void,
+): Unsubscribe {
+  const current: MerchantCloudState = {
+    loading: true,
+    boutique: null,
+    subscription: null,
+    subscriptionPayments: [],
+    products: [],
+    movements: [],
+    sales: [],
+    orders: [],
+    clients: [],
+    expenses: [],
+    memories: [],
+  };
+  let subUnsubs: Unsubscribe[] = [];
+  let activeBoutiqueId: string | null = null;
+
+  const emit = () => {
+    onUpdate({ ...current });
+  };
+
+  const clearSubListeners = () => {
+    for (const u of subUnsubs) u();
+    subUnsubs = [];
+  };
+
+  const qBoutique = query(
+    collection(db, 'boutiques'),
+    where('ownerUid', '==', ownerUid),
+    limit(1),
+  );
+
+  const unsubBoutique = onSnapshot(
+    qBoutique,
+    (snap) => {
+      if (snap.empty) {
+        clearSubListeners();
+        activeBoutiqueId = null;
+        current.loading = false;
+        current.boutique = null;
+        current.subscription = null;
+        current.products = [];
+        current.movements = [];
+        current.sales = [];
+        current.orders = [];
+        current.clients = [];
+        current.expenses = [];
+        current.memories = [];
+        current.subscriptionPayments = [];
+        emit();
+        return;
+      }
+
+      const docSnap = snap.docs[0];
+      const mapped = mapDocToBoutique(docSnap.data());
+      current.boutique = mapped.boutique;
+      current.subscription = mapped.subscription;
+      current.loading = false;
+
+      if (activeBoutiqueId !== mapped.boutique.id) {
+        clearSubListeners();
+        activeBoutiqueId = mapped.boutique.id;
+        const bId = mapped.boutique.id;
+
+        subUnsubs.push(
+          onSnapshot(
+            query(collection(db, `boutiques/${bId}/products`), where('ownerUid', '==', ownerUid)),
+            (s) => {
+              current.products = s.docs.map((d) => mapDocToProduct(d.data()));
+              emit();
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/products`),
+          ),
+          onSnapshot(
+            query(collection(db, `boutiques/${bId}/movements`), where('ownerUid', '==', ownerUid)),
+            (s) => {
+              current.movements = s.docs
+                .map((d) => mapDocToMovement(d.data()))
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+              emit();
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/movements`),
+          ),
+          onSnapshot(
+            query(collection(db, `boutiques/${bId}/sales`), where('ownerUid', '==', ownerUid)),
+            (s) => {
+              current.sales = s.docs
+                .map((d) => mapDocToSale(d.data()))
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+              emit();
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/sales`),
+          ),
+          onSnapshot(
+            query(collection(db, `boutiques/${bId}/orders`), where('ownerUid', '==', ownerUid)),
+            (s) => {
+              current.orders = s.docs
+                .map((d) => mapDocToOrder(d.data()))
+                .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+              emit();
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/orders`),
+          ),
+          onSnapshot(
+            query(collection(db, `boutiques/${bId}/clients`), where('ownerUid', '==', ownerUid)),
+            (s) => {
+              current.clients = s.docs.map((d) => mapDocToClient(d.data()));
+              emit();
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/clients`),
+          ),
+          onSnapshot(
+            query(collection(db, `boutiques/${bId}/expenses`), where('ownerUid', '==', ownerUid)),
+            (s) => {
+              current.expenses = s.docs
+                .map((d) => mapDocToExpense(d.data()))
+                .sort((a, b) => b.date.localeCompare(a.date));
+              emit();
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/expenses`),
+          ),
+          onSnapshot(
+            query(collection(db, `boutiques/${bId}/memories`), where('ownerUid', '==', ownerUid)),
+            (s) => {
+              current.memories = s.docs.map((d) => mapDocToMemory(d.data()));
+              emit();
+            },
+            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/memories`),
+          ),
+          onSnapshot(
+            query(
+              collection(db, `boutiques/${bId}/subscriptionPayments`),
+              where('ownerUid', '==', ownerUid),
+            ),
+            (s) => {
+              current.subscriptionPayments = s.docs
+                .map((d) => mapDocToSubPayment(d.data()))
+                .sort((a, b) => b.date.localeCompare(a.date));
+              emit();
+            },
+            (err) =>
+              handleFirestoreError(
+                err,
+                OperationType.LIST,
+                `boutiques/${bId}/subscriptionPayments`,
+              ),
+          ),
+        );
+      }
+
+      emit();
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'boutiques'),
+  );
+
+  return () => {
+    unsubBoutique();
+    clearSubListeners();
+  };
+}
+
+export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => void): Unsubscribe {
+  const current: AdminCloudState = {
+    loading: true,
+    merchants: [],
+    platformPayments: [],
+    unsupportedQuestions: [],
+    plans: null,
+    platformSettings: null,
+  };
+
+  const emit = () => {
+    onUpdate({ ...current });
+  };
+
+  const unsubBoutiques = onSnapshot(
+    query(collection(db, 'boutiques'), orderBy('updatedAt', 'desc')),
+    (snap) => {
+      current.merchants = snap.docs.map((d) => mapDocToBoutique(d.data()).merchantRecord);
+      current.loading = false;
+      emit();
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'boutiques'),
+  );
+
+  const unsubPayments = onSnapshot(
+    query(collection(db, 'adminPayments'), orderBy('createdAt', 'desc')),
+    (snap) => {
+      current.platformPayments = snap.docs.map((d) => {
+        const data = d.data();
+        const providerRaw = asString(data.provider, 'Orange Money');
+        const provider: PlatformPaymentRecord['provider'] =
+          providerRaw === 'Moov Money' || providerRaw === 'Agrégateur UEMOA'
+            ? providerRaw
+            : 'Orange Money';
+        const statusRaw = asString(data.status, 'En attente');
+        const status: PlatformPaymentRecord['status'] =
+          statusRaw === 'Suspendu' || statusRaw === 'Confirmé (Démo)' ? statusRaw : 'En attente';
+        return {
+          id: asString(data.id),
+          boutiqueName: asString(data.boutiqueName),
+          ownerName: asString(data.ownerName),
+          planName: asString(data.planName),
+          amountFCFA: clampInt(data.amountFCFA),
+          provider,
+          reference: asString(data.reference),
+          date: asString(data.date),
+          status,
+        };
+      });
+      emit();
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'adminPayments'),
+  );
+
+  const unsubUnsupported = onSnapshot(
+    query(collection(db, 'unsupportedQuestions'), orderBy('createdAt', 'desc'), limit(50)),
+    (snap) => {
+      current.unsupportedQuestions = snap.docs.map((d) => {
+        const data = d.data();
+        const bName = asString(data.boutiqueName, 'Boutique');
+        const label = asString(data.createdAtLabel);
+        const samples = Array.isArray(data.closestSamples)
+          ? data.closestSamples.filter((s): s is string => typeof s === 'string').slice(0, 3)
+          : [];
+        return {
+          id: asString(data.id),
+          text: `[${bName}] ${asString(data.text)}`,
+          createdAt: label,
+          closestSamples: samples,
+        };
+      });
+      emit();
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'unsupportedQuestions'),
+  );
+
+  const unsubConfig = onSnapshot(
+    doc(db, 'platformConfig', 'settings'),
+    (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if (Array.isArray(data.plans)) {
+          current.plans = data.plans as SubscriptionPlan[];
+        }
+        if (typeof data.platformSettings === 'object' && data.platformSettings !== null) {
+          current.platformSettings = data.platformSettings as AiPlatformSettings;
+        }
+        emit();
+      }
+    },
+    (err) => handleFirestoreError(err, OperationType.GET, 'platformConfig/settings'),
+  );
+
+  return () => {
+    unsubBoutiques();
+    unsubPayments();
+    unsubUnsupported();
+    unsubConfig();
+  };
+}
+
+export async function createCloudBoutique(params: {
+  user: User;
+  boutiqueInput: Omit<BoutiqueProfile, 'id' | 'subdomainSlug'>;
+  plan: SubscriptionPlan;
+  provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
+  startDate: string;
+  expirationDate: string;
+}): Promise<string> {
+  const { user, boutiqueInput, plan, provider, startDate, expirationDate } = params;
+  const cleanName = (boutiqueInput.name.trim() || 'Ma Boutique').slice(0, 120);
+  const cleanOwner = (boutiqueInput.ownerName.trim() || user.displayName || 'Propriétaire').slice(0, 120);
+  const rawPhone = boutiqueInput.phone.trim();
+  const cleanPhone = (rawPhone.length >= 4 ? rawPhone : '+226 00 00 00 00').slice(0, 32);
+  const cleanCity = (boutiqueInput.city.trim() || 'Ouagadougou').slice(0, 80);
+  const cleanCategory = (boutiqueInput.category.trim() || 'Commerce général').slice(0, 80);
+  const cleanOwnerEmail = (user.email || 'contact@boutika.ai').trim().slice(0, 160);
+  const slug = slugifyBoutique(cleanName) || 'ma-boutique';
+  const boutiqueId = sanitizeId(`btk-${user.uid.slice(0, 8)}-${slug}`, `btk-${user.uid.slice(0, 8)}`);
+  const payRefPrefix = provider === 'Orange Money' ? 'OM' : provider === 'Moov Money' ? 'MM' : 'AG';
+  const ref = `${payRefPrefix}-${Date.now().toString().slice(-6)}`;
+  const paymentId = sanitizeId(`PAY-${Date.now().toString().slice(-6)}`, `PAY-${Date.now()}`);
+  const txId = sanitizeId(`TX-${Date.now().toString().slice(-6)}`, `TX-${Date.now()}`);
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'boutiques', boutiqueId), {
+    boutiqueId,
+    ownerUid: user.uid,
+    ownerEmail: cleanOwnerEmail,
+    subdomainSlug: slug.slice(0, 80),
+    name: cleanName,
+    logoPreset: boutiqueInput.logoPreset,
+    ownerName: cleanOwner,
+    phone: cleanPhone,
+    city: cleanCity,
+    address: boutiqueInput.address.trim().slice(0, 200),
+    openingHours: boutiqueInput.openingHours.trim().slice(0, 80),
+    category: cleanCategory,
+    acceptedPayments: boutiqueInput.acceptedPayments.slice(0, 6),
+    currency: (boutiqueInput.currency || 'F CFA').slice(0, 24),
+    planId: plan.id,
+    subscriptionStatus: 'Actif',
+    subscriptionStartDate: startDate.slice(0, 16),
+    subscriptionExpirationDate: expirationDate.slice(0, 16),
+    autoRenew: false,
+    monthlyRevenueFCFA: 0,
+    productsCount: 0,
+    salesCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, `boutiques/${boutiqueId}/subscriptionPayments`, paymentId), {
+    id: paymentId,
+    boutiqueId,
+    ownerUid: user.uid,
+    date: startDate.slice(0, 24),
+    planName: plan.name.trim().slice(0, 80),
+    amountFCFA: clampInt(plan.priceFCFA),
+    provider,
+    reference: ref,
+    status: 'En attente',
+    createdAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'adminPayments', txId), {
+    id: txId,
+    boutiqueId,
+    ownerUid: user.uid,
+    boutiqueName: cleanName,
+    ownerName: cleanOwner,
+    planName: plan.name.trim().slice(0, 80),
+    amountFCFA: clampInt(plan.priceFCFA),
+    provider,
+    reference: ref,
+    date: startDate.slice(0, 24),
+    status: 'En attente',
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return boutiqueId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `boutiques/${boutiqueId}`);
+  }
+}
+
+export async function updateCloudBoutiqueProfile(
+  boutique: BoutiqueProfile,
+  summary?: { monthlyRevenueFCFA: number; productsCount: number; salesCount: number },
+): Promise<void> {
+  const path = `boutiques/${boutique.id}`;
+  try {
+    await updateDoc(doc(db, 'boutiques', boutique.id), {
+      subdomainSlug: slugifyBoutique(boutique.name),
+      name: boutique.name.trim().slice(0, 120),
+      logoPreset: boutique.logoPreset,
+      ownerName: boutique.ownerName.trim().slice(0, 120),
+      phone: boutique.phone.trim().slice(0, 32),
+      city: boutique.city.trim().slice(0, 80),
+      address: boutique.address.trim().slice(0, 200),
+      openingHours: boutique.openingHours.trim().slice(0, 80),
+      category: boutique.category.trim().slice(0, 80),
+      acceptedPayments: boutique.acceptedPayments.slice(0, 6),
+      currency: (boutique.currency || 'F CFA').slice(0, 24),
+      ...(summary
+        ? {
+            monthlyRevenueFCFA: clampInt(summary.monthlyRevenueFCFA),
+            productsCount: clampInt(summary.productsCount),
+            salesCount: clampInt(summary.salesCount),
+          }
+        : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleCloudMerchantStatus(
+  boutiqueId: string,
+  nextStatus: SubscriptionStatus,
+): Promise<void> {
+  const path = `boutiques/${boutiqueId}`;
+  try {
+    await updateDoc(doc(db, 'boutiques', boutiqueId), {
+      subscriptionStatus: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribeAppRelease(
+  onUpdate: (release: AppReleaseInfo | null) => void,
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'appReleases', 'latest'),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const data = snap.data();
+      const latestAppVersion = asString(data.latestAppVersion).trim();
+      const apkDownloadUrl = asString(data.apkDownloadUrl).trim();
+      const releaseNotes = asString(data.releaseNotes).trim();
+      if (!latestAppVersion) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate({
+        latestAppVersion,
+        apkDownloadUrl,
+        ...(releaseNotes ? { releaseNotes } : {}),
+      });
+    },
+    () => {
+      // Hors ligne ou non joignable : ne pas interrompre l'utilisation locale
+    },
+  );
+}
+
+export async function saveCloudPlatformConfig(
+  userUid: string,
+  plans: SubscriptionPlan[],
+  platformSettings: AiPlatformSettings,
+): Promise<void> {
+  const path = 'platformConfig/settings';
+  const latestAppVersion = (platformSettings.latestAppVersion || APP_VERSION).trim().slice(0, 24);
+  const rawApkInput = (platformSettings.apkDownloadUrl || '').trim();
+  let safeApkUrl = '';
+  if (rawApkInput) {
+    const normalizedInput = normalizeUpdateUrlInput(rawApkInput);
+    const validated = sanitizeUpdateUrl(normalizedInput);
+    if (!validated || validated.length > MAX_UPDATE_URL_LENGTH) {
+      throw new Error(
+        `Lien de mise à jour invalide ou trop long (max ${MAX_UPDATE_URL_LENGTH} caractères, format https://...).`,
+      );
+    }
+    safeApkUrl = validated;
+  }
+  const releaseNotes = (platformSettings.releaseNotes || '').trim().slice(0, 300);
+  const normalizedSettings: AiPlatformSettings = {
+    ...platformSettings,
+    latestAppVersion,
+    apkDownloadUrl: safeApkUrl,
+    ...(releaseNotes ? { releaseNotes } : { releaseNotes: '' }),
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'platformConfig', 'settings'), {
+    plans,
+    platformSettings: normalizedSettings,
+    updatedByUid: userUid,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'appReleases', 'latest'), {
+    latestAppVersion,
+    apkDownloadUrl: safeApkUrl,
+    ...(releaseNotes ? { releaseNotes } : {}),
+    updatedByUid: userUid,
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function upsertCloudProduct(
+  ownerUid: string,
+  product: BoutikaProduct,
+  isNew: boolean,
+  nextProductsCount?: number,
+): Promise<void> {
+  const id = sanitizeId(product.id, `PRD-${Date.now()}`);
+  const path = `boutiques/${product.boutiqueId}/products/${id}`;
+  const batch = writeBatch(db);
+
+  const wholesalePrice =
+    typeof product.wholesalePrice === 'number' &&
+    Number.isFinite(product.wholesalePrice) &&
+    product.wholesalePrice > 0
+      ? clampInt(product.wholesalePrice)
+      : 0;
+  const wholesaleMinQty =
+    typeof product.wholesaleMinQty === 'number' &&
+    Number.isFinite(product.wholesaleMinQty) &&
+    product.wholesaleMinQty > 0
+      ? clampInt(product.wholesaleMinQty)
+      : 0;
+
+  const payload = {
+    id,
+    boutiqueId: product.boutiqueId,
+    ownerUid,
+    name: product.name.trim().slice(0, 120),
+    description: product.description.trim().slice(0, 500),
+    imageUrl: (product.imageUrl || IMG_PAGNE_WAX).trim().slice(0, 300),
+    category: product.category.trim().slice(0, 80),
+    costPrice: clampInt(product.costPrice),
+    sellingPrice: clampInt(product.sellingPrice),
+    wholesalePrice,
+    wholesaleMinQty,
+    quantity: clampInt(product.quantity),
+    alertThreshold: clampInt(product.alertThreshold),
+    createdAtStr: product.createdAt,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (isNew) {
+    batch.set(doc(db, `boutiques/${product.boutiqueId}/products`, id), payload);
+    if (typeof nextProductsCount === 'number') {
+      batch.update(doc(db, 'boutiques', product.boutiqueId), {
+        productsCount: clampInt(nextProductsCount),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } else {
+    batch.update(doc(db, `boutiques/${product.boutiqueId}/products`, id), {
+      name: payload.name,
+      description: payload.description,
+      imageUrl: payload.imageUrl,
+      category: payload.category,
+      costPrice: payload.costPrice,
+      sellingPrice: payload.sellingPrice,
+      wholesalePrice: payload.wholesalePrice,
+      wholesaleMinQty: payload.wholesaleMinQty,
+      quantity: payload.quantity,
+      alertThreshold: payload.alertThreshold,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCloudProduct(
+  boutiqueId: string,
+  productId: string,
+  nextProductsCount: number,
+): Promise<void> {
+  const path = `boutiques/${boutiqueId}/products/${productId}`;
+  const batch = writeBatch(db);
+  batch.delete(doc(db, `boutiques/${boutiqueId}/products`, productId));
+  batch.update(doc(db, 'boutiques', boutiqueId), {
+    productsCount: clampInt(nextProductsCount),
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function createCloudMovement(
+  ownerUid: string,
+  movement: StockMovement,
+  nextProductQuantity?: number,
+): Promise<void> {
+  const id = sanitizeId(movement.id, `MOV-${Date.now()}`);
+  const path = `boutiques/${movement.boutiqueId}/movements/${id}`;
+  const batch = writeBatch(db);
+  batch.set(doc(db, `boutiques/${movement.boutiqueId}/movements`, id), {
+    id,
+    boutiqueId: movement.boutiqueId,
+    ownerUid,
+    productId: movement.productId,
+    productName: movement.productName.trim().slice(0, 120),
+    type: movement.type,
+    quantityDelta: Math.round(movement.quantityDelta),
+    reason: movement.reason.trim().slice(0, 200),
+    createdAtStr: movement.createdAt,
+    createdAt: serverTimestamp(),
+  });
+  if (typeof nextProductQuantity === 'number') {
+    batch.update(doc(db, `boutiques/${movement.boutiqueId}/products`, movement.productId), {
+      quantity: clampInt(nextProductQuantity),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function createCloudSale(params: {
+  ownerUid: string;
+  sale: BoutikaSale;
+  movements: StockMovement[];
+  stockUpdates: { productId: string; nextQuantity: number }[];
+  clientCreate?: BoutikaClient;
+  clientUpdate?: {
+    clientId: string;
+    ordersCount: number;
+    totalSpent: number;
+    creditBalance?: number;
+    lastVisit: string;
+  };
+  boutiqueMetrics: { monthlyRevenueFCFA: number; productsCount: number; salesCount: number };
+}): Promise<void> {
+  const { ownerUid, sale, movements, stockUpdates, clientCreate, clientUpdate, boutiqueMetrics } =
+    params;
+  const saleId = sanitizeId(sale.id, `VTE-${Date.now()}`);
+  const path = `boutiques/${sale.boutiqueId}/sales/${saleId}`;
+  const batch = writeBatch(db);
+
+  const cleanItems = sale.items.slice(0, 50).map((it) => ({
+    productId: it.productId,
+    productName: it.productName.trim().slice(0, 120),
+    quantity: Math.max(1, clampInt(it.quantity)),
+    unitPrice: clampInt(it.unitPrice),
+    lineTotal: clampInt(it.lineTotal),
+    ...(typeof it.unitCost === 'number' && Number.isFinite(it.unitCost)
+      ? { unitCost: clampInt(it.unitCost) }
+      : {}),
+    ...(it.priceTier === 'detail' || it.priceTier === 'gros' ? { priceTier: it.priceTier } : {}),
+  }));
+
+  const salePayload: Record<string, unknown> = {
+    id: saleId,
+    boutiqueId: sale.boutiqueId,
+    ownerUid,
+    items: cleanItems,
+    subtotal: clampInt(sale.subtotal),
+    discount: clampInt(sale.discount),
+    total: clampInt(sale.total),
+    paymentMethod: sale.paymentMethod,
+    clientName: sale.clientName.trim().slice(0, 120),
+    status: sale.status,
+    createdAtStr: sale.createdAt,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof sale.paidAmount === 'number') {
+    salePayload.paidAmount = clampInt(sale.paidAmount);
+  }
+  if (typeof sale.creditRemaining === 'number') {
+    salePayload.creditRemaining = clampInt(sale.creditRemaining);
+  }
+  batch.set(doc(db, `boutiques/${sale.boutiqueId}/sales`, saleId), salePayload);
+
+  for (const m of movements) {
+    const mId = sanitizeId(m.id, `MOV-${Date.now()}`);
+    batch.set(doc(db, `boutiques/${sale.boutiqueId}/movements`, mId), {
+      id: mId,
+      boutiqueId: sale.boutiqueId,
+      ownerUid,
+      productId: m.productId,
+      productName: m.productName.trim().slice(0, 120),
+      type: m.type,
+      quantityDelta: Math.round(m.quantityDelta),
+      reason: m.reason.trim().slice(0, 200),
+      createdAtStr: m.createdAt,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  for (const upd of stockUpdates) {
+    batch.update(doc(db, `boutiques/${sale.boutiqueId}/products`, upd.productId), {
+      quantity: clampInt(upd.nextQuantity),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  if (clientCreate) {
+    batch.set(doc(db, `boutiques/${sale.boutiqueId}/clients`, clientCreate.id), {
+      id: clientCreate.id,
+      boutiqueId: sale.boutiqueId,
+      ownerUid,
+      name: clientCreate.name.trim().slice(0, 120),
+      phone: clientCreate.phone.trim().slice(0, 32),
+      city: clientCreate.city.trim().slice(0, 80),
+      totalSpent: clampInt(clientCreate.totalSpent),
+      ordersCount: clampInt(clientCreate.ordersCount),
+      creditBalance: clampInt(clientCreate.creditBalance),
+      lastVisit: clientCreate.lastVisit,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } else if (clientUpdate) {
+    const clientPatch: Record<string, unknown> = {
+      ordersCount: clampInt(clientUpdate.ordersCount),
+      totalSpent: clampInt(clientUpdate.totalSpent),
+      lastVisit: clientUpdate.lastVisit,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof clientUpdate.creditBalance === 'number') {
+      clientPatch.creditBalance = clampInt(clientUpdate.creditBalance);
+    }
+    batch.update(doc(db, `boutiques/${sale.boutiqueId}/clients`, clientUpdate.clientId), clientPatch);
+  }
+
+  batch.update(doc(db, 'boutiques', sale.boutiqueId), {
+    monthlyRevenueFCFA: clampInt(boutiqueMetrics.monthlyRevenueFCFA),
+    productsCount: clampInt(boutiqueMetrics.productsCount),
+    salesCount: clampInt(boutiqueMetrics.salesCount),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function cancelCloudSale(params: {
+  ownerUid: string;
+  boutiqueId: string;
+  saleId: string;
+  cancelReason: string;
+  movements: StockMovement[];
+  stockUpdates: { productId: string; nextQuantity: number }[];
+  clientCreditRevert?: { clientId: string; totalSpent: number; creditBalance: number };
+  boutiqueMetrics: { monthlyRevenueFCFA: number; productsCount: number; salesCount: number };
+}): Promise<void> {
+  const {
+    ownerUid,
+    boutiqueId,
+    saleId,
+    cancelReason,
+    movements,
+    stockUpdates,
+    clientCreditRevert,
+    boutiqueMetrics,
+  } = params;
+  const path = `boutiques/${boutiqueId}/sales/${saleId}`;
+  const batch = writeBatch(db);
+
+  batch.update(doc(db, `boutiques/${boutiqueId}/sales`, saleId), {
+    status: 'Annulée',
+    cancelReason: cancelReason.trim().slice(0, 200),
+    updatedAt: serverTimestamp(),
+  });
+
+  for (const m of movements) {
+    const mId = sanitizeId(m.id, `MOV-${Date.now()}`);
+    batch.set(doc(db, `boutiques/${boutiqueId}/movements`, mId), {
+      id: mId,
+      boutiqueId,
+      ownerUid,
+      productId: m.productId,
+      productName: m.productName.trim().slice(0, 120),
+      type: m.type,
+      quantityDelta: Math.round(m.quantityDelta),
+      reason: m.reason.trim().slice(0, 200),
+      createdAtStr: m.createdAt,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  for (const upd of stockUpdates) {
+    batch.update(doc(db, `boutiques/${boutiqueId}/products`, upd.productId), {
+      quantity: clampInt(upd.nextQuantity),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  if (clientCreditRevert) {
+    batch.update(doc(db, `boutiques/${boutiqueId}/clients`, clientCreditRevert.clientId), {
+      totalSpent: clampInt(clientCreditRevert.totalSpent),
+      creditBalance: clampInt(clientCreditRevert.creditBalance),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  batch.update(doc(db, 'boutiques', boutiqueId), {
+    monthlyRevenueFCFA: clampInt(boutiqueMetrics.monthlyRevenueFCFA),
+    productsCount: clampInt(boutiqueMetrics.productsCount),
+    salesCount: clampInt(boutiqueMetrics.salesCount),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function createCloudOrder(ownerUid: string, order: BoutikaOrder): Promise<void> {
+  const id = sanitizeId(order.id, `CMD-${Date.now()}`);
+  const path = `boutiques/${order.boutiqueId}/orders/${id}`;
+  try {
+    await setDoc(doc(db, `boutiques/${order.boutiqueId}/orders`, id), {
+      id,
+      boutiqueId: order.boutiqueId,
+      ownerUid,
+      clientName: order.clientName.trim().slice(0, 120),
+      clientPhone: order.clientPhone.trim().slice(0, 32),
+      items: order.items.slice(0, 50),
+      total: clampInt(order.total),
+      paymentMethod: order.paymentMethod,
+      status: order.status,
+      createdAtStr: order.createdAt,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCloudOrderStatus(
+  boutiqueId: string,
+  orderId: string,
+  status: BoutikaOrder['status'],
+): Promise<void> {
+  const path = `boutiques/${boutiqueId}/orders/${orderId}`;
+  try {
+    await updateDoc(doc(db, `boutiques/${boutiqueId}/orders`, orderId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function createCloudClient(ownerUid: string, client: BoutikaClient): Promise<void> {
+  const id = sanitizeId(client.id, `CLI-${Date.now()}`);
+  const path = `boutiques/${client.boutiqueId}/clients/${id}`;
+  try {
+    await setDoc(doc(db, `boutiques/${client.boutiqueId}/clients`, id), {
+      id,
+      boutiqueId: client.boutiqueId,
+      ownerUid,
+      name: client.name.trim().slice(0, 120),
+      phone: client.phone.trim().slice(0, 32),
+      city: client.city.trim().slice(0, 80),
+      totalSpent: clampInt(client.totalSpent),
+      ordersCount: clampInt(client.ordersCount),
+      creditBalance: clampInt(client.creditBalance),
+      lastVisit: client.lastVisit,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function recordCloudCreditRepayment(
+  boutiqueId: string,
+  clientId: string,
+  nextCreditBalance: number,
+  lastVisit: string,
+): Promise<void> {
+  const path = `boutiques/${boutiqueId}/clients/${clientId}`;
+  try {
+    await updateDoc(doc(db, `boutiques/${boutiqueId}/clients`, clientId), {
+      creditBalance: clampInt(nextCreditBalance),
+      lastVisit,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function createCloudExpense(ownerUid: string, expense: BoutikaExpense): Promise<void> {
+  const id = sanitizeId(expense.id, `DEP-${Date.now()}`);
+  const path = `boutiques/${expense.boutiqueId}/expenses/${id}`;
+  try {
+    await setDoc(doc(db, `boutiques/${expense.boutiqueId}/expenses`, id), {
+      id,
+      boutiqueId: expense.boutiqueId,
+      ownerUid,
+      label: expense.label.trim().slice(0, 160),
+      category: expense.category.trim().slice(0, 80),
+      amount: clampInt(expense.amount),
+      date: expense.date,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function createCloudMemory(ownerUid: string, mem: BoutiqueMemoryEntry): Promise<void> {
+  const id = sanitizeId(mem.id, `MEM-${Date.now()}`);
+  const path = `boutiques/${mem.boutiqueId}/memories/${id}`;
+  const payload: Record<string, unknown> = {
+    id,
+    boutiqueId: mem.boutiqueId,
+    ownerUid,
+    category: mem.category,
+    title: mem.title.trim().slice(0, 140),
+    content: mem.content.trim().slice(0, 2000),
+    sourceLabel: mem.sourceLabel.trim().slice(0, 120),
+    confidence: mem.confidence,
+    archived: Boolean(mem.archived),
+    createdAtStr: mem.createdAt,
+    updatedAtStr: mem.updatedAt,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (mem.documentMeta) {
+    payload.documentMeta = mem.documentMeta;
+  }
+  try {
+    await setDoc(doc(db, `boutiques/${mem.boutiqueId}/memories`, id), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateCloudMemory(
+  boutiqueId: string,
+  memoryId: string,
+  patch: { title?: string; content?: string; archived?: boolean; updatedAtStr: string },
+): Promise<void> {
+  const path = `boutiques/${boutiqueId}/memories/${memoryId}`;
+  const clean: Record<string, unknown> = {
+    updatedAtStr: patch.updatedAtStr,
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof patch.title === 'string') clean.title = patch.title.trim().slice(0, 140);
+  if (typeof patch.content === 'string') clean.content = patch.content.trim().slice(0, 2000);
+  if (typeof patch.archived === 'boolean') clean.archived = patch.archived;
+  try {
+    await updateDoc(doc(db, `boutiques/${boutiqueId}/memories`, memoryId), clean);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteCloudMemory(boutiqueId: string, memoryId: string): Promise<void> {
+  const path = `boutiques/${boutiqueId}/memories/${memoryId}`;
+  try {
+    await deleteDoc(doc(db, `boutiques/${boutiqueId}/memories`, memoryId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function renewCloudSubscription(params: {
+  ownerUid: string;
+  boutique: BoutiqueProfile;
+  plan: SubscriptionPlan;
+  provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
+  startDate: string;
+  expirationDate: string;
+}): Promise<void> {
+  const { ownerUid, boutique, plan, provider, startDate, expirationDate } = params;
+  const refPrefix = provider === 'Orange Money' ? 'OM' : provider === 'Moov Money' ? 'MM' : 'AG';
+  const ref = `${refPrefix}-${Date.now().toString().slice(-6)}`;
+  const payId = sanitizeId(`PAY-${Date.now().toString().slice(-6)}`, `PAY-${Date.now()}`);
+  const txId = sanitizeId(`TX-${Date.now().toString().slice(-6)}`, `TX-${Date.now()}`);
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'boutiques', boutique.id), {
+    planId: plan.id,
+    subscriptionStatus: 'Actif',
+    subscriptionStartDate: startDate,
+    subscriptionExpirationDate: expirationDate,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, `boutiques/${boutique.id}/subscriptionPayments`, payId), {
+    id: payId,
+    boutiqueId: boutique.id,
+    ownerUid,
+    date: startDate,
+    planName: plan.name,
+    amountFCFA: clampInt(plan.priceFCFA),
+    provider,
+    reference: ref,
+    status: 'En attente',
+    createdAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'adminPayments', txId), {
+    id: txId,
+    boutiqueId: boutique.id,
+    ownerUid,
+    boutiqueName: boutique.name,
+    ownerName: boutique.ownerName,
+    planName: plan.name,
+    amountFCFA: clampInt(plan.priceFCFA),
+    provider,
+    reference: ref,
+    date: startDate,
+    status: 'En attente',
+    createdAt: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `boutiques/${boutique.id}`);
+  }
+}
+
+export async function recordCloudUnsupportedQuestion(params: {
+  ownerUid: string;
+  boutiqueId: string;
+  boutiqueName: string;
+  text: string;
+  createdAtLabel: string;
+  closestSamples: string[];
+}): Promise<void> {
+  const id = sanitizeId(
+    `UNSUP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    `UNSUP-${Date.now()}`,
+  );
+  const path = `unsupportedQuestions/${id}`;
+  try {
+    await setDoc(doc(db, 'unsupportedQuestions', id), {
+      id,
+      boutiqueId: params.boutiqueId,
+      boutiqueName: params.boutiqueName.trim().slice(0, 120),
+      ownerUid: params.ownerUid,
+      text: params.text.trim().slice(0, 500),
+      createdAtLabel: params.createdAtLabel.slice(0, 32),
+      closestSamples: params.closestSamples.slice(0, 3),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function importLocalShopToCloud(params: {
+  user: User;
+  existingCloudBoutiqueId?: string | null;
+  boutique: BoutiqueProfile;
+  plan: SubscriptionPlan;
+  provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
+  startDate: string;
+  expirationDate: string;
+  products: BoutikaProduct[];
+  movements: StockMovement[];
+  sales: BoutikaSale[];
+  orders: BoutikaOrder[];
+  clients: BoutikaClient[];
+  expenses: BoutikaExpense[];
+  memories: BoutiqueMemoryEntry[];
+}): Promise<{ boutiqueId: string; uploadedItems: number }> {
+  const {
+    user,
+    existingCloudBoutiqueId,
+    boutique,
+    plan,
+    provider,
+    startDate,
+    expirationDate,
+    products,
+    movements,
+    sales,
+    orders,
+    clients,
+    expenses,
+    memories,
+  } = params;
+
+  const validSales = sales.filter((s) => s.status === 'Validée');
+  const monthPrefix = startDate.slice(0, 7);
+  const monthlyRevenueFCFA = validSales
+    .filter((s) => s.createdAt.startsWith(monthPrefix))
+    .reduce((acc, s) => acc + clampInt(s.total), 0);
+
+  let boutiqueId = existingCloudBoutiqueId?.trim() || '';
+  const existingIds = {
+    products: new Set<string>(),
+    movements: new Set<string>(),
+    sales: new Set<string>(),
+    orders: new Set<string>(),
+    clients: new Set<string>(),
+    expenses: new Set<string>(),
+    memories: new Set<string>(),
+  };
+
+  if (!boutiqueId) {
+    boutiqueId = await createCloudBoutique({
+      user,
+      boutiqueInput: {
+        name: boutique.name,
+        logoPreset: boutique.logoPreset,
+        ownerName: boutique.ownerName,
+        phone: boutique.phone,
+        city: boutique.city,
+        address: boutique.address,
+        openingHours: boutique.openingHours,
+        category: boutique.category,
+        acceptedPayments: boutique.acceptedPayments,
+        currency: boutique.currency,
+      },
+      plan,
+      provider,
+      startDate,
+      expirationDate,
+    });
+  } else {
+    await updateCloudBoutiqueProfile(
+      { ...boutique, id: boutiqueId },
+      {
+        monthlyRevenueFCFA,
+        productsCount: products.length,
+        salesCount: validSales.length,
+      },
+    );
+
+    const colNames = [
+      'products',
+      'movements',
+      'sales',
+      'orders',
+      'clients',
+      'expenses',
+      'memories',
+    ] as const;
+    await Promise.all(
+      colNames.map(async (colName) => {
+        const snap = await getDocs(
+          query(collection(db, `boutiques/${boutiqueId}/${colName}`), where('ownerUid', '==', user.uid)),
+        );
+        snap.docs.forEach((d) => existingIds[colName].add(d.id));
+      }),
+    );
+  }
+
+  const operations: Array<{ refPath: string; id: string; data: Record<string, unknown> }> = [];
+
+  for (const p of products) {
+    const id = sanitizeId(p.id, `PRD-${Date.now()}`);
+    if (existingIds.products.has(id)) continue;
+    const wholesalePrice =
+      typeof p.wholesalePrice === 'number' && Number.isFinite(p.wholesalePrice) && p.wholesalePrice > 0
+        ? clampInt(p.wholesalePrice)
+        : 0;
+    const wholesaleMinQty =
+      typeof p.wholesaleMinQty === 'number' && Number.isFinite(p.wholesaleMinQty) && p.wholesaleMinQty > 0
+        ? clampInt(p.wholesaleMinQty)
+        : 0;
+    operations.push({
+      refPath: `boutiques/${boutiqueId}/products`,
+      id,
+      data: {
+        id,
+        boutiqueId,
+        ownerUid: user.uid,
+        name: (p.name || 'Article').trim().slice(0, 120),
+        description: (p.description || '').trim().slice(0, 500),
+        imageUrl: (p.imageUrl || IMG_PAGNE_WAX).trim().slice(0, 300),
+        category: (p.category || 'Divers').trim().slice(0, 80),
+        costPrice: clampInt(p.costPrice),
+        sellingPrice: clampInt(p.sellingPrice),
+        wholesalePrice,
+        wholesaleMinQty,
+        quantity: clampInt(p.quantity),
+        alertThreshold: clampInt(p.alertThreshold),
+        createdAtStr: (p.createdAt || startDate).slice(0, 24),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  for (const m of movements) {
+    const id = sanitizeId(m.id, `MVT-${Date.now()}`);
+    if (existingIds.movements.has(id)) continue;
+    operations.push({
+      refPath: `boutiques/${boutiqueId}/movements`,
+      id,
+      data: {
+        id,
+        boutiqueId,
+        ownerUid: user.uid,
+        productId: sanitizeId(m.productId, 'PRD-0'),
+        productName: (m.productName || 'Article').trim().slice(0, 120),
+        type: m.type,
+        quantityDelta: Math.round(m.quantityDelta),
+        reason: (m.reason || 'Mouvement').trim().slice(0, 200),
+        createdAtStr: (m.createdAt || startDate).slice(0, 32),
+        createdAt: serverTimestamp(),
+      },
+    });
+  }
+
+  for (const s of sales) {
+    if (!s.items || s.items.length === 0) continue;
+    const id = sanitizeId(s.id, `VTE-${Date.now()}`);
+    if (existingIds.sales.has(id)) continue;
+    const cleanItems = s.items.slice(0, 50).map((it) => ({
+      productId: it.productId,
+      productName: (it.productName || 'Article').trim().slice(0, 120),
+      quantity: Math.max(1, clampInt(it.quantity)),
+      unitPrice: clampInt(it.unitPrice),
+      lineTotal: clampInt(it.lineTotal),
+      ...(typeof it.unitCost === 'number' && Number.isFinite(it.unitCost)
+        ? { unitCost: clampInt(it.unitCost) }
+        : {}),
+      ...(it.priceTier === 'detail' || it.priceTier === 'gros' ? { priceTier: it.priceTier } : {}),
+    }));
+    const saleData: Record<string, unknown> = {
+      id,
+      boutiqueId,
+      ownerUid: user.uid,
+      items: cleanItems,
+      subtotal: clampInt(s.subtotal),
+      discount: clampInt(s.discount),
+      total: clampInt(s.total),
+      paymentMethod: s.paymentMethod,
+      clientName: (s.clientName || 'Client comptoir').trim().slice(0, 120),
+      status: s.status,
+      createdAtStr: (s.createdAt || startDate).slice(0, 32),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof s.paidAmount === 'number' && Number.isFinite(s.paidAmount)) {
+      saleData.paidAmount = clampInt(s.paidAmount);
+    }
+    if (typeof s.creditRemaining === 'number' && Number.isFinite(s.creditRemaining)) {
+      saleData.creditRemaining = clampInt(s.creditRemaining);
+    }
+    if (typeof s.cancelReason === 'string' && s.cancelReason.trim()) {
+      saleData.cancelReason = s.cancelReason.trim().slice(0, 200);
+    }
+    operations.push({ refPath: `boutiques/${boutiqueId}/sales`, id, data: saleData });
+  }
+
+  for (const o of orders) {
+    if (!o.items || o.items.length === 0) continue;
+    const id = sanitizeId(o.id, `CMD-${Date.now()}`);
+    if (existingIds.orders.has(id)) continue;
+    operations.push({
+      refPath: `boutiques/${boutiqueId}/orders`,
+      id,
+      data: {
+        id,
+        boutiqueId,
+        ownerUid: user.uid,
+        clientName: (o.clientName || 'Client').trim().slice(0, 120),
+        clientPhone: (o.clientPhone || '').trim().slice(0, 32),
+        items: o.items.slice(0, 50),
+        total: clampInt(o.total),
+        paymentMethod: o.paymentMethod,
+        status: o.status,
+        createdAtStr: (o.createdAt || startDate).slice(0, 32),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  for (const c of clients) {
+    const id = sanitizeId(c.id, `CLI-${Date.now()}`);
+    if (existingIds.clients.has(id)) continue;
+    operations.push({
+      refPath: `boutiques/${boutiqueId}/clients`,
+      id,
+      data: {
+        id,
+        boutiqueId,
+        ownerUid: user.uid,
+        name: (c.name || 'Client').trim().slice(0, 120),
+        phone: (c.phone || '').trim().slice(0, 32),
+        city: (c.city || '').trim().slice(0, 80),
+        totalSpent: clampInt(c.totalSpent),
+        ordersCount: clampInt(c.ordersCount),
+        creditBalance: clampInt(c.creditBalance),
+        lastVisit: (c.lastVisit || startDate).slice(0, 24),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    });
+  }
+
+  for (const e of expenses) {
+    const id = sanitizeId(e.id, `DEP-${Date.now()}`);
+    if (existingIds.expenses.has(id)) continue;
+    operations.push({
+      refPath: `boutiques/${boutiqueId}/expenses`,
+      id,
+      data: {
+        id,
+        boutiqueId,
+        ownerUid: user.uid,
+        label: (e.label || 'Dépense').trim().slice(0, 160),
+        category: (e.category || 'Charges boutique').trim().slice(0, 80),
+        amount: clampInt(e.amount),
+        date: (e.date || startDate).slice(0, 24),
+        createdAt: serverTimestamp(),
+      },
+    });
+  }
+
+  for (const mem of memories) {
+    const id = sanitizeId(mem.id, `MEM-${Date.now()}`);
+    if (existingIds.memories.has(id)) continue;
+    const memData: Record<string, unknown> = {
+      id,
+      boutiqueId,
+      ownerUid: user.uid,
+      category: mem.category,
+      title: (mem.title || 'Mémoire').trim().slice(0, 140),
+      content: (mem.content || 'Note').trim().slice(0, 2000),
+      sourceLabel: (mem.sourceLabel || 'Import local').trim().slice(0, 120),
+      confidence: mem.confidence,
+      archived: Boolean(mem.archived),
+      createdAtStr: (mem.createdAt || startDate).slice(0, 24),
+      updatedAtStr: (mem.updatedAt || startDate).slice(0, 24),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (mem.documentMeta) {
+      memData.documentMeta = mem.documentMeta;
+    }
+    operations.push({ refPath: `boutiques/${boutiqueId}/memories`, id, data: memData });
+  }
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < operations.length; i += CHUNK_SIZE) {
+    const chunk = operations.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const op of chunk) {
+      batch.set(doc(db, op.refPath, op.id), op.data);
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `boutiques/${boutiqueId}`);
+    }
+  }
+
+  if (operations.length > 0) {
+    await updateCloudBoutiqueProfile(
+      { ...boutique, id: boutiqueId },
+      {
+        monthlyRevenueFCFA,
+        productsCount: products.length,
+        salesCount: validSales.length,
+      },
+    );
+  }
+
+  return { boutiqueId, uploadedItems: operations.length };
+}
+

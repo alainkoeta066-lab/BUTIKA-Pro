@@ -21,6 +21,7 @@ interface Props {
   today: DateKey;
   isOnline: boolean;
   quotaExhausted?: boolean;
+  isDemo?: boolean;
   onNavigate: (section: MerchantSection) => void;
   onSendToAssistant: (phrase: string) => void;
 }
@@ -33,6 +34,7 @@ export const QuickAccessFab: React.FC<Props> = ({
   today,
   isOnline,
   quotaExhausted = false,
+  isDemo = false,
   onNavigate,
   onSendToAssistant,
 }) => {
@@ -60,10 +62,10 @@ export const QuickAccessFab: React.FC<Props> = ({
   const whatsappUrl = useMemo(() => {
     const msg = formatBilanMessage([dayReport], {
       boutiqueName: boutique.name,
-      isDemo: true,
+      isDemo,
     });
     return buildWhatsAppLink(boutique.phone, msg);
-  }, [dayReport, boutique.name, boutique.phone]);
+  }, [dayReport, boutique.name, boutique.phone, isDemo]);
 
   useEffect(() => {
     if (open) {
@@ -113,7 +115,7 @@ export const QuickAccessFab: React.FC<Props> = ({
     onSendToAssistant(cleaned);
   };
 
-  const noAiMode = !isOnline || quotaExhausted;
+  const noAiMode = !isOnline;
 
   return (
     <>

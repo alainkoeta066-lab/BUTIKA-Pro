@@ -1,0 +1,239 @@
+import type { ShopSnapshot } from '../services/shopTools/types.ts';
+import { computeBilan, formatFCFA } from './bilan.ts';
+import { summarizeClientDebts } from './credits.ts';
+
+export interface AssistantHistoryTurn {
+  sender: 'merchant' | 'assistant';
+  text: string;
+}
+
+export interface ValidatedAssistantRequest {
+  query: string;
+  snapshot: ShopSnapshot;
+  history: AssistantHistoryTurn[];
+}
+
+export type ValidateAssistantResult =
+  | { ok: true; value: ValidatedAssistantRequest }
+  | { ok: false; error: string };
+
+function isRecord(u: unknown): u is Record<string, unknown> {
+  return typeof u === 'object' && u !== null && !Array.isArray(u);
+}
+
+function safeNonNegInt(u: unknown): number {
+  return typeof u === 'number' && Number.isFinite(u) && u >= 0 ? Math.round(u) : 0;
+}
+
+export function validateAssistantPayload(body: unknown): ValidateAssistantResult {
+  if (!isRecord(body)) {
+    return { ok: false, error: 'Corps de requête JSON invalide.' };
+  }
+  const rawQuery = typeof body.query === 'string' ? body.query.trim() : '';
+  if (!rawQuery || rawQuery.length > 2000) {
+    return { ok: false, error: 'La question doit contenir entre 1 et 2000 caractères.' };
+  }
+
+  const snap = body.snapshot;
+  if (!isRecord(snap) || !isRecord(snap.boutique)) {
+    return { ok: false, error: 'Contexte boutique manquant.' };
+  }
+  const boutiqueId = typeof snap.boutique.id === 'string' ? snap.boutique.id.trim() : '';
+  const boutiqueName = typeof snap.boutique.name === 'string' ? snap.boutique.name.trim() : '';
+  if (!boutiqueId || !boutiqueName) {
+    return { ok: false, error: 'Identifiant ou nom de boutique manquant.' };
+  }
+
+  const today =
+    typeof snap.today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(snap.today)
+      ? snap.today
+      : '2026-11-28';
+
+  const historyRaw = Array.isArray(body.history) ? body.history : [];
+  const history: AssistantHistoryTurn[] = [];
+  for (const item of historyRaw.slice(-8)) {
+    if (!isRecord(item)) continue;
+    const sender = item.sender === 'merchant' ? 'merchant' : item.sender === 'assistant' ? 'assistant' : null;
+    const text = typeof item.text === 'string' ? item.text.trim() : '';
+    if (sender && text) {
+      history.push({ sender, text: text.slice(0, 1500) });
+    }
+  }
+
+  const normalizedSnap: ShopSnapshot = {
+    today,
+    boutique: snap.boutique as unknown as ShopSnapshot['boutique'],
+    products: Array.isArray(snap.products) ? (snap.products as ShopSnapshot['products']) : [],
+    movements: Array.isArray(snap.movements) ? (snap.movements as ShopSnapshot['movements']) : [],
+    sales: Array.isArray(snap.sales) ? (snap.sales as ShopSnapshot['sales']) : [],
+    orders: Array.isArray(snap.orders) ? (snap.orders as ShopSnapshot['orders']) : [],
+    clients: Array.isArray(snap.clients) ? (snap.clients as ShopSnapshot['clients']) : [],
+    expenses: Array.isArray(snap.expenses) ? (snap.expenses as ShopSnapshot['expenses']) : [],
+    suppliers: Array.isArray(snap.suppliers) ? (snap.suppliers as ShopSnapshot['suppliers']) : [],
+    memories: Array.isArray(snap.memories) ? (snap.memories as ShopSnapshot['memories']) : [],
+    subscription: isRecord(snap.subscription)
+      ? (snap.subscription as unknown as ShopSnapshot['subscription'])
+      : {
+          planId: 'standard',
+          status: 'Actif',
+          startDate: today,
+          expirationDate: today,
+          autoRenew: false,
+        },
+    plan: isRecord(snap.plan)
+      ? (snap.plan as unknown as ShopSnapshot['plan'])
+      : {
+          id: 'standard',
+          name: 'Formule Standard',
+          priceFCFA: 2000,
+          durationDays: 30,
+          tagline: '',
+          dashboardAccess: true,
+          maxBoutiques: 1,
+          maxProducts: 150,
+          aiMonthlyQuota: 150,
+          aiTier: '',
+          features: [],
+        },
+    payments: Array.isArray(snap.payments) ? (snap.payments as ShopSnapshot['payments']) : [],
+    aiUsage: Array.isArray(snap.aiUsage) ? (snap.aiUsage as ShopSnapshot['aiUsage']) : [],
+    sessions: Array.isArray(snap.sessions) ? (snap.sessions as ShopSnapshot['sessions']) : [],
+    ownerProfile: isRecord(snap.ownerProfile)
+      ? (snap.ownerProfile as unknown as ShopSnapshot['ownerProfile'])
+      : undefined,
+  };
+
+  return {
+    ok: true,
+    value: {
+      query: rawQuery,
+      snapshot: normalizedSnap,
+      history,
+    },
+  };
+}
+
+export function buildShopAssistantContext(snap: ShopSnapshot): string {
+  const bId = snap.boutique.id;
+  const products = snap.products.filter((p) => p.boutiqueId === bId);
+  const movements = snap.movements.filter((m) => m.boutiqueId === bId);
+  const sales = snap.sales.filter((s) => s.boutiqueId === bId);
+  const orders = snap.orders.filter((o) => o.boutiqueId === bId);
+  const clients = snap.clients.filter((c) => c.boutiqueId === bId);
+  const expenses = snap.expenses.filter((e) => e.boutiqueId === bId);
+  const suppliers = snap.suppliers.filter((s) => s.boutiqueId === bId);
+  const memories = snap.memories.filter((m) => m.boutiqueId === bId && !m.archived);
+
+  const dayBilan = computeBilan({ kind: 'day', date: snap.today }, { sales, expenses, products });
+  const parts = snap.today.split('-').map(Number);
+  const monthBilan = computeBilan(
+    { kind: 'month', year: parts[0] || 2026, month: parts[1] || 11 },
+    { sales, expenses, products },
+  );
+  const yearBilan = computeBilan({ kind: 'year', year: parts[0] || 2026 }, { sales, expenses, products });
+
+  const debtSummary = summarizeClientDebts(clients, sales);
+  const lowStockProducts = products.filter((p) => safeNonNegInt(p.quantity) <= safeNonNegInt(p.alertThreshold));
+  const stockRetailValue = products.reduce(
+    (sum, p) => sum + safeNonNegInt(p.sellingPrice) * safeNonNegInt(p.quantity),
+    0,
+  );
+  const stockCostValue = products.reduce(
+    (sum, p) => sum + safeNonNegInt(p.costPrice) * safeNonNegInt(p.quantity),
+    0,
+  );
+
+  const sections: string[] = [
+    `=== PROFIL BOUTIQUE ===`,
+    `Boutique : ${snap.boutique.name} (ID ${bId}) · Ville : ${snap.boutique.city || 'Non précisée'} · Catégorie : ${snap.boutique.category}`,
+    `Propriétaire : ${snap.ownerProfile?.fullName || snap.boutique.ownerName} · Tél/WhatsApp : ${snap.ownerProfile?.whatsappPhone || snap.boutique.phone}`,
+    `Horaires : ${snap.boutique.openingHours || 'Non précisés'} · Paiements : ${snap.boutique.acceptedPayments.join(', ')}`,
+    `Abonnement : ${snap.plan.name} (${snap.subscription.status}, expire le ${snap.subscription.expirationDate})`,
+    `Date du jour : ${snap.today}`,
+    ``,
+    `=== SYNTHÈSE FINANCIÈRE EXACTE ===`,
+    `Aujourd'hui (${dayBilan.label}) : Ventes ${formatFCFA(dayBilan.revenue)} (${dayBilan.salesCount}), Dépenses ${formatFCFA(dayBilan.expenses)}, Bénéfice estimé ${formatFCFA(dayBilan.netProfit)}`,
+    `Ce mois (${monthBilan.label}) : Ventes ${formatFCFA(monthBilan.revenue)} (${monthBilan.salesCount}), Marge brute ${formatFCFA(monthBilan.grossMargin)}, Dépenses ${formatFCFA(monthBilan.expenses)}, Bénéfice estimé ${formatFCFA(monthBilan.netProfit)}`,
+    `Cette année (${yearBilan.label}) : Ventes ${formatFCFA(yearBilan.revenue)} (${yearBilan.salesCount}), Dépenses ${formatFCFA(yearBilan.expenses)}, Bénéfice estimé ${formatFCFA(yearBilan.netProfit)}`,
+    `Crédits / Dettes clients à encaisser : ${formatFCFA(debtSummary.totalDebt)} (${debtSummary.debtors.length} client(s) débiteur(s))`,
+    `Valeur totale du stock : ${formatFCFA(stockCostValue)} (achat) / ${formatFCFA(stockRetailValue)} (vente) sur ${products.length} référence(s)`,
+    ``,
+    `=== CATALOGUE PRODUITS (${products.length}) ===`,
+    products.length === 0
+      ? 'Aucun produit enregistré.'
+      : products
+          .slice(0, 60)
+          .map(
+            (p) =>
+              `- ${p.name} [${p.category}] : achat ${formatFCFA(p.costPrice)}, vente détail ${formatFCFA(p.sellingPrice)}${p.wholesalePrice && p.wholesalePrice > 0 ? `, gros ${formatFCFA(p.wholesalePrice)}${p.wholesaleMinQty && p.wholesaleMinQty > 1 ? ` (dès ${p.wholesaleMinQty})` : ''}` : ''}, stock ${safeNonNegInt(p.quantity)} (seuil ${safeNonNegInt(p.alertThreshold)})`,
+          )
+          .join('\n'),
+    ``,
+    `=== RUPTURES & STOCK BAS (${lowStockProducts.length}) ===`,
+    lowStockProducts.length === 0
+      ? 'Aucune rupture ou alerte.'
+      : lowStockProducts.map((p) => `- ${p.name} : ${safeNonNegInt(p.quantity)} restant(s)`).join('\n'),
+    ``,
+    `=== CLIENTS & CRÉDITS (${clients.length}) ===`,
+    clients.length === 0
+      ? 'Aucun client enregistré.'
+      : clients
+          .slice(0, 60)
+          .map(
+            (c) =>
+              `- ${c.name} (${c.phone}, ${c.city}) : ${safeNonNegInt(c.ordersCount)} achat(s), cumul ${formatFCFA(c.totalSpent)}, dette actuelle ${formatFCFA(safeNonNegInt(c.creditBalance))}, dernière visite ${c.lastVisit}`,
+          )
+          .join('\n'),
+    ``,
+    `=== VENTES RÉCENTES (${sales.length} au total) ===`,
+    sales.length === 0
+      ? 'Aucune vente enregistrée.'
+      : sales
+          .slice(0, 40)
+          .map(
+            (s) =>
+              `- #${s.id} (${s.createdAt}, ${s.status}) · ${s.clientName} · ${s.paymentMethod} · Total ${formatFCFA(s.total)}${s.paymentMethod === 'Crédit client' ? ` (payé ${formatFCFA(safeNonNegInt(s.paidAmount))}, reste dû ${formatFCFA(safeNonNegInt(s.creditRemaining ?? s.total))})` : ''} · Articles : ${s.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}`,
+          )
+          .join('\n'),
+    ``,
+    `=== COMMANDES (${orders.length}) ===`,
+    orders.length === 0
+      ? 'Aucune commande.'
+      : orders
+          .slice(0, 30)
+          .map(
+            (o) =>
+              `- #${o.id} (${o.status}, ${o.createdAt}) · ${o.clientName} (${o.clientPhone}) : ${formatFCFA(o.total)} (${o.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')})`,
+          )
+          .join('\n'),
+    ``,
+    `=== DÉPENSES (${expenses.length}) ===`,
+    expenses.length === 0
+      ? 'Aucune dépense.'
+      : expenses
+          .slice(0, 30)
+          .map((e) => `- ${e.date} · ${e.label} [${e.category}] : ${formatFCFA(e.amount)}`)
+          .join('\n'),
+    ``,
+    `=== MOUVEMENTS STOCK RÉCENTS (${movements.length}) ===`,
+    movements.length === 0
+      ? 'Aucun mouvement.'
+      : movements
+          .slice(0, 25)
+          .map((m) => `- ${m.createdAt} · ${m.type} · ${m.productName} (${m.quantityDelta > 0 ? '+' : ''}${m.quantityDelta}) · ${m.reason}`)
+          .join('\n'),
+    ``,
+    `=== FOURNISSEURS (${suppliers.length}) & MÉMOIRE (${memories.length}) ===`,
+    suppliers.length === 0
+      ? 'Fournisseurs : aucun.'
+      : suppliers
+          .slice(0, 15)
+          .map((s) => `- ${s.name} (${s.city}, ${s.phone}) · ${s.specialty} · dernier : ${s.lastProductDelivered}`)
+          .join('\n'),
+    memories.length === 0
+      ? 'Mémoire : aucune règle ou note.'
+      : memories.slice(0, 20).map((m) => `- [${m.category}] ${m.title} : ${m.content}`).join('\n'),
+  ];
+
+  return sections.join('\n');
+}

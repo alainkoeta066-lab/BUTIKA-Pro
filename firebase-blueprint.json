@@ -1,0 +1,290 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Compte administrateur autorisé sur la plateforme Boutika AI",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Configuration globale des tarifs et paramètres IA de la plateforme",
+      "type": "object",
+      "properties": {
+        "plans": { "type": "array" },
+        "platformSettings": { "type": "object" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["plans", "platformSettings", "updatedByUid", "updatedAt"]
+    },
+    "AppRelease": {
+      "title": "AppRelease",
+      "description": "Information publique de version et lien de mise à jour diffusée à tous les appareils",
+      "type": "object",
+      "properties": {
+        "latestAppVersion": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "apkDownloadUrl": { "type": "string", "maxLength": 1500 },
+        "releaseNotes": { "type": "string", "maxLength": 300 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["latestAppVersion", "apkDownloadUrl", "updatedByUid", "updatedAt"]
+    },
+    "Boutique": {
+      "title": "Boutique",
+      "description": "Fiche boutique commerçant synchronisée et reliée à la console Admin",
+      "type": "object",
+      "properties": {
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "subdomainSlug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "logoPreset": { "type": "string", "enum": ["emerald-crown", "electric-arch", "gold-loom", "midnight-seal"] },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 200 },
+        "openingHours": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "acceptedPayments": { "type": "array" },
+        "currency": { "type": "string", "maxLength": 24 },
+        "planId": { "type": "string", "enum": ["decouverte", "standard", "premium", "business"] },
+        "subscriptionStatus": { "type": "string", "enum": ["En attente de paiement", "Actif", "Expiré", "Suspendu", "Annulé"] },
+        "subscriptionStartDate": { "type": "string", "maxLength": 16 },
+        "subscriptionExpirationDate": { "type": "string", "maxLength": 16 },
+        "autoRenew": { "type": "boolean" },
+        "monthlyRevenueFCFA": { "type": "number" },
+        "productsCount": { "type": "number" },
+        "salesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "boutiqueId", "ownerUid", "ownerEmail", "subdomainSlug", "name",
+        "logoPreset", "ownerName", "phone", "city", "address",
+        "openingHours", "category", "acceptedPayments", "currency",
+        "planId", "subscriptionStatus", "subscriptionStartDate",
+        "subscriptionExpirationDate", "autoRenew", "monthlyRevenueFCFA",
+        "productsCount", "salesCount", "createdAt", "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Article du catalogue d'une boutique",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "costPrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "quantity": { "type": "number" },
+        "alertThreshold": { "type": "number" },
+        "createdAtStr": { "type": "string", "maxLength": 24 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "ownerUid", "name", "description", "imageUrl", "category", "costPrice", "sellingPrice", "quantity", "alertThreshold", "createdAtStr", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Mouvement d'entrée ou de sortie de stock",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["Entrée", "Sortie", "Vente", "Annulation"] },
+        "quantityDelta": { "type": "number" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "createdAtStr": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "ownerUid", "productId", "productName", "type", "quantityDelta", "reason", "createdAtStr", "createdAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Vente enregistrée en F CFA",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "total": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "creditRemaining": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["Espèces", "Orange Money", "Moov Money", "Carte bancaire", "Agrégateur UEMOA", "Crédit client"] },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Validée", "Annulée"] },
+        "createdAtStr": { "type": "string", "maxLength": 32 },
+        "cancelReason": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "ownerUid", "items", "subtotal", "discount", "total", "paymentMethod", "clientName", "status", "createdAtStr", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Commande client de la boutique",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientPhone": { "type": "string", "maxLength": 32 },
+        "items": { "type": "array" },
+        "total": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["Espèces", "Orange Money", "Moov Money", "Carte bancaire", "Agrégateur UEMOA", "Crédit client"] },
+        "status": { "type": "string", "enum": ["En attente", "En préparation", "Livrée", "Annulée"] },
+        "createdAtStr": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "ownerUid", "clientName", "clientPhone", "items", "total", "paymentMethod", "status", "createdAtStr", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Fiche client d'une boutique",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "city": { "type": "string", "maxLength": 80 },
+        "totalSpent": { "type": "number" },
+        "ordersCount": { "type": "number" },
+        "creditBalance": { "type": "number" },
+        "lastVisit": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "ownerUid", "name", "phone", "city", "totalSpent", "ordersCount", "lastVisit", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Dépense enregistrée par la boutique",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "ownerUid", "label", "category", "amount", "date", "createdAt"]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "Règle métier ou note mémorisée pour l'assistant de la boutique",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["preferences", "conversational", "documentary"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "sourceLabel": { "type": "string", "maxLength": 120 },
+        "confidence": { "type": "string", "enum": ["Confirmé par le commerçant", "Document importé"] },
+        "archived": { "type": "boolean" },
+        "createdAtStr": { "type": "string", "maxLength": 24 },
+        "updatedAtStr": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "ownerUid", "category", "title", "content", "sourceLabel", "confidence", "archived", "createdAtStr", "updatedAtStr", "createdAt", "updatedAt"]
+    },
+    "SubscriptionPayment": {
+      "title": "SubscriptionPayment",
+      "description": "Paiement d'abonnement d'une boutique",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 24 },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amountFCFA": { "type": "number" },
+        "provider": { "type": "string", "enum": ["Orange Money", "Moov Money", "Agrégateur UEMOA"] },
+        "reference": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Confirmé (Démo)", "En attente", "Échoué"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "ownerUid", "date", "planName", "amountFCFA", "provider", "reference", "status", "createdAt"]
+    },
+    "AdminPayment": {
+      "title": "AdminPayment",
+      "description": "Encaissement plateforme remonté à la console Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amountFCFA": { "type": "number" },
+        "provider": { "type": "string", "enum": ["Orange Money", "Moov Money", "Agrégateur UEMOA"] },
+        "reference": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 24 },
+        "status": { "type": "string", "enum": ["Confirmé (Démo)", "En attente", "Suspendu"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "ownerUid", "boutiqueName", "ownerName", "planName", "amountFCFA", "provider", "reference", "date", "status", "createdAt"]
+    },
+    "UnsupportedQuestion": {
+      "title": "UnsupportedQuestion",
+      "description": "Question posée à l'assistant IA sans outil correspondant, remontée vers l'Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAtLabel": { "type": "string", "maxLength": 32 },
+        "closestSamples": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "boutiqueName", "ownerUid", "text", "createdAtLabel", "closestSamples", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Administrateurs autorisés sur la plateforme" },
+    "/platformConfig/{configId}": { "schema": { "$ref": "#/entities/PlatformConfig" }, "description": "Configuration globale des tarifs et modèles IA (document settings)" },
+    "/appReleases/{releaseId}": { "schema": { "$ref": "#/entities/AppRelease" }, "description": "Canal public de diffusion des mises à jour APK vers tous les appareils (document latest)" },
+    "/boutiques/{boutiqueId}": { "schema": { "$ref": "#/entities/Boutique" }, "description": "Boutiques enregistrées et reliées à la console Admin" },
+    "/boutiques/{boutiqueId}/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Produits d'une boutique" },
+    "/boutiques/{boutiqueId}/movements/{movementId}": { "schema": { "$ref": "#/entities/StockMovement" }, "description": "Mouvements de stock d'une boutique" },
+    "/boutiques/{boutiqueId}/sales/{saleId}": { "schema": { "$ref": "#/entities/Sale" }, "description": "Ventes d'une boutique" },
+    "/boutiques/{boutiqueId}/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Commandes clients d'une boutique" },
+    "/boutiques/{boutiqueId}/clients/{clientId}": { "schema": { "$ref": "#/entities/Client" }, "description": "Clients d'une boutique" },
+    "/boutiques/{boutiqueId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Dépenses d'une boutique" },
+    "/boutiques/{boutiqueId}/memories/{memoryId}": { "schema": { "$ref": "#/entities/Memory" }, "description": "Règles et documents mémorisés d'une boutique" },
+    "/boutiques/{boutiqueId}/subscriptionPayments/{paymentId}": { "schema": { "$ref": "#/entities/SubscriptionPayment" }, "description": "Paiements d'abonnement de la boutique" },
+    "/adminPayments/{txId}": { "schema": { "$ref": "#/entities/AdminPayment" }, "description": "Journal centralisé des paiements visibles dans l'Admin" },
+    "/unsupportedQuestions/{entryId}": { "schema": { "$ref": "#/entities/UnsupportedQuestion" }, "description": "Journal centralisé des questions sans réponse remontées vers l'Admin" }
+  }
+}

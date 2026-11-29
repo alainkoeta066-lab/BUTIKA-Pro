@@ -15,7 +15,8 @@ export type PaymentMethodBF =
   | 'Orange Money'
   | 'Moov Money'
   | 'Carte bancaire'
-  | 'Agrégateur UEMOA';
+  | 'Agrégateur UEMOA'
+  | 'Crédit client';
 
 export type MerchantSection =
   | 'dashboard'
@@ -42,6 +43,7 @@ export interface SubscriptionPlan {
   maxBoutiques: number;
   maxProducts: number;
   aiMonthlyQuota: number;
+  maxDailySales?: number;
   aiTier: string;
   highlighted?: boolean;
   features: string[];
@@ -89,6 +91,8 @@ export interface BoutikaProduct {
   category: string;
   costPrice: number;
   sellingPrice: number;
+  wholesalePrice?: number;
+  wholesaleMinQty?: number;
   quantity: number;
   alertThreshold: number;
   createdAt: string;
@@ -111,6 +115,7 @@ export interface SaleLineItem {
   quantity: number;
   unitPrice: number;
   unitCost?: number;
+  priceTier?: 'detail' | 'gros';
   lineTotal: number;
 }
 
@@ -126,6 +131,8 @@ export interface BoutikaSale {
   status: 'Validée' | 'Annulée';
   createdAt: string;
   cancelReason?: string;
+  paidAmount?: number;
+  creditRemaining?: number;
 }
 
 export interface BoutikaOrder {
@@ -149,6 +156,7 @@ export interface BoutikaClient {
   totalSpent: number;
   ordersCount: number;
   lastVisit: string;
+  creditBalance?: number;
 }
 
 export interface BoutikaExpense {
@@ -210,6 +218,13 @@ export interface AiPendingAction {
   };
 }
 
+export interface UnsupportedQuestionEntry {
+  id: string;
+  text: string;
+  createdAt: string;
+  closestSamples: string[];
+}
+
 export interface AiMessage {
   id: string;
   sender: 'merchant' | 'assistant';
@@ -222,6 +237,14 @@ export interface AiMessage {
   bilanReport?: BilanReport;
   bilanChoices?: ('day' | 'month' | 'year')[];
   dailyActionsReport?: DailyActionsReport;
+  toolName?: string;
+  toolFullText?: string;
+  toolChoices?: string[];
+  isUnsupported?: boolean;
+  unsupportedLogEntry?: {
+    text: string;
+    closestSamples: string[];
+  };
 }
 
 export interface AiConversationThread {
@@ -238,7 +261,7 @@ export interface AiUsageLogEntry {
   boutiqueId: string;
   date: string;
   queryLabel: string;
-  mode: 'Fonction structurée (0 crédit IA)' | 'Synthèse IA (1 crédit)';
+  mode: 'Fonction structurée (0 crédit IA)' | 'Synthèse IA (1 crédit)' | 'IA Gemini en ligne (Illimitée)';
   creditsUsed: number;
 }
 
@@ -248,6 +271,9 @@ export interface AiPlatformSettings {
   maxSimultaneousSessions: number;
   orangeMerchantCode: string;
   moovPartnerId: string;
+  latestAppVersion?: string;
+  apkDownloadUrl?: string;
+  releaseNotes?: string;
 }
 
 export interface SessionRecord {

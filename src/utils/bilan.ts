@@ -1,9 +1,9 @@
-import {
+import type {
   BoutikaExpense,
   BoutikaProduct,
   BoutikaSale,
   PaymentMethodBF,
-} from '../types/boutika';
+} from '../types/boutika.ts';
 
 export type DateKey = string; // 'YYYY-MM-DD', date de calendrier valide
 

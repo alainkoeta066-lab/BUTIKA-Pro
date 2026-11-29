@@ -20,7 +20,10 @@ import {
   X,
 } from 'lucide-react';
 import { generateContextualAssistantReply } from '../../services/aiMemoryArchitecture';
+import { askShopGeminiAssistant } from '../../services/assistantApi';
+import type { ShopSnapshot } from '../../services/shopTools/types';
 import { DateKey, formatFCFA } from '../../utils/bilan';
+import { todayKey } from '../../utils/digestSchedule';
 import { formatDailyActionsWhatsAppText } from '../../utils/pdfDailyActions';
 import { downloadDailyActionsPdf, shareDailyActionsPdf } from '../../utils/pdfDownloadShare';
 import { buildWhatsAppLink, formatBilanMessage } from '../../utils/whatsapp';
@@ -39,7 +42,9 @@ import {
   BoutiqueProfile,
   BoutiqueSupplier,
   OwnerProfileRecord,
+  SessionRecord,
   StockMovement,
+  SubscriptionPayment,
   SubscriptionPlan,
   SubscriptionRecord,
 } from '../../types/boutika';
@@ -86,9 +91,13 @@ interface Props {
   onDeleteMemory: (id: string) => void;
   prefillQuery?: { id: number; text: string } | null;
   subscription?: SubscriptionRecord;
+  payments?: SubscriptionPayment[];
+  sessions?: SessionRecord[];
   ownerProfile?: OwnerProfileRecord;
   ownerWhatsAppPhone?: string;
   today?: DateKey;
+  isDemo?: boolean;
+  onRecordUnsupportedQuestion?: (text: string, closestSamples: string[]) => void;
 }
 
 type PromptTheme = 'all' | 'sales' | 'margins' | 'stock' | 'clients';
@@ -160,6 +169,14 @@ const COMMERCE_PROMPTS: { theme: Exclude<PromptTheme, 'all'>; label: string }[] 
   },
   {
     theme: 'clients',
+    label: 'Quels clients me doivent de l’argent actuellement ?',
+  },
+  {
+    theme: 'sales',
+    label: 'Analyse toute ma boutique et donne-moi 3 priorités pour cette semaine.',
+  },
+  {
+    theme: 'clients',
     label: 'À partir de maintenant, toutes les livraisons dans le centre-ville coûtent 1 000 F CFA.',
   },
 ];
@@ -200,9 +217,13 @@ export const AssistantAiView: React.FC<Props> = ({
   onDeleteMemory,
   prefillQuery,
   subscription,
+  payments,
+  sessions,
   ownerProfile,
   ownerWhatsAppPhone,
   today,
+  isDemo = false,
+  onRecordUnsupportedQuestion,
 }) => {
   const [subTab, setSubTab] = useState<AssistantSubTab>('chat');
   const [language, setLanguage] = useState<'fr' | 'mos' | 'dyu'>('fr');
@@ -215,6 +236,8 @@ export const AssistantAiView: React.FC<Props> = ({
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [bilanPhoneErrorId, setBilanPhoneErrorId] = useState<string | null>(null);
   const [pdfFeedbackByMsg, setPdfFeedbackByMsg] = useState<Record<string, string>>({});
+  const [expandedMsgIds, setExpandedMsgIds] = useState<Record<string, boolean>>({});
+  const [isSendingAi, setIsSendingAi] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const handledPrefillIdRef = useRef<number | null>(null);
 
@@ -227,9 +250,7 @@ export const AssistantAiView: React.FC<Props> = ({
     () => usageLogs.reduce((sum, u) => sum + u.creditsUsed, 0),
     [usageLogs],
   );
-  const quotaLimit = Math.max(1, currentPlan.aiMonthlyQuota || 150);
-  const quotaPct = Math.min(100, Math.round((creditsUsedThisMonth / quotaLimit) * 100));
-  const quotaExhausted = creditsUsedThisMonth >= quotaLimit;
+  const quotaExhausted = false;
 
   const filteredConversations = useMemo(() => {
     const q = convSearch.trim().toLowerCase();
@@ -253,7 +274,7 @@ export const AssistantAiView: React.FC<Props> = ({
     [promptTheme],
   );
 
-  const canSendAi = isOnline && !quotaExhausted;
+  const canSendAi = isOnline && !quotaExhausted && !isSendingAi;
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -284,10 +305,98 @@ export const AssistantAiView: React.FC<Props> = ({
     }
   };
 
-  const handleSend = (textToSend?: string) => {
+  const buildScopedSnapshot = (): ShopSnapshot => {
+    const activeToday = today ?? todayKey(new Date());
+    return {
+      today: activeToday,
+      boutique,
+      products: products.filter((p) => p.boutiqueId === boutique.id),
+      movements: movements.filter((m) => m.boutiqueId === boutique.id),
+      sales: sales.filter((s) => s.boutiqueId === boutique.id),
+      orders: orders.filter((o) => o.boutiqueId === boutique.id),
+      clients: clients.filter((c) => c.boutiqueId === boutique.id),
+      expenses: expenses.filter((e) => e.boutiqueId === boutique.id),
+      suppliers: suppliers.filter((s) => s.boutiqueId === boutique.id),
+      memories: memories.filter((m) => m.boutiqueId === boutique.id && !m.archived),
+      subscription: subscription ?? {
+        planId: currentPlan.id,
+        status: 'Actif',
+        startDate: activeToday,
+        expirationDate: activeToday,
+        autoRenew: false,
+      },
+      plan: currentPlan,
+      payments: payments ?? [],
+      aiUsage: usageLogs.filter((u) => u.boutiqueId === boutique.id),
+      sessions: sessions ?? [],
+      ownerProfile,
+    };
+  };
+
+  const askGeminiWithFullShop = async (
+    conversationId: string,
+    queryText: string,
+    userMsgToAppend: AiMessage | null,
+  ) => {
+    if (userMsgToAppend) {
+      onAppendMessages(conversationId, [userMsgToAppend]);
+    }
+    const existingMessages = activeConversation?.messages ?? [];
+    const history = existingMessages.slice(-8).map((m) => ({
+      sender: m.sender,
+      text: m.text,
+    }));
+
+    setIsSendingAi(true);
+    try {
+      const res = await askShopGeminiAssistant({
+        query: queryText,
+        snapshot: buildScopedSnapshot(),
+        history,
+      });
+      const replyTime = new Intl.DateTimeFormat('fr-FR', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date());
+
+      if (res.ok) {
+        const aiMsg: AiMessage = {
+          id: `ai-gemini-${Date.now()}`,
+          sender: 'assistant',
+          timestamp: replyTime,
+          executionMode: 'ai_synthesis',
+          sources: res.sources,
+          text: res.text,
+        };
+        onAppendMessages(conversationId, [aiMsg], {
+          date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+          queryLabel: queryText.length > 62 ? `${queryText.slice(0, 59)}…` : queryText,
+          mode: 'IA Gemini en ligne (Illimitée)',
+          creditsUsed: 1,
+        });
+      } else {
+        onRecordUnsupportedQuestion?.(queryText, []);
+        const errMsg: AiMessage = {
+          id: `ai-gemini-err-${Date.now()}`,
+          sender: 'assistant',
+          timestamp: replyTime,
+          executionMode: 'structured_function',
+          sources: ['Serveur IA BOUTIKA AI'],
+          text: res.error,
+        };
+        onAppendMessages(conversationId, [errMsg]);
+      }
+    } finally {
+      setIsSendingAi(false);
+    }
+  };
+
+  const handleSend = async (textToSend?: string) => {
     if (!canSendAi || !activeConversation) return;
     const content = (textToSend ?? input).trim();
     if (!content) return;
+
+    if (!textToSend) setInput('');
 
     const nowTime = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(
       new Date(),
@@ -314,15 +423,33 @@ export const AssistantAiView: React.FC<Props> = ({
         memories,
         subscription,
         currentPlan,
+        payments,
+        aiUsage: usageLogs,
+        sessions,
         ownerProfile,
         todayOverride: today,
       });
+
+      const shouldEscalateToGemini =
+        reply.isUnsupported === true && reply.toolName !== 'security.isolation';
+
+      if (shouldEscalateToGemini) {
+        await askGeminiWithFullShop(activeConversation.id, content, userMsg);
+        return;
+      }
+
+      if (reply.isUnsupported && reply.unsupportedLogEntry) {
+        onRecordUnsupportedQuestion?.(
+          reply.unsupportedLogEntry.text,
+          reply.unsupportedLogEntry.closestSamples,
+        );
+      }
 
       const isStructured = reply.executionMode === 'structured_function';
       onAppendMessages(activeConversation.id, [userMsg, reply], {
         date: new Date().toISOString().slice(0, 16).replace('T', ' '),
         queryLabel: content.length > 62 ? `${content.slice(0, 59)}…` : content,
-        mode: isStructured ? 'Fonction structurée (0 crédit IA)' : 'Synthèse IA (1 crédit)',
+        mode: isStructured ? 'Fonction structurée (0 crédit IA)' : 'IA Gemini en ligne (Illimitée)',
         creditsUsed: isStructured ? 0 : 1,
       });
     } catch {
@@ -336,8 +463,6 @@ export const AssistantAiView: React.FC<Props> = ({
       };
       onAppendMessages(activeConversation.id, [userMsg, errMsg]);
     }
-
-    if (!textToSend) setInput('');
   };
 
   return (
@@ -382,10 +507,10 @@ export const AssistantAiView: React.FC<Props> = ({
             |
           </span>
 
-          <div className="flex items-center gap-2 text-slate-700">
-            <Gauge className="w-4 h-4 text-amber-600 shrink-0" />
-            <span className="font-mono tabular-nums">
-              Quota {currentPlan.name.replace('Formule ', '')} : {creditsUsedThisMonth}/{quotaLimit}
+          <div className="flex items-center gap-2" style={{ color: '#065F46' }}>
+            <Gauge className="w-4 h-4 shrink-0" style={{ color: '#059669' }} />
+            <span className="font-semibold">
+              IA en ligne · Illimitée ({creditsUsedThisMonth} req.)
             </span>
           </div>
         </div>
@@ -642,13 +767,46 @@ export const AssistantAiView: React.FC<Props> = ({
                   }`}
                 >
                   <div
-                    className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-4 py-3 text-sm whitespace-pre-line leading-relaxed ${
+                    className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-4 py-3 text-sm whitespace-pre-line leading-relaxed break-words ${
                       msg.sender === 'merchant'
                         ? 'bg-blue-600 text-white'
                         : 'bg-slate-100 text-slate-800 border border-slate-200'
                     }`}
                   >
-                    {msg.text}
+                    {msg.toolFullText && expandedMsgIds[msg.id] ? msg.toolFullText : msg.text}
+
+                    {msg.toolFullText && (
+                      <div className="mt-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedMsgIds((prev) => ({
+                              ...prev,
+                              [msg.id]: !prev[msg.id],
+                            }))
+                          }
+                          className="inline-flex items-center px-3 py-1.5 min-h-[34px] text-xs font-semibold text-[#1D4ED8] bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                        >
+                          {expandedMsgIds[msg.id] ? 'Voir moins' : 'Voir plus'}
+                        </button>
+                      </div>
+                    )}
+
+                    {msg.toolChoices && msg.toolChoices.length > 0 && (
+                      <div className="mt-3 pt-2.5 border-t border-slate-300/70 flex flex-wrap gap-2">
+                        {msg.toolChoices.map((choice) => (
+                          <button
+                            key={choice}
+                            type="button"
+                            disabled={!canSendAi}
+                            onClick={() => handleSend(choice)}
+                            className="text-left px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-white text-[#080E1E] border border-slate-300 hover:bg-slate-50 rounded-lg disabled:opacity-50"
+                          >
+                            {choice}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     {msg.bilanChoices && msg.bilanChoices.length > 0 && (
                       <div className="mt-3 pt-2.5 border-t border-slate-300/70 flex flex-wrap gap-2">
@@ -683,7 +841,7 @@ export const AssistantAiView: React.FC<Props> = ({
                         boutique.phone;
                       const waText = formatBilanMessage([msg.bilanReport], {
                         boutiqueName: boutique.name,
-                        isDemo: true,
+                        isDemo,
                       });
                       const waUrl = buildWhatsAppLink(targetPhone, waText);
                       return (
@@ -786,9 +944,9 @@ export const AssistantAiView: React.FC<Props> = ({
                         city: boutique.city,
                         whatsappPhone: targetPhone,
                         generatedAtStamp: `${report.date} ${msg.timestamp || ''}`.trim(),
-                        isDemo: true,
+                        isDemo,
                       };
-                      const waSummary = formatDailyActionsWhatsAppText(report, { isDemo: true });
+                      const waSummary = formatDailyActionsWhatsAppText(report, { isDemo });
                       const waUrl = buildWhatsAppLink(targetPhone, waSummary);
                       const pdfStatus = pdfFeedbackByMsg[msg.id];
 
@@ -955,13 +1113,27 @@ export const AssistantAiView: React.FC<Props> = ({
                   <span className="text-[11px] text-slate-400 mt-1 px-1">{msg.timestamp}</span>
                 </div>
               ))}
+              {isSendingAi && (
+                <div className="flex flex-col items-start">
+                  <div
+                    className="max-w-[85%] rounded-2xl px-4 py-3 text-xs font-medium border"
+                    style={{
+                      backgroundColor: '#EFF6FF',
+                      borderColor: '#BFDBFE',
+                      color: '#1E3A8A',
+                    }}
+                  >
+                    Analyse de toute votre boutique en cours…
+                  </div>
+                </div>
+              )}
               <div ref={messagesEndRef} />
             </div>
 
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                handleSend();
+                void handleSend();
               }}
               className="p-3.5 border-t border-slate-200 flex items-center gap-2"
             >
@@ -973,9 +1145,9 @@ export const AssistantAiView: React.FC<Props> = ({
                 placeholder={
                   !isOnline
                     ? 'Assistant IA indisponible : connexion Internet requise'
-                    : quotaExhausted
-                      ? 'Quota mensuel IA atteint pour cette formule'
-                      : 'Posez une question commerce (ventes, marges, caisse, stock, clients)...'
+                    : isSendingAi
+                      ? 'Analyse de toute votre boutique en cours…'
+                      : 'Posez n’importe quelle question sur toute votre boutique...'
                 }
                 className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-slate-300 disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
@@ -1062,16 +1234,17 @@ export const AssistantAiView: React.FC<Props> = ({
         <div className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
-              <p className="text-xs text-slate-500">Quota mensuel ({currentPlan.name})</p>
-              <p className="text-2xl font-display font-bold font-mono tabular-nums text-[#080E1E]">
-                {creditsUsedThisMonth} / {quotaLimit}
+              <p className="text-xs text-slate-500">Accès IA en ligne ({currentPlan.name})</p>
+              <p
+                className="text-2xl font-display font-bold font-mono tabular-nums"
+                style={{ color: '#065F46' }}
+              >
+                Illimité
               </p>
-              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
-                <div
-                  className="h-full bg-blue-600 rounded-full"
-                  style={{ width: `${quotaPct}%` }}
-                />
-              </div>
+              <p className="text-xs text-slate-500">
+                Requêtes IA effectuées ce mois :{' '}
+                <strong className="font-mono tabular-nums">{creditsUsedThisMonth}</strong> (aucun blocage en ligne)
+              </p>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-1">

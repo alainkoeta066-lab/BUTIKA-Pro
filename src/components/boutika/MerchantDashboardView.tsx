@@ -312,24 +312,30 @@ export const MerchantDashboardView: React.FC<Props> = ({
           </span>
         </div>
         <div className="divide-y divide-slate-100">
-          {recentActivities.map((act) => (
-            <div
-              key={act.id}
-              className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 text-sm"
-            >
-              <div className="min-w-0">
-                <p className="font-medium text-[#080E1E] break-words">{act.title}</p>
-                <p className="text-xs text-slate-500 break-words">{act.meta}</p>
-              </div>
-              <span
-                className={`font-mono font-semibold tabular-nums whitespace-nowrap self-start sm:self-center ${
-                  act.positive ? 'text-emerald-700' : 'text-slate-700'
-                }`}
+          {recentActivities.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-500">
+              Aucune activité enregistrée pour le moment. Commencez par ajouter vos produits ou enregistrer une première vente.
+            </p>
+          ) : (
+            recentActivities.map((act) => (
+              <div
+                key={act.id}
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 text-sm"
               >
-                {act.amount}
-              </span>
-            </div>
-          ))}
+                <div className="min-w-0">
+                  <p className="font-medium text-[#080E1E] break-words">{act.title}</p>
+                  <p className="text-xs text-slate-500 break-words">{act.meta}</p>
+                </div>
+                <span
+                  className={`font-mono font-semibold tabular-nums whitespace-nowrap self-start sm:self-center ${
+                    act.positive ? 'text-emerald-700' : 'text-slate-700'
+                  }`}
+                >
+                  {act.amount}
+                </span>
+              </div>
+            ))
+          )}
         </div>
       </section>
     </div>

@@ -6,6 +6,7 @@ import {
   Boxes,
   ClipboardList,
   CreditCard,
+  Download,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -20,8 +21,12 @@ import {
   X,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
+import { APP_VERSION, isUpdateAvailable, sanitizeUpdateUrl } from '../../utils/appVersion';
+import type { BlankShopInput, ParseBackupResult } from '../../utils/backup';
 import type { DateKey } from '../../utils/bilan';
 import type { DailyDigestSettings } from '../../utils/digestSchedule';
+import type { ShopLockConfig } from '../../utils/shopLock';
+import type { TrialAccessStatus } from '../../utils/trialLimits';
 import {
   AiConversationThread,
   AiMessage,
@@ -100,6 +105,7 @@ interface Props {
     discount: number;
     paymentMethod: PaymentMethodBF;
     clientName: string;
+    advancePaid?: number;
   }) => void;
   onCancelSale: (saleId: string, reason: string) => void;
   onCreateOrder: (params: {
@@ -111,6 +117,7 @@ interface Props {
   }) => void;
   onUpdateOrderStatus: (orderId: string, status: BoutikaOrder['status']) => void;
   onAddClient: (c: { name: string; phone: string; city: string }) => void;
+  onRecordCreditRepayment?: (clientId: string, amount: number) => void;
   onAddExpense: (e: { label: string; category: string; amount: number }) => void;
   onCreateConversation: () => string;
   onRenameConversation: (id: string, title: string) => void;
@@ -163,6 +170,20 @@ interface Props {
   onQuickSendToAssistant: (phrase: string) => void;
   ownerProfile: OwnerProfileRecord;
   onSaveOwnerProfile: (nextOwner: OwnerProfileRecord, syncWhatsAppPhone: string) => void;
+  onRecordUnsupportedQuestion?: (text: string, closestSamples: string[]) => void;
+  cloudUserEmail?: string | null;
+  onSignOutCloud?: () => Promise<void>;
+  onStartBlankShop?: (input: Omit<BlankShopInput, 'today'>) => void;
+  onExportBackup?: () => void;
+  onRestoreBackup?: (rawJson: string) => ParseBackupResult;
+  trialStatus?: TrialAccessStatus;
+  onBackupLocalShopToCloud?: () => Promise<{ ok: boolean; text: string }>;
+  latestAppVersion?: string;
+  apkDownloadUrl?: string;
+  shopLockConfig?: ShopLockConfig;
+  onUpdateShopLock?: (next: ShopLockConfig) => void;
+  onLockShopNow?: () => void;
+  onRequestExit?: () => void;
 }
 
 const OPERATIONS_ITEMS: { id: MerchantSection; label: string; icon: React.ReactNode }[] = [
@@ -194,12 +215,15 @@ export const MerchantShell: React.FC<Props> = (props) => {
     props.onSelectSection?.(next);
   };
 
-  const isLocked = props.subscription.status !== 'Actif';
+  const isLocked = Boolean(props.trialStatus?.expired) || props.subscription.status !== 'Actif';
   const currentPlan =
     props.plans.find((p) => p.id === props.subscription.planId) || props.plans[2];
   const currentLabel = ALL_SIDEBAR_ITEMS.find((i) => i.id === section)?.label || 'Tableau de bord';
   const creditsUsedThisMonth = props.usageLogs.reduce((sum, u) => sum + u.creditsUsed, 0);
   const quotaExhausted = creditsUsedThisMonth >= Math.max(1, currentPlan.aiMonthlyQuota || 150);
+  const safeUpdateUrl = sanitizeUpdateUrl(props.apkDownloadUrl);
+  const hasRemoteUpdate =
+    isUpdateAvailable(APP_VERSION, props.latestAppVersion) && safeUpdateUrl !== null;
 
   const selectSection = (next: MerchantSection) => {
     setSection(next);
@@ -276,15 +300,29 @@ export const MerchantShell: React.FC<Props> = (props) => {
           </div>
         </nav>
 
-        <div className="p-3 border-t border-slate-800 shrink-0 text-xs">
+        <div className="p-3 border-t border-slate-800 shrink-0 text-xs space-y-1.5">
+          {props.cloudUserEmail && (
+            <p className="px-3 py-1 text-[11px] font-medium text-emerald-400 truncate">
+              Cloud : {props.cloudUserEmail}
+            </p>
+          )}
           <button
             type="button"
-            onClick={props.onBackToPublic}
+            onClick={props.onRequestExit ?? props.onBackToPublic}
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
             <LogOut className="w-4 h-4 shrink-0" />
             <span>Quitter vers le site public</span>
           </button>
+          {props.cloudUserEmail && props.onSignOutCloud && (
+            <button
+              type="button"
+              onClick={() => void props.onSignOutCloud?.()}
+              className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-amber-300 hover:text-white hover:bg-slate-800 transition-colors whitespace-nowrap"
+            >
+              <span>Déconnexion Cloud</span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -327,15 +365,32 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 </button>
               ))}
             </nav>
-            <div className="p-3 border-t border-slate-800 text-xs shrink-0">
+            <div className="p-3 border-t border-slate-800 text-xs shrink-0 space-y-1.5">
+              {props.cloudUserEmail && (
+                <p className="px-3 py-1 text-[11px] font-medium text-[#34D399] truncate">
+                  Cloud : {props.cloudUserEmail}
+                </p>
+              )}
               <button
                 type="button"
-                onClick={props.onBackToPublic}
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  (props.onRequestExit ?? props.onBackToPublic)();
+                }}
                 className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-slate-300 hover:text-white rounded-lg"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
                 <span>Quitter vers le site public</span>
               </button>
+              {props.cloudUserEmail && props.onSignOutCloud && (
+                <button
+                  type="button"
+                  onClick={() => void props.onSignOutCloud?.()}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#FCD34D] hover:text-white hover:bg-[#1E293B] rounded-lg"
+                >
+                  <span>Déconnexion Cloud</span>
+                </button>
+              )}
             </div>
           </aside>
         </div>
@@ -364,6 +419,17 @@ export const MerchantShell: React.FC<Props> = (props) => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {props.onLockShopNow && (
+              <button
+                type="button"
+                onClick={props.onLockShopNow}
+                title="Fermer la boutique à clé"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg whitespace-nowrap"
+              >
+                <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span className="hidden sm:inline">Fermer à clé</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => selectSection('assistant')}
@@ -380,14 +446,57 @@ export const MerchantShell: React.FC<Props> = (props) => {
         </header>
 
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-28 space-y-5">
-          <div className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <span className="font-semibold text-[#080E1E]">MODE DÉMO : données fictives</span>
-            {props.storageWarning && (
-              <span className="text-amber-800">
-                Sauvegarde locale indisponible : données conservées uniquement pour cette session.
+          {props.cloudUserEmail ? (
+            <div className="rounded-lg border border-[#10B981] bg-[#ECFDF5] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#065F46]">
+              <span className="font-semibold text-[#065F46]">
+                {props.isOnline
+                  ? `SAUVEGARDE CLOUD AUTO ACTIVE (${props.cloudUserEmail}) : synchronisé`
+                  : `HORS LIGNE · Enregistré localement (synchro auto vers ${props.cloudUserEmail} dès reconnexion)`}
               </span>
-            )}
-          </div>
+              <span className="font-medium text-[#047857]">
+                Boutique ID : {props.boutique.id}
+              </span>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+              <span className="font-semibold">
+                Compte Google non connecté · Connectez un compte Google pour activer la sauvegarde Cloud automatique
+              </span>
+              {props.storageWarning && (
+                <span className="text-amber-800">
+                  Sauvegarde locale indisponible : données conservées uniquement pour cette session.
+                </span>
+              )}
+            </div>
+          )}
+
+          {!isLocked && hasRemoteUpdate && safeUpdateUrl && (
+            <div
+              className="rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              style={{
+                backgroundColor: '#EFF6FF',
+                borderColor: '#3B82F6',
+                color: '#080E1E',
+              }}
+            >
+              <div className="flex items-center gap-2.5">
+                <Download className="w-4 h-4 shrink-0" style={{ color: '#1D4ED8' }} />
+                <span>
+                  <strong>Mise à jour v{props.latestAppVersion} disponible</strong> (installée : v{APP_VERSION}). Téléchargez la nouvelle version directement.
+                </span>
+              </div>
+              <a
+                href={safeUpdateUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg shrink-0"
+                style={{ backgroundColor: '#1D4ED8', color: '#FFFFFF' }}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Télécharger v{props.latestAppVersion}</span>
+              </a>
+            </div>
+          )}
 
           {!isLocked && props.digestReadyBanner && (
             <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-950">
@@ -451,17 +560,35 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 <Lock className="w-6 h-6" />
               </div>
               <h2 className="text-xl font-display font-bold text-[#080E1E]">
-                Accès bloqué · Abonnement {props.subscription.status.toLowerCase()}
+                {props.trialStatus?.isTrial && props.trialStatus?.expired
+                  ? 'Essai gratuit de 2 jours terminé'
+                  : `Accès bloqué · Abonnement ${props.subscription.status.toLowerCase()}`}
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
-                Les données de <strong>{props.boutique.name}</strong> ({props.products.length} produits, {props.sales.length} ventes) sont intactes et conservées. Renouvelez votre formule ({formatFCFA(currentPlan.priceFCFA)}/mois) pour débloquer votre tableau de bord.
+                {props.trialStatus?.isTrial && props.trialStatus?.expired ? (
+                  <>
+                    Essai gratuit de 2 jours terminé — toutes vos données de{' '}
+                    <strong>{props.boutique.name}</strong> ({props.products.length} produits,{' '}
+                    {props.sales.length} ventes) sont conservées en sécurité. Activez une formule
+                    payante pour débloquer votre tableau de bord.
+                  </>
+                ) : (
+                  <>
+                    Les données de <strong>{props.boutique.name}</strong> ({props.products.length}{' '}
+                    produits, {props.sales.length} ventes) sont intactes et conservées. Renouvelez
+                    votre formule ({formatFCFA(currentPlan.priceFCFA)}/mois) pour débloquer votre
+                    tableau de bord.
+                  </>
+                )}
               </p>
               <button
                 type="button"
                 onClick={() => selectSection('subscription')}
                 className="px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
               >
-                Renouveler mon abonnement
+                {props.trialStatus?.isTrial && props.trialStatus?.expired
+                  ? 'Choisir un abonnement'
+                  : 'Renouveler mon abonnement'}
               </button>
             </div>
           ) : (
@@ -512,9 +639,13 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onDeleteMemory={props.onDeleteMemory}
                   prefillQuery={props.assistantPrefill}
                   subscription={props.subscription}
+                  payments={props.subscriptionPayments}
+                  sessions={props.sessions}
                   ownerProfile={props.ownerProfile}
                   ownerWhatsAppPhone={props.digestSettings.recipientPhone}
                   today={props.today}
+                  isDemo={!props.cloudUserEmail}
+                  onRecordUnsupportedQuestion={props.onRecordUnsupportedQuestion}
                 />
               )}
               {section === 'products' && (
@@ -538,6 +669,9 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   boutique={props.boutique}
                   products={props.products}
                   sales={props.sales}
+                  clients={props.clients}
+                  trialStatus={props.trialStatus}
+                  onGoToSubscription={() => selectSection('subscription')}
                   onValidateSale={props.onValidateSale}
                   onCancelSale={props.onCancelSale}
                 />
@@ -552,7 +686,11 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 />
               )}
               {section === 'clients' && (
-                <ClientsView clients={props.clients} onAddClient={props.onAddClient} />
+                <ClientsView
+                  clients={props.clients}
+                  onAddClient={props.onAddClient}
+                  onRecordCreditRepayment={props.onRecordCreditRepayment}
+                />
               )}
               {section === 'expenses' && (
                 <ExpensesView expenses={props.expenses} onAddExpense={props.onAddExpense} />
@@ -568,6 +706,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   ownerName={props.ownerProfile.fullName || props.boutique.ownerName}
                   today={props.today}
                   digestRecipientPhone={props.digestSettings.recipientPhone}
+                  isDemo={!props.cloudUserEmail}
                 />
               )}
               {section === 'settings' && (
@@ -592,6 +731,17 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onChangeDigestSettings={props.onChangeDigestSettings}
                   onRecordDigestAction={props.onRecordDigestAction}
                   onResetDemo={props.onResetDemo}
+                  isCloudMode={Boolean(props.cloudUserEmail)}
+                  cloudUserEmail={props.cloudUserEmail}
+                  onBackupLocalShopToCloud={props.onBackupLocalShopToCloud}
+                  latestAppVersion={props.latestAppVersion}
+                  apkDownloadUrl={props.apkDownloadUrl}
+                  shopLockConfig={props.shopLockConfig}
+                  onUpdateShopLock={props.onUpdateShopLock}
+                  onLockShopNow={props.onLockShopNow}
+                  onStartBlankShop={props.onStartBlankShop}
+                  onExportBackup={props.onExportBackup}
+                  onRestoreBackup={props.onRestoreBackup}
                 />
               )}
               {section === 'subscription' && (
@@ -616,7 +766,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
           expenses={props.expenses}
           today={props.today}
           isOnline={props.isOnline}
-          quotaExhausted={quotaExhausted}
+          quotaExhausted={false}
+          isDemo={!props.cloudUserEmail}
           onNavigate={selectSection}
           onSendToAssistant={props.onQuickSendToAssistant}
         />

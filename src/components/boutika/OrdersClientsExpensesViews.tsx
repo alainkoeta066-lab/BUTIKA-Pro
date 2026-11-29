@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, UserPlus } from 'lucide-react';
+import { Check, Plus, Search, UserPlus } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
+import { summarizeClientDebts } from '../../utils/credits';
 import {
   BoutikaClient,
   BoutikaExpense,
@@ -202,26 +203,34 @@ export const OrdersView: React.FC<{
   );
 };
 
-/* ── 7. CLIENTS ── */
+/* ── 7. CLIENTS & CRÉDITS ── */
 export const ClientsView: React.FC<{
   clients: BoutikaClient[];
   onAddClient: (c: { name: string; phone: string; city: string }) => void;
-}> = ({ clients, onAddClient }) => {
+  onRecordCreditRepayment?: (clientId: string, amount: number) => void;
+}> = ({ clients, onAddClient, onRecordCreditRepayment }) => {
   const [search, setSearch] = useState('');
+  const [onlyDebtors, setOnlyDebtors] = useState(false);
+  const [repayingClientId, setRepayingClientId] = useState<string | null>(null);
+  const [repayAmount, setRepayAmount] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('+226 ');
   const [city, setCity] = useState('Ouagadougou');
 
+  const debtsSummary = useMemo(() => summarizeClientDebts(clients, []), [clients]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return clients.filter(
-      (c) =>
+    return clients.filter((c) => {
+      if (onlyDebtors && (c.creditBalance ?? 0) <= 0) return false;
+      return (
         !q ||
         c.name.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
-        c.city.toLowerCase().includes(q),
-    );
-  }, [clients, search]);
+        c.city.toLowerCase().includes(q)
+      );
+    });
+  }, [clients, search, onlyDebtors]);
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -233,6 +242,20 @@ export const ClientsView: React.FC<{
     });
     setName('');
     setPhone('+226 ');
+  };
+
+  const startRepayment = (c: BoutikaClient) => {
+    setRepayingClientId(c.id);
+    setRepayAmount(String(c.creditBalance ?? 0));
+  };
+
+  const confirmRepayment = (clientId: string) => {
+    const amt = Math.max(0, Math.round(Number(repayAmount) || 0));
+    if (amt > 0) {
+      onRecordCreditRepayment?.(clientId, amt);
+    }
+    setRepayingClientId(null);
+    setRepayAmount('');
   };
 
   return (
@@ -280,6 +303,40 @@ export const ClientsView: React.FC<{
       </form>
 
       <section className="lg:col-span-8 space-y-4">
+        {/* Résumé des dettes / crédits clients */}
+        <div
+          className="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3"
+          style={
+            debtsSummary.totalDebt > 0
+              ? { backgroundColor: '#FEF2F2', borderColor: '#FECACA', color: '#991B1B' }
+              : { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', color: '#065F46' }
+          }
+        >
+          <div>
+            <p className="text-xs font-semibold">Total crédits clients à encaisser</p>
+            <p className="text-xl font-display font-bold font-mono tabular-nums mt-0.5">
+              {formatFCFA(debtsSummary.totalDebt)}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium">
+              {debtsSummary.debtors.length} client(s) débiteur(s)
+            </span>
+            <button
+              type="button"
+              onClick={() => setOnlyDebtors((v) => !v)}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg border"
+              style={
+                onlyDebtors
+                  ? { backgroundColor: '#080E1E', color: '#FFFFFF', borderColor: '#080E1E' }
+                  : { backgroundColor: '#FFFFFF', color: '#080E1E', borderColor: '#CBD5E1' }
+              }
+            >
+              {onlyDebtors ? 'Voir tous les clients' : 'Filtrer avec crédit dû'}
+            </button>
+          </div>
+        </div>
+
         <div className="relative max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
@@ -292,55 +349,163 @@ export const ClientsView: React.FC<{
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-          <div className="sm:hidden divide-y divide-slate-100">
-            {filtered.map((c) => (
-              <div key={c.id} className="p-4 space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#080E1E] break-words">{c.name}</p>
-                    <p className="text-xs font-mono text-slate-600">{c.phone}</p>
-                  </div>
-                  <span className="font-mono text-sm font-bold tabular-nums text-[#080E1E] shrink-0">
-                    {formatFCFA(c.totalSpent)}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500">
-                  {c.city} · {c.ordersCount} achat{c.ordersCount > 1 ? 's' : ''}
-                </p>
+          {filtered.length === 0 ? (
+            <p className="p-6 text-center text-xs text-slate-500">
+              {onlyDebtors
+                ? 'Aucun client avec un crédit en cours.'
+                : 'Aucun client enregistré pour le moment.'}
+            </p>
+          ) : (
+            <>
+              <div className="sm:hidden divide-y divide-slate-100">
+                {filtered.map((c) => {
+                  const debt = c.creditBalance ?? 0;
+                  const isRepaying = repayingClientId === c.id;
+                  return (
+                    <div key={c.id} className="p-4 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#080E1E] break-words">{c.name}</p>
+                          <p className="text-xs font-mono text-slate-600">{c.phone}</p>
+                        </div>
+                        <span className="font-mono text-sm font-bold tabular-nums text-[#080E1E] shrink-0">
+                          {formatFCFA(c.totalSpent)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-500">
+                          {c.city} · {c.ordersCount} achat{c.ordersCount > 1 ? 's' : ''}
+                        </span>
+                        <span
+                          className="font-mono font-bold"
+                          style={{ color: debt > 0 ? '#DC2626' : '#047857' }}
+                        >
+                          {debt > 0 ? `Dette : ${formatFCFA(debt)}` : 'À jour'}
+                        </span>
+                      </div>
+                      {debt > 0 && onRecordCreditRepayment && (
+                        isRepaying ? (
+                          <div className="flex items-center gap-2 pt-1">
+                            <input
+                              type="number"
+                              min={1}
+                              max={debt}
+                              value={repayAmount}
+                              onChange={(e) => setRepayAmount(e.target.value)}
+                              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => confirmRepayment(c.id)}
+                              className="px-3 py-1.5 text-xs font-semibold rounded-lg"
+                              style={{ backgroundColor: '#15803D', color: '#FFFFFF' }}
+                            >
+                              Valider
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRepayingClientId(null)}
+                              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300"
+                            >
+                              Annuler
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => startRepayment(c)}
+                            className="w-full py-1.5 text-xs font-semibold rounded-lg border"
+                            style={{ backgroundColor: '#ECFDF5', borderColor: '#10B981', color: '#065F46' }}
+                          >
+                            Encaisser un remboursement
+                          </button>
+                        )
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
 
-          <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
-                  <th className="py-3 px-4 font-medium">Client</th>
-                  <th className="py-3 px-4 font-medium">Téléphone</th>
-                  <th className="py-3 px-4 font-medium">Localisation</th>
-                  <th className="py-3 px-4 text-right font-medium">Achats</th>
-                  <th className="py-3 px-4 text-right font-medium">Total dépensé</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-semibold text-[#080E1E]">{c.name}</td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
-                      {c.phone}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600">{c.city}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
-                      {c.ordersCount}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#080E1E] whitespace-nowrap">
-                      {formatFCFA(c.totalSpent)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
+                      <th className="py-3 px-4 font-medium">Client</th>
+                      <th className="py-3 px-4 font-medium">Téléphone</th>
+                      <th className="py-3 px-4 font-medium">Localisation</th>
+                      <th className="py-3 px-4 text-right font-medium">Achats</th>
+                      <th className="py-3 px-4 text-right font-medium">Total dépensé</th>
+                      <th className="py-3 px-4 text-right font-medium">Crédit dû</th>
+                      <th className="py-3 px-4 text-right font-medium">Remboursement</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filtered.map((c) => {
+                      const debt = c.creditBalance ?? 0;
+                      const isRepaying = repayingClientId === c.id;
+                      return (
+                        <tr key={c.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-semibold text-[#080E1E]">{c.name}</td>
+                          <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
+                            {c.phone}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-slate-600">{c.city}</td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                            {c.ordersCount}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#080E1E] whitespace-nowrap">
+                            {formatFCFA(c.totalSpent)}
+                          </td>
+                          <td
+                            className="py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap"
+                            style={{ color: debt > 0 ? '#DC2626' : '#047857' }}
+                          >
+                            {debt > 0 ? formatFCFA(debt) : '0 F CFA'}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {debt > 0 && onRecordCreditRepayment ? (
+                              isRepaying ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={debt}
+                                    value={repayAmount}
+                                    onChange={(e) => setRepayAmount(e.target.value)}
+                                    className="w-24 px-2 py-1 text-xs font-mono rounded border border-slate-300"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => confirmRepayment(c.id)}
+                                    aria-label="Confirmer l'encaissement"
+                                    className="p-1.5 rounded"
+                                    style={{ backgroundColor: '#15803D', color: '#FFFFFF' }}
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => startRepayment(c)}
+                                  className="px-2.5 py-1 text-xs font-semibold rounded-lg border"
+                                  style={{ backgroundColor: '#ECFDF5', borderColor: '#10B981', color: '#065F46' }}
+                                >
+                                  Encaisser
+                                </button>
+                              )
+                            ) : (
+                              <span className="text-xs text-slate-400">À jour</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </div>
       </section>
     </div>

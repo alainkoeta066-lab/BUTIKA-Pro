@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Check, Info, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Info, KeyRound, Lock, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
 import { formatFCFA, slugifyBoutique } from '../../data/boutikaSeed';
 import {
   BoutikaExpense,
@@ -24,8 +24,14 @@ import { BilanCenter } from './BilanCenter';
 import { DailyDigestPanel } from './DailyDigestPanel';
 import { OwnerSecurityPanel } from './OwnerSecurityPanel';
 import { DateKey } from '../../utils/bilan';
+import type { BlankShopInput, ParseBackupResult } from '../../utils/backup';
 import { DailyDigestSettings } from '../../utils/digestSchedule';
 import { calculateBoutiqueFinancials } from '../../utils/finance';
+import {
+  createShopLockConfig,
+  validateClosingPin,
+  type ShopLockConfig,
+} from '../../utils/shopLock';
 
 /* ── 9. RAPPORTS ── */
 export const ReportsView: React.FC<{
@@ -38,6 +44,7 @@ export const ReportsView: React.FC<{
   ownerName?: string;
   today: DateKey;
   digestRecipientPhone?: string;
+  isDemo?: boolean;
 }> = ({
   boutique,
   products,
@@ -48,6 +55,7 @@ export const ReportsView: React.FC<{
   ownerName,
   today,
   digestRecipientPhone,
+  isDemo = false,
 }) => {
   const validSales = useMemo(() => sales.filter((s) => s.status === 'Validée'), [sales]);
   const financials = useMemo(
@@ -90,6 +98,7 @@ export const ReportsView: React.FC<{
         ownerName={ownerName}
         today={today}
         recipientPhone={digestRecipientPhone}
+        isDemo={isDemo}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
@@ -218,6 +227,17 @@ export const BoutiqueSettingsView: React.FC<{
     status: DigestLogStatus;
   }) => void;
   onResetDemo: () => void;
+  isCloudMode?: boolean;
+  cloudUserEmail?: string | null;
+  onBackupLocalShopToCloud?: () => Promise<{ ok: boolean; text: string }>;
+  latestAppVersion?: string;
+  apkDownloadUrl?: string;
+  shopLockConfig?: ShopLockConfig;
+  onUpdateShopLock?: (next: ShopLockConfig) => void;
+  onLockShopNow?: () => void;
+  onStartBlankShop?: (input: Omit<BlankShopInput, 'today'>) => void;
+  onExportBackup?: () => void;
+  onRestoreBackup?: (rawJson: string) => ParseBackupResult;
 }> = ({
   boutique,
   sessions,
@@ -239,9 +259,28 @@ export const BoutiqueSettingsView: React.FC<{
   onChangeDigestSettings,
   onRecordDigestAction,
   onResetDemo,
+  isCloudMode = false,
+  cloudUserEmail = null,
+  onBackupLocalShopToCloud,
+  latestAppVersion,
+  apkDownloadUrl,
+  shopLockConfig,
+  onUpdateShopLock,
+  onLockShopNow,
+  onStartBlankShop,
+  onExportBackup,
+  onRestoreBackup,
 }) => {
   const [form, setForm] = useState<BoutiqueProfile>(boutique);
   const [saved, setSaved] = useState(false);
+  const [closingPin, setClosingPin] = useState('');
+  const [closingPinFeedback, setClosingPinFeedback] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setForm(boutique);
+  }, [boutique]);
 
   const paymentOptions: PaymentMethodBF[] = ['Espèces', 'Orange Money', 'Moov Money', 'Carte bancaire'];
 
@@ -450,6 +489,139 @@ export const BoutiqueSettingsView: React.FC<{
         </button>
       </aside>
 
+      {shopLockConfig && onUpdateShopLock && (
+        <section
+          className="lg:col-span-12 rounded-2xl border p-5 space-y-4"
+          style={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1' }}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <KeyRound className="w-5 h-5 shrink-0" style={{ color: '#080E1E' }} />
+              <div>
+                <h2 className="text-sm font-display font-bold" style={{ color: '#080E1E' }}>
+                  Code de fermeture de la boutique (protection des revenus)
+                </h2>
+                <p className="text-xs" style={{ color: '#475569' }}>
+                  {shopLockConfig.enabled
+                    ? 'Code actif : les ventes et bénéfices peuvent être cachés à clé lorsque vous quittez l’application.'
+                    : 'Définissez un code secret pour fermer votre boutique à clé avant de prêter votre téléphone ou quitter l’application.'}
+                </p>
+              </div>
+            </div>
+
+            {shopLockConfig.enabled && onLockShopNow && (
+              <button
+                type="button"
+                onClick={onLockShopNow}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg shrink-0 self-start sm:self-auto"
+                style={{ backgroundColor: '#080E1E', color: '#FFFFFF' }}
+              >
+                <Lock className="w-3.5 h-3.5 text-amber-400" />
+                <span>Fermer à clé maintenant</span>
+              </button>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const check = validateClosingPin(closingPin);
+              if (!check.valid) {
+                setClosingPinFeedback({ ok: false, text: check.reason || 'Code invalide.' });
+                return;
+              }
+              void createShopLockConfig(closingPin, {
+                today,
+                locked: false,
+                askOnExit: shopLockConfig.askOnExit,
+              }).then((next) => {
+                onUpdateShopLock(next);
+                setClosingPin('');
+                setClosingPinFeedback({
+                  ok: true,
+                  text: 'Code de fermeture enregistré. Vous pourrez fermer votre boutique à clé en quittant.',
+                });
+              });
+            }}
+            className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
+          >
+            <div className="flex-1 max-w-xs">
+              <label
+                htmlFor="settings-closing-pin"
+                className="block text-xs font-medium mb-1"
+                style={{ color: '#334155' }}
+              >
+                {shopLockConfig.enabled ? 'Nouveau code de fermeture' : 'Créer un code (min. 4 car.)'}
+              </label>
+              <input
+                id="settings-closing-pin"
+                type="password"
+                inputMode="numeric"
+                value={closingPin}
+                onChange={(e) => setClosingPin(e.target.value)}
+                placeholder="Ex. 2468"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border"
+                style={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1', color: '#080E1E' }}
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="px-4 py-2.5 min-h-[42px] text-xs font-semibold rounded-lg"
+              style={{ backgroundColor: '#1D4ED8', color: '#FFFFFF' }}
+            >
+              {shopLockConfig.enabled ? 'Mettre à jour le code' : 'Activer le code de fermeture'}
+            </button>
+
+            {shopLockConfig.enabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateShopLock({
+                    ...shopLockConfig,
+                    enabled: false,
+                    locked: false,
+                    pinHash: null,
+                    pinSalt: null,
+                    updatedAt: today,
+                  });
+                  setClosingPinFeedback({ ok: true, text: 'Code de fermeture désactivé.' });
+                }}
+                className="px-3.5 py-2.5 min-h-[42px] text-xs font-semibold rounded-lg border"
+                style={{ backgroundColor: '#FEF2F2', borderColor: '#FECACA', color: '#B91C1C' }}
+              >
+                Désactiver
+              </button>
+            )}
+          </form>
+
+          <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: '#334155' }}>
+            <input
+              type="checkbox"
+              checked={shopLockConfig.askOnExit}
+              onChange={(e) =>
+                onUpdateShopLock({ ...shopLockConfig, askOnExit: e.target.checked })
+              }
+              className="w-4 h-4 accent-blue-600"
+            />
+            <span>Me demander de fermer la boutique à clé lorsque je quitte l&apos;application</span>
+          </label>
+
+          {closingPinFeedback && (
+            <p
+              className="text-xs font-medium rounded-lg border px-3 py-2"
+              style={
+                closingPinFeedback.ok
+                  ? { backgroundColor: '#ECFDF5', borderColor: '#10B981', color: '#065F46' }
+                  : { backgroundColor: '#FEF2F2', borderColor: '#EF4444', color: '#991B1B' }
+              }
+            >
+              {closingPinFeedback.text}
+            </p>
+          )}
+        </section>
+      )}
+
       <div className="lg:col-span-12">
         <DailyDigestPanel
           boutique={boutique}
@@ -462,6 +634,14 @@ export const BoutiqueSettingsView: React.FC<{
           onChangeSettings={onChangeDigestSettings}
           onRecordDigestAction={onRecordDigestAction}
           onResetDemo={onResetDemo}
+          isCloudMode={isCloudMode}
+          cloudUserEmail={cloudUserEmail}
+          onBackupLocalShopToCloud={onBackupLocalShopToCloud}
+          latestAppVersion={latestAppVersion}
+          apkDownloadUrl={apkDownloadUrl}
+          onStartBlankShop={onStartBlankShop}
+          onExportBackup={onExportBackup}
+          onRestoreBackup={onRestoreBackup}
         />
       </div>
     </div>
@@ -528,7 +708,7 @@ export const SubscriptionView: React.FC<{
 
           <div className="space-y-3 pt-2">
             <h3 className="text-sm font-display font-bold text-[#080E1E]">
-              Renouveler ou changer de formule (Démo)
+              Renouveler ou changer de formule
             </h3>
             <select
               value={selectedPlan}
