@@ -57,3 +57,12 @@ Configurer dans l'environnement du serveur (jamais dans une variable `VITE_*`) :
 ## Mise à jour — synchronisation du lockfile
 
 Le fichier `package-lock.json` a été régénéré par npm 11 sous Node.js 24.12.0, sans exécuter de scripts de cycle de vie, puis enregistré sur la branche sécurité. Le workflow temporaire utilisé pour cette opération a été supprimé immédiatement après afin de ne pas conserver une permission d'écriture automatisée inutile.
+
+## Mise à jour — règles Firestore renforcées (30 novembre 2026)
+
+Une revue des règles existantes a révélé deux points sensibles, corrigés sur cette branche :
+- Les opérations de création/mise à jour de `admins/{uid}` sont désormais réservées au super-administrateur. Un administrateur ordinaire ne peut plus promouvoir un autre compte en administrateur via les règles Firestore.
+- La création d'une question non prise en charge exige maintenant que le compte soit réellement propriétaire de la boutique référencée, et pas seulement qu'un document boutique portant cet ID existe.
+- Les règles de lecture de la boutique et de ses huit sous-collections vérifient désormais l'UID propriétaire vérifié ainsi que la cohérence entre `resource.data.boutiqueId` et l'ID de boutique présent dans le chemin Firestore.
+
+Ces changements ont été appliqués dans `firestore.rules` sur la branche `security/hardening-phase-1`. Ils doivent encore passer les tests Firestore Emulator et une revue des flux d'administration avant toute fusion. Ne pas fusionner ni déployer sur la seule base du build TypeScript.
