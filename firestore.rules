@@ -389,7 +389,7 @@ service cloud.firestore {
     match /admins/{uid} {
       allow get: if isValidId(uid) && isVerifiedSignedIn() && (request.auth.uid == uid || isAdmin());
       allow list: if isSuperAdmin();
-      allow create, update: if isValidId(uid) && isAdmin() && isValidAdminUser(incoming()) && incoming().uid == uid;
+      allow create, update: if isValidId(uid) && isSuperAdmin() && isValidAdminUser(incoming()) && incoming().uid == uid;
       allow delete: if isValidId(uid) && isSuperAdmin();
     }
 
@@ -445,7 +445,8 @@ service cloud.firestore {
         && isValidUnsupportedQuestion(incoming())
         && incoming().id == entryId
         && incoming().ownerUid == request.auth.uid
-        && exists(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId))
+        && isBoutiqueOwner(incoming().boutiqueId)
+        && incoming().ownerUid == boutiqueOwnerUid(incoming().boutiqueId)
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(entryId) && isAdmin();
@@ -453,7 +454,7 @@ service cloud.firestore {
 
     match /boutiques/{boutiqueId} {
       allow get: if isValidId(boutiqueId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
-      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.boutiqueId == boutiqueId && resource.data.ownerUid == request.auth.uid);
       allow create: if isValidId(boutiqueId)
         && isVerifiedSignedIn()
         && isValidBoutique(incoming())
@@ -492,7 +493,7 @@ service cloud.firestore {
 
       match /products/{productId} {
         allow get: if isValidId(productId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.boutiqueId == boutiqueId && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(productId)
           && isBoutiqueOwner(boutiqueId)
           && isValidProduct(incoming())
@@ -518,7 +519,7 @@ service cloud.firestore {
 
       match /movements/{movementId} {
         allow get: if isValidId(movementId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.boutiqueId == boutiqueId && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(movementId)
           && isBoutiqueOwner(boutiqueId)
           && isValidStockMovement(incoming())
@@ -531,7 +532,7 @@ service cloud.firestore {
 
       match /sales/{saleId} {
         allow get: if isValidId(saleId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.boutiqueId == boutiqueId && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(saleId)
           && isBoutiqueOwner(boutiqueId)
           && isValidSale(incoming())
@@ -555,7 +556,7 @@ service cloud.firestore {
 
       match /orders/{orderId} {
         allow get: if isValidId(orderId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.boutiqueId == boutiqueId && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(orderId)
           && isBoutiqueOwner(boutiqueId)
           && isValidOrder(incoming())
@@ -579,7 +580,7 @@ service cloud.firestore {
 
       match /clients/{clientId} {
         allow get: if isValidId(clientId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.boutiqueId == boutiqueId && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(clientId)
           && isBoutiqueOwner(boutiqueId)
           && isValidClient(incoming())
@@ -604,7 +605,7 @@ service cloud.firestore {
 
       match /expenses/{expenseId} {
         allow get: if isValidId(expenseId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.boutiqueId == boutiqueId && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(expenseId)
           && isBoutiqueOwner(boutiqueId)
           && isValidExpense(incoming())
@@ -617,7 +618,7 @@ service cloud.firestore {
 
       match /memories/{memoryId} {
         allow get: if isValidId(memoryId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.boutiqueId == boutiqueId && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(memoryId)
           && isBoutiqueOwner(boutiqueId)
           && isValidMemory(incoming())
@@ -642,7 +643,7 @@ service cloud.firestore {
 
       match /subscriptionPayments/{paymentId} {
         allow get: if isValidId(paymentId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.boutiqueId == boutiqueId && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(paymentId)
           && isBoutiqueOwnerAfter(boutiqueId)
           && isValidSubscriptionPayment(incoming())
