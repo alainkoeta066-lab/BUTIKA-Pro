@@ -66,3 +66,37 @@ Une revue des règles existantes a révélé deux points sensibles, corrigés su
 - Les règles de lecture de la boutique et de ses huit sous-collections vérifient désormais l'UID propriétaire vérifié ainsi que la cohérence entre `resource.data.boutiqueId` et l'ID de boutique présent dans le chemin Firestore.
 
 Ces changements ont été appliqués dans `firestore.rules` sur la branche `security/hardening-phase-1`. Ils doivent encore passer les tests Firestore Emulator et une revue des flux d'administration avant toute fusion. Ne pas fusionner ni déployer sur la seule base du build TypeScript.
+
+
+## Protocole anti-conflit ChatGPT ↔ AI Studio (obligatoire)
+
+**Source de vérité :** le dépôt GitHub `alainkoeta066-lab/BUTIKA-Pro`, la branche de travail `security/hardening-phase-1` et ses commits. Une conversation, un brouillon local ou un aperçu AI Studio n'est pas la source de vérité. AI Studio ne voit pas automatiquement les changements distants : il doit synchroniser/récupérer la branche et vérifier les fichiers.
+
+### Avant chaque session ou modification
+1. Vérifier le dépôt et la branche : `git remote -v`, `git status --short --branch`, `git branch --show-current`.
+2. Récupérer les nouveautés : `git fetch origin`, puis comparer la branche locale à `origin/security/hardening-phase-1`. Ne pas écraser de changements locaux non commités.
+3. Lire ce fichier, `COLLABORATION_PROTOCOL.md` et `SECURITY_AUDIT_AND_PLAN.md`.
+4. Examiner `git log -5 --oneline --decorate` et `git diff` (y compris la différence avec la branche distante).
+5. Rechercher les fonctions/services déjà présents avant d'en créer un nouveau.
+
+### Règles d'écriture
+- Pour ce chantier, travailler uniquement sur `security/hardening-phase-1`. Ne jamais pousser directement sur `main`, fusionner le PR ou déployer sans validation explicite.
+- Avant de modifier un fichier, récupérer sa version la plus récente et vérifier qu'elle n'a pas changé depuis sa lecture. Si le fichier ou sa branche a évolué, **arrêter l'écriture**, comparer les changements et les réconcilier d'abord.
+- Faire des modifications ciblées/minimales. Ne jamais remplacer un fichier entier avec une copie ancienne ni supprimer le travail de l'autre assistant.
+- Éviter les modifications simultanées du même fichier. Une seule session écrit/commit/push à la fois ; l'autre attend, puis refait `git fetch` et relit le diff.
+- Ne pas dupliquer une fonction, un service, une règle ou un test existant : rechercher d'abord et réutiliser l'implémentation présente.
+- Ne jamais retirer/contourner une règle Firestore, un contrôle d'accès, un test ou un workflow de sécurité pour faire passer le build. Toute modification de ce type exige justification, tests et documentation de l'impact.
+- Ne pas toucher aux données réelles, secrets, identifiants clients ou configurations de production. Ne jamais committer de clés/API secrets.
+
+### Après chaque lot de changements
+1. Examiner `git diff --check` et `git diff`; confirmer que seuls les fichiers prévus sont modifiés.
+2. Exécuter les tests pertinents et noter clairement ceux qui n'ont pas pu être exécutés.
+3. Committer avec un message descriptif, pousser la branche, puis noter le SHA du commit.
+4. Mettre à jour `AI_STUDIO_SECURITY_HANDOFF.md` : date, SHA, fichiers touchés, résumé, tests réussis/échoués/non exécutés et risques restants.
+5. Informer l'autre assistant des fichiers et du commit ; l'autre assistant doit ensuite récupérer le dernier commit avant toute nouvelle modification.
+
+### Désaccord ou changement concurrent
+Ne pas choisir automatiquement une version et ne pas écraser. Suspendre les modifications, comparer les deux diffs, préserver les deux apports utiles, résoudre explicitement les conflits puis tester. Si l'intention d'une modification n'est pas claire, demander au propriétaire du projet avant de supprimer ou changer le comportement.
+
+### Conditions de fusion
+Le PR reste en brouillon tant que les règles Firestore n'ont pas été testées avec Firebase Emulator, que les tests de sécurité et la CI ne sont pas passés et que la revue humaine n'a pas été faite. Un build réussi seul ne valide pas la sécurité.
