@@ -49,3 +49,17 @@ Les avis npm identifiaient :
 - `minimatch` vulnérable sous 11.0.1 ; le verrouillage force désormais minimatch 11.0.9 dans la chaîne glob corrigée.
 
 Les versions retenues dépassent les versions corrigées publiées pour les avis consultés. Les overrides ont été appliqués dans `package.json` et le lockfile a été régénéré. Le contrôle npm audit et le build doivent être relancés sur ce nouveau lockfile avant de considérer les alertes résolues.
+
+## Mise à jour — validation CI après overrides (30 novembre 2026)
+
+Exécution GitHub Actions : `46278566870` sur le commit `7da41d0e72e691570c125e49afaba30ca877b338`.
+
+Résultat global : **success**.
+- Installation des dépendances verrouillées : réussie.
+- TypeScript : réussi.
+- Tests unitaires : réussis.
+- Build de production : réussi.
+- `npm audit --audit-level=high` : réussi.
+- Gitleaks sur l'historique du dépôt : réussi.
+
+Cette validation confirme l'état des dépendances et du code testé à ce commit. Elle ne couvre pas les règles Firestore. Le correctif Firestore du 30 novembre a été commité après cette exécution ; une nouvelle CI et des tests Firebase Emulator restent nécessaires.
