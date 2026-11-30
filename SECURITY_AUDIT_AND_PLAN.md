@@ -91,3 +91,13 @@ Le code de la branche inclut désormais une première couche runtime :
 - Lecture et agrégation des données commerciales depuis Firestore côté serveur.
 - Tests automatisés de jetons invalides/expirés, ownership, CORS, rate limit et données falsifiées.
 - CI complète : le lockfile est actuellement désynchronisé et bloque `npm ci`. Gitleaks a réussi sur les commits examinés, mais cela ne constitue pas un audit de tous les secrets de l'historique complet du dépôt.
+
+## Mise à jour — revue des règles Firestore (30 novembre 2026)
+
+Correctifs appliqués sur la branche sécurité :
+- **Élévation de privilèges administrateur :** auparavant, tout compte déjà reconnu comme administrateur pouvait créer ou modifier des documents `admins/{uid}`. Les opérations create/update sont maintenant réservées au super-administrateur.
+- **Questions non prises en charge :** la création vérifie maintenant l'ownership réel de la boutique ciblée et la concordance de `ownerUid`.
+- **Cohérence multi-boutique :** les règles list des documents boutique et des huit sous-collections exigent maintenant que le champ `boutiqueId` corresponde au segment du chemin Firestore, en plus du contrôle du propriétaire vérifié.
+
+### Validation encore obligatoire
+La CI actuelle ne compile pas les règles Firestore et ne remplace pas le simulateur. Il faut ajouter/configurer Firebase Emulator et des tests automatisés couvrant au minimum : création d'admin par admin ordinaire (refus), création par super-admin (autorisation), question rattachée à une boutique tierce (refus), lecture inter-boutique, document dont `boutiqueId` contredit le chemin, et mutations des champs financiers/ownership immuables. Le PR reste en brouillon jusqu'à ces validations.
