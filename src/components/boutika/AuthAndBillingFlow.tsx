@@ -8,6 +8,8 @@ import {
   SubscriptionPlan,
 } from '../../types/boutika';
 import { BoutikaLogo, BoutiqueEmblem } from './BoutikaLogo';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   initialStep: 'auth' | 'onboarding';
@@ -65,9 +67,10 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   const isCloudSignedIn = Boolean(cloudUserEmail);
   const [step, setStep] = useState<'auth' | 'billing' | 'onboarding'>(initialStep);
   const [authMode, setAuthMode] = useState<'register' | 'login'>(initialAuthMode);
-  const [submittingOnboarding, setSubmittingOnboarding] = useState(false);
   const [identityError, setIdentityError] = useState<string | null>(null);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
+  const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
+  const submittingOnboarding = isPendingKey('onboarding-submit');
 
   // Étape 1 : Identité vierge obligatoire + compte Google pour sauvegarde automatique
   const [fullName, setFullName] = useState(cloudUserName || '');
@@ -81,7 +84,9 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     'Orange Money',
   );
   const [payerNumber, setPayerNumber] = useState('');
-  const [paymentState, setPaymentState] = useState<'En attente' | 'Validé'>('En attente');
+  const [paymentState, setPaymentState] = useState<
+    'En attente' | 'Essai activé (2 j)' | 'En attente validation Admin'
+  >('En attente');
 
   // Étape 3 : Boutique vierge (aucune donnée pré-remplie fictive)
   const [boutiqueName, setBoutiqueName] = useState('');
@@ -121,7 +126,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
   const handleIdentitySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cloudAuthBusy) return;
+    if (cloudAuthBusy || isPending) return;
     setIdentityError(null);
 
     const cleanName = fullName.trim();
@@ -129,15 +134,19 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     const cleanCity = city.trim();
 
     if (cleanName.length < 2) {
-      setIdentityError('Veuillez saisir votre nom et prénom.');
+      runDelayed('identity-submit', () =>
+        setIdentityError('Veuillez saisir votre nom et prénom.'),
+      );
       return;
     }
     if (cleanPhone.length < 6) {
-      setIdentityError('Veuillez saisir un numéro de téléphone / WhatsApp valide.');
+      runDelayed('identity-submit', () =>
+        setIdentityError('Veuillez saisir un numéro de téléphone / WhatsApp valide.'),
+      );
       return;
     }
     if (cleanCity.length < 2) {
-      setIdentityError('Veuillez saisir votre ville.');
+      runDelayed('identity-submit', () => setIdentityError('Veuillez saisir votre ville.'));
       return;
     }
 
@@ -147,23 +156,28 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       setPayerNumber(cleanPhone);
     }
 
-    if (!isCloudSignedIn && onGoogleSignIn) {
-      const ok = await onGoogleSignIn(googleEmailHint);
-      if (!ok) return;
-    }
-
-    setStep('billing');
+    await runWithMinDelay('identity-submit', async () => {
+      if (!isCloudSignedIn && onGoogleSignIn) {
+        const ok = await onGoogleSignIn(googleEmailHint);
+        if (!ok) return;
+      }
+      setStep('billing');
+    });
   };
 
   const handleConfirmPlan = () => {
-    if (!selectedPlan.dashboardAccess) return;
-    setPaymentState('Validé');
-    setStep('onboarding');
+    if (!selectedPlan.dashboardAccess || isPending) return;
+    const nextState =
+      selectedPlan.id === 'decouverte' ? 'Essai activé (2 j)' : 'En attente validation Admin';
+    runDelayed('confirm-plan', () => {
+      setPaymentState(nextState);
+      setStep('onboarding');
+    });
   };
 
   const handleOnboardingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittingOnboarding || cloudAuthBusy) return;
+    if (isPending || cloudAuthBusy) return;
     setOnboardingError(null);
 
     const cleanBoutiqueName = boutiqueName.trim();
@@ -172,26 +186,29 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     const cleanCity = city.trim();
 
     if (cleanBoutiqueName.length < 2) {
-      setOnboardingError('Veuillez saisir le nom de votre boutique.');
+      runDelayed('onboarding-submit', () =>
+        setOnboardingError('Veuillez saisir le nom de votre boutique.'),
+      );
       return;
     }
     if (cleanOwner.length < 2 || cleanPhone.length < 6 || cleanCity.length < 2) {
-      setOnboardingError('Les informations d’identité (nom, téléphone, ville) sont obligatoires.');
+      runDelayed('onboarding-submit', () =>
+        setOnboardingError('Les informations d’identité (nom, téléphone, ville) sont obligatoires.'),
+      );
       return;
     }
 
-    if (!isCloudSignedIn && onGoogleSignIn) {
-      const signed = await onGoogleSignIn(googleEmailHint);
-      if (!signed) {
-        setOnboardingError(
-          'Connexion Google requise pour activer la sauvegarde Cloud automatique de votre boutique.',
-        );
-        return;
+    await runWithMinDelay('onboarding-submit', async () => {
+      if (!isCloudSignedIn && onGoogleSignIn) {
+        const signed = await onGoogleSignIn(googleEmailHint);
+        if (!signed) {
+          setOnboardingError(
+            'Connexion Google requise pour activer la sauvegarde Cloud automatique de votre boutique.',
+          );
+          return;
+        }
       }
-    }
 
-    setSubmittingOnboarding(true);
-    try {
       const localId = `BTK-${Date.now().toString(36).toUpperCase().slice(-6)}`;
       await onCompleteOnboarding({
         planId: selectedPlanId,
@@ -211,9 +228,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
           currency,
         },
       });
-    } finally {
-      setSubmittingOnboarding(false);
-    }
+    });
   };
 
   return (
@@ -367,9 +382,13 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       type="button"
                       disabled={cloudAuthBusy}
                       onClick={() => void onGoogleSignIn(googleEmailHint)}
-                      className="w-full py-3 px-4 min-h-[46px] text-sm font-semibold text-white bg-[#080E1E] hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors inline-flex items-center justify-center gap-2"
+                      className="w-full py-3 px-4 min-h-[46px] text-sm font-semibold text-white bg-[#080E1E] hover:bg-slate-800 disabled:opacity-75 rounded-lg transition-colors inline-flex items-center justify-center gap-2"
                     >
-                      <Cloud className="w-4 h-4 text-emerald-400" />
+                      {cloudAuthBusy ? (
+                        <ValidationSpinner size="sm" />
+                      ) : (
+                        <Cloud className="w-4 h-4 text-emerald-400" />
+                      )}
                       <span>
                         {cloudAuthBusy
                           ? 'Connexion Google en cours…'
@@ -515,14 +534,23 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
                     <button
                       type="submit"
-                      disabled={cloudAuthBusy}
-                      className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors"
+                      disabled={cloudAuthBusy || isPending}
+                      className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg transition-colors inline-flex items-center justify-center gap-2"
                     >
-                      {cloudAuthBusy
-                        ? 'Connexion Google en cours…'
-                        : isCloudSignedIn
-                          ? 'Continuer vers le choix de formule →'
-                          : 'Connecter Google & continuer →'}
+                      {cloudAuthBusy || isPendingKey('identity-submit') ? (
+                        <>
+                          <ValidationSpinner size="sm" />
+                          <span>
+                            {cloudAuthBusy
+                              ? 'Connexion Google en cours…'
+                              : 'Vérification des informations…'}
+                          </span>
+                        </>
+                      ) : isCloudSignedIn ? (
+                        'Continuer vers le choix de formule →'
+                      ) : (
+                        'Connecter Google & continuer →'
+                      )}
                     </button>
                   </form>
                 </>
@@ -703,23 +731,32 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-blue-600" />
                   <p>
                     {selectedPlan.priceFCFA === 0
-                      ? `Essai gratuit valable ${selectedPlan.durationDays} jours, limité à ${selectedPlan.maxDailySales ?? 100} ventes validées par jour.`
-                      : `Règlement enregistré sur ${provider} et vérifiable dans la Console Admin.`}
+                      ? `Essai gratuit activé immédiatement pour ${selectedPlan.durationDays} jours (${selectedPlan.maxDailySales ?? 100} ventes validées/jour max).`
+                      : `Demande ${provider} enregistrée en attente : l’accès complet s’active dès confirmation du paiement par l’administrateur.`}
                   </p>
                 </div>
 
                 <button
                   type="button"
-                  disabled={!selectedPlan.dashboardAccess}
+                  disabled={!selectedPlan.dashboardAccess || isPending}
                   onClick={handleConfirmPlan}
                   className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:cursor-not-allowed rounded-lg transition-colors inline-flex items-center justify-center gap-2"
                 >
-                  <Check className="w-4 h-4" />
-                  <span>
-                    {selectedPlan.priceFCFA === 0
-                      ? `Démarrer l’essai gratuit (${selectedPlan.durationDays} jours)`
-                      : 'Continuer vers ma boutique →'}
-                  </span>
+                  {isPendingKey('confirm-plan') ? (
+                    <>
+                      <ValidationSpinner size="sm" />
+                      <span>Vérification de la formule…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-4 h-4" />
+                      <span>
+                        {selectedPlan.priceFCFA === 0
+                          ? `Démarrer l’essai gratuit (${selectedPlan.durationDays} jours)`
+                          : 'Continuer vers ma boutique →'}
+                      </span>
+                    </>
+                  )}
                 </button>
               </aside>
             </div>
@@ -940,13 +977,17 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
               </button>
               <button
                 type="submit"
-                disabled={submittingOnboarding || cloudAuthBusy}
-                className="inline-flex items-center gap-2 px-6 py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors"
+                disabled={submittingOnboarding || cloudAuthBusy || isPending}
+                className="inline-flex items-center gap-2 px-6 py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg transition-colors"
               >
-                <Store className="w-4 h-4" />
+                {submittingOnboarding ? (
+                  <ValidationSpinner size="sm" />
+                ) : (
+                  <Store className="w-4 h-4" />
+                )}
                 <span>
                   {submittingOnboarding
-                    ? 'Création dans le Cloud…'
+                    ? 'Vérification & création dans le Cloud…'
                     : `Créer ma boutique vierge « ${boutiqueName || 'Ma boutique'} »`}
                 </span>
               </button>

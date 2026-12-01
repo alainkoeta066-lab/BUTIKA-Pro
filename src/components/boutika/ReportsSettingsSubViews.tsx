@@ -1,5 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Info, KeyRound, Lock, LogOut, ShieldCheck, Smartphone } from 'lucide-react';
+import {
+  BellOff,
+  BellRing,
+  Check,
+  Info,
+  KeyRound,
+  Lock,
+  LogOut,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
 import { formatFCFA, slugifyBoutique } from '../../data/boutikaSeed';
 import {
   BoutikaExpense,
@@ -32,6 +42,10 @@ import {
   validateClosingPin,
   type ShopLockConfig,
 } from '../../utils/shopLock';
+import { subscriptionDaysRemaining } from '../../utils/ownerSecurity';
+import { computeCumulativeExpirationDate } from '../../utils/subscriptionReminders';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 /* ── 9. RAPPORTS ── */
 export const ReportsView: React.FC<{
@@ -277,6 +291,7 @@ export const BoutiqueSettingsView: React.FC<{
   const [closingPinFeedback, setClosingPinFeedback] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
+  const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
 
   useEffect(() => {
     setForm(boutique);
@@ -297,9 +312,14 @@ export const BoutiqueSettingsView: React.FC<{
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSaveBoutique({ ...form, subdomainSlug: slugifyBoutique(form.name) });
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+    if (isPending) return;
+    const nextProfile = { ...form, subdomainSlug: slugifyBoutique(form.name) };
+    setSaved(false);
+    runDelayed('save-boutique-settings', () => {
+      onSaveBoutique(nextProfile);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    });
   };
 
   return (
@@ -445,9 +465,17 @@ export const BoutiqueSettingsView: React.FC<{
         <div className="flex justify-end pt-3 border-t border-slate-200">
           <button
             type="submit"
-            className="px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            disabled={isPendingKey('save-boutique-settings')}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg"
           >
-            Enregistrer les paramètres
+            {isPendingKey('save-boutique-settings') ? (
+              <>
+                <ValidationSpinner size="sm" />
+                <span>Vérification &amp; enregistrement…</span>
+              </>
+            ) : (
+              <span>Enregistrer les paramètres</span>
+            )}
           </button>
         </div>
       </form>
@@ -525,16 +553,20 @@ export const BoutiqueSettingsView: React.FC<{
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const check = validateClosingPin(closingPin);
-              if (!check.valid) {
-                setClosingPinFeedback({ ok: false, text: check.reason || 'Code invalide.' });
-                return;
-              }
-              void createShopLockConfig(closingPin, {
-                today,
-                locked: false,
-                askOnExit: shopLockConfig.askOnExit,
-              }).then((next) => {
+              if (isPending) return;
+              const candidatePin = closingPin;
+              setClosingPinFeedback(null);
+              void runWithMinDelay('save-closing-pin', async () => {
+                const check = validateClosingPin(candidatePin);
+                if (!check.valid) {
+                  setClosingPinFeedback({ ok: false, text: check.reason || 'Code invalide.' });
+                  return;
+                }
+                const next = await createShopLockConfig(candidatePin, {
+                  today,
+                  locked: false,
+                  askOnExit: shopLockConfig.askOnExit,
+                });
                 onUpdateShopLock(next);
                 setClosingPin('');
                 setClosingPinFeedback({
@@ -567,30 +599,51 @@ export const BoutiqueSettingsView: React.FC<{
 
             <button
               type="submit"
-              className="px-4 py-2.5 min-h-[42px] text-xs font-semibold rounded-lg"
+              disabled={isPending}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-xs font-semibold rounded-lg disabled:opacity-75"
               style={{ backgroundColor: '#1D4ED8', color: '#FFFFFF' }}
             >
-              {shopLockConfig.enabled ? 'Mettre à jour le code' : 'Activer le code de fermeture'}
+              {isPendingKey('save-closing-pin') ? (
+                <>
+                  <ValidationSpinner size="xs" />
+                  <span>Vérification…</span>
+                </>
+              ) : (
+                <span>
+                  {shopLockConfig.enabled ? 'Mettre à jour le code' : 'Activer le code de fermeture'}
+                </span>
+              )}
             </button>
 
             {shopLockConfig.enabled && (
               <button
                 type="button"
+                disabled={isPending}
                 onClick={() => {
-                  onUpdateShopLock({
-                    ...shopLockConfig,
-                    enabled: false,
-                    locked: false,
-                    pinHash: null,
-                    pinSalt: null,
-                    updatedAt: today,
+                  setClosingPinFeedback(null);
+                  runDelayed('disable-closing-pin', () => {
+                    onUpdateShopLock({
+                      ...shopLockConfig,
+                      enabled: false,
+                      locked: false,
+                      pinHash: null,
+                      pinSalt: null,
+                      updatedAt: today,
+                    });
+                    setClosingPinFeedback({ ok: true, text: 'Code de fermeture désactivé.' });
                   });
-                  setClosingPinFeedback({ ok: true, text: 'Code de fermeture désactivé.' });
                 }}
-                className="px-3.5 py-2.5 min-h-[42px] text-xs font-semibold rounded-lg border"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[42px] text-xs font-semibold rounded-lg border disabled:opacity-75"
                 style={{ backgroundColor: '#FEF2F2', borderColor: '#FECACA', color: '#B91C1C' }}
               >
-                Désactiver
+                {isPendingKey('disable-closing-pin') ? (
+                  <>
+                    <ValidationSpinner size="xs" />
+                    <span>Désactivation…</span>
+                  </>
+                ) : (
+                  <span>Désactiver</span>
+                )}
               </button>
             )}
           </form>
@@ -653,50 +706,146 @@ export const SubscriptionView: React.FC<{
   plans: SubscriptionPlan[];
   subscription: SubscriptionRecord;
   payments: SubscriptionPayment[];
+  today?: DateKey;
+  isCloudMode?: boolean;
+  reminderOptedOut?: boolean;
+  notificationPermission?: 'granted' | 'denied' | 'default' | 'unsupported';
+  onOptOutReminders?: () => void;
+  onEnableReminders?: () => void;
+  onRequestNotificationPermission?: () => void;
   onChangeStatusDemo: (status: SubscriptionStatus) => void;
-  onRenewPlanDemo: (planId: PlanId, provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA') => void;
-}> = ({ plans, subscription, payments, onChangeStatusDemo, onRenewPlanDemo }) => {
-  const [selectedPlan, setSelectedPlan] = useState<PlanId>(subscription.planId);
+  onRenewPlanDemo: (
+    planId: PlanId,
+    provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
+  ) => Promise<{ ok: boolean; text: string }> | void;
+}> = ({
+  plans,
+  subscription,
+  payments,
+  today,
+  isCloudMode = false,
+  reminderOptedOut = false,
+  notificationPermission = 'unsupported',
+  onOptOutReminders,
+  onEnableReminders,
+  onRequestNotificationPermission,
+  onChangeStatusDemo,
+  onRenewPlanDemo,
+}) => {
+  const [selectedPlan, setSelectedPlan] = useState<PlanId>(
+    subscription.planId === 'decouverte' ? 'standard' : subscription.planId,
+  );
   const [provider, setProvider] = useState<'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA'>(
     'Orange Money',
   );
+  const [renewFeedback, setRenewFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const { isPendingKey, runWithMinDelay } = useDelayedValidation();
+  const submitting = isPendingKey('renew-plan');
 
   const currentPlan = plans.find((p) => p.id === subscription.planId) || plans[2];
+  const selectedPlanObj = plans.find((p) => p.id === selectedPlan) || currentPlan;
+  const remainingDays = today
+    ? subscriptionDaysRemaining(subscription.expirationDate, today)
+    : null;
+  const cumulativePreviewDate = today
+    ? computeCumulativeExpirationDate({
+        currentExpirationDate: subscription.expirationDate,
+        currentStatus: subscription.status,
+        currentPlanId: subscription.planId,
+        newPlanId: selectedPlan,
+        durationDays: selectedPlanObj.durationDays || 30,
+        today,
+      })
+    : null;
+
+  const handleRenewSubmit = async () => {
+    if (submitting) return;
+    setRenewFeedback(null);
+    await runWithMinDelay('renew-plan', async () => {
+      const result = await onRenewPlanDemo(selectedPlan, provider);
+      if (result) {
+        setRenewFeedback(result);
+      } else {
+        setRenewFeedback({
+          ok: true,
+          text: isCloudMode
+            ? `Demande de paiement (${provider}) enregistrée en attente de validation Admin.`
+            : `Renouvellement activé en mode local (${provider}).`,
+        });
+      }
+    });
+  };
+
+  const payStatusColor = (status: SubscriptionPayment['status']): string => {
+    if (status === 'Confirmé' || status === 'Confirmé (Démo)') return '#15803D';
+    if (status === 'Échoué') return '#DC2626';
+    return '#B45309';
+  };
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950">
-        <div className="flex items-start gap-2.5">
-          <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+      {isCloudMode ? (
+        <div
+          className="rounded-xl border px-4 py-3 flex items-start gap-2.5 text-xs"
+          style={{
+            backgroundColor: '#EFF6FF',
+            borderColor: '#BFDBFE',
+            color: '#1E3A8A',
+          }}
+        >
+          <Info className="w-4 h-4 shrink-0 mt-0.5" style={{ color: '#1D4ED8' }} />
           <p>
-            <strong>Contrôle d’abonnement (Phase 1) :</strong> vous pouvez simuler ici l’expiration de l’abonnement pour vérifier que l’accès aux pages privées est bloqué tout en conservant vos données.
+            <strong>Activation sécurisée par l’administrateur :</strong> après paiement Mobile Money,
+            votre demande passe en statut « En attente » puis votre formule est activée directement
+            par l’administrateur Boutika AI.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => onChangeStatusDemo('Expiré')}
-            className="px-3 py-1.5 text-xs font-semibold bg-red-600 text-white rounded-lg hover:bg-red-700"
-          >
-            Simuler expiration
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeStatusDemo('Actif')}
-            className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
-          >
-            Rétablir Actif
-          </button>
+      ) : (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950">
+          <div className="flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <p>
+              <strong>Contrôle d’abonnement (Mode local) :</strong> vous pouvez simuler ici l’expiration de l’abonnement pour vérifier que l’accès aux pages privées est bloqué tout en conservant vos données.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onChangeStatusDemo('Expiré')}
+              className="px-3 py-1.5 text-xs font-semibold bg-red-600 text-white rounded-lg hover:bg-red-700"
+            >
+              Simuler expiration
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeStatusDemo('Actif')}
+              className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 text-white rounded-lg hover:bg-emerald-700"
+            >
+              Rétablir Actif
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
           <h2 className="text-base font-display font-bold text-[#080E1E]">Votre formule actuelle</h2>
           <div className="p-4 rounded-xl bg-[#080E1E] text-white space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="font-display font-bold">{currentPlan.name}</span>
-              <span className="text-xs font-semibold text-emerald-400">{subscription.status}</span>
+              <span
+                className="text-xs font-semibold"
+                style={{
+                  color:
+                    subscription.status === 'Actif'
+                      ? '#34D399'
+                      : subscription.status === 'En attente de paiement'
+                        ? '#FBBF24'
+                        : '#F87171',
+                }}
+              >
+                {subscription.status}
+              </span>
             </div>
             <p className="font-mono text-xl font-bold text-amber-400 tabular-nums">
               {formatFCFA(currentPlan.priceFCFA)} / mois
@@ -740,13 +889,107 @@ export const SubscriptionView: React.FC<{
                 </button>
               ))}
             </div>
+            {renewFeedback && (
+              <p
+                className="text-xs font-medium rounded-lg border px-3 py-2"
+                style={
+                  renewFeedback.ok
+                    ? { backgroundColor: '#ECFDF5', borderColor: '#10B981', color: '#065F46' }
+                    : { backgroundColor: '#FEF2F2', borderColor: '#EF4444', color: '#991B1B' }
+                }
+              >
+                {renewFeedback.text}
+              </p>
+            )}
             <button
               type="button"
-              onClick={() => onRenewPlanDemo(selectedPlan, provider)}
-              className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+              disabled={submitting}
+              onClick={() => void handleRenewSubmit()}
+              className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
             >
-              Simuler renouvellement ({provider})
+              {submitting ? (
+                <>
+                  <ValidationSpinner size="sm" />
+                  <span>Vérification &amp; envoi…</span>
+                </>
+              ) : isCloudMode ? (
+                `Envoyer demande de paiement (${provider})`
+              ) : (
+                `Simuler renouvellement (${provider})`
+              )}
             </button>
+
+            {remainingDays !== null &&
+              remainingDays > 0 &&
+              subscription.status === 'Actif' &&
+              subscription.planId !== 'decouverte' &&
+              cumulativePreviewDate && (
+                <p
+                  className="text-xs rounded-lg border px-3 py-2"
+                  style={{
+                    backgroundColor: '#ECFDF5',
+                    borderColor: '#A7F3D0',
+                    color: '#065F46',
+                  }}
+                >
+                  Renouvellement cumulatif : vos <strong>{remainingDays} jour(s) restant(s)</strong>{' '}
+                  s&apos;ajouteront automatiquement (nouvelle échéance estimée :{' '}
+                  <strong className="font-mono">{cumulativePreviewDate}</strong>).
+                </p>
+              )}
+          </div>
+
+          {/* Préférences des rappels toutes les 5 heures (dès J-5) */}
+          <div className="pt-4 border-t border-slate-200 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#080E1E]">
+                Rappels de renouvellement (dès J-5, toutes les 5 h)
+              </span>
+              <span
+                className="font-semibold"
+                style={{ color: reminderOptedOut ? '#64748B' : '#047857' }}
+              >
+                {reminderOptedOut ? 'Refusés' : 'Actifs'}
+              </span>
+            </div>
+            <p className="text-slate-600 leading-relaxed">
+              À partir de 5 jours avant l&apos;échéance, un rappel vous invite à renouveler toutes
+              les 5 heures (même hors application si les alertes système sont autorisées).
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {!reminderOptedOut && onOptOutReminders && (
+                <button
+                  type="button"
+                  onClick={onOptOutReminders}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 bg-slate-50 text-slate-700"
+                >
+                  <BellOff className="w-3.5 h-3.5" />
+                  <span>Refuser de recevoir d&apos;autres rappels</span>
+                </button>
+              )}
+              {reminderOptedOut && onEnableReminders && (
+                <button
+                  type="button"
+                  onClick={onEnableReminders}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-blue-300 bg-blue-50 text-blue-800"
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span>Réactiver les rappels</span>
+                </button>
+              )}
+              {!reminderOptedOut &&
+                notificationPermission === 'default' &&
+                onRequestNotificationPermission && (
+                  <button
+                    type="button"
+                    onClick={onRequestNotificationPermission}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-[#080E1E] text-white"
+                  >
+                    <BellRing className="w-3.5 h-3.5" />
+                    <span>Autoriser les alertes hors appli</span>
+                  </button>
+                )}
+            </div>
           </div>
         </div>
 
@@ -757,56 +1000,78 @@ export const SubscriptionView: React.FC<{
             </h2>
           </div>
 
-          <div className="sm:hidden divide-y divide-slate-100">
-            {payments.map((pay) => (
-              <div key={pay.id} className="p-4 space-y-1.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-[#080E1E] break-words">{pay.planName}</p>
-                    <p className="text-xs text-slate-600">{pay.provider}</p>
-                  </div>
-                  <span className="font-mono text-sm font-bold tabular-nums text-[#080E1E] shrink-0">
-                    {formatFCFA(pay.amountFCFA)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-mono text-slate-500">
-                    {pay.date} · {pay.reference}
-                  </span>
-                  <span className="font-semibold text-emerald-700 shrink-0">{pay.status}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
-                  <th className="py-3 px-4 font-medium">Date</th>
-                  <th className="py-3 px-4 font-medium">Formule</th>
-                  <th className="py-3 px-4 font-medium">Moyen</th>
-                  <th className="py-3 px-4 font-medium">Référence</th>
-                  <th className="py-3 px-4 font-medium">Statut</th>
-                  <th className="py-3 px-4 text-right font-medium">Montant</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
+          {payments.length === 0 ? (
+            <p className="p-6 text-xs text-slate-500 text-center">
+              Aucun paiement enregistré pour le moment.
+            </p>
+          ) : (
+            <>
+              <div className="sm:hidden divide-y divide-slate-100">
                 {payments.map((pay) => (
-                  <tr key={pay.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-mono text-xs text-slate-500">{pay.date}</td>
-                    <td className="py-3 px-4 font-medium text-[#080E1E]">{pay.planName}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600">{pay.provider}</td>
-                    <td className="py-3 px-4 font-mono text-xs text-slate-500">{pay.reference}</td>
-                    <td className="py-3 px-4 text-xs font-semibold text-emerald-700">{pay.status}</td>
-                    <td className="py-3 px-4 text-right font-mono font-bold tabular-nums">
-                      {formatFCFA(pay.amountFCFA)}
-                    </td>
-                  </tr>
+                  <div key={pay.id} className="p-4 space-y-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#080E1E] break-words">
+                          {pay.planName}
+                        </p>
+                        <p className="text-xs text-slate-600">{pay.provider}</p>
+                      </div>
+                      <span className="font-mono text-sm font-bold tabular-nums text-[#080E1E] shrink-0">
+                        {formatFCFA(pay.amountFCFA)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono text-slate-500">
+                        {pay.date} · {pay.reference}
+                      </span>
+                      <span
+                        className="font-semibold shrink-0"
+                        style={{ color: payStatusColor(pay.status) }}
+                      >
+                        {pay.status}
+                      </span>
+                    </div>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
+                      <th className="py-3 px-4 font-medium">Date</th>
+                      <th className="py-3 px-4 font-medium">Formule</th>
+                      <th className="py-3 px-4 font-medium">Moyen</th>
+                      <th className="py-3 px-4 font-medium">Référence</th>
+                      <th className="py-3 px-4 font-medium">Statut</th>
+                      <th className="py-3 px-4 text-right font-medium">Montant</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {payments.map((pay) => (
+                      <tr key={pay.id} className="hover:bg-slate-50">
+                        <td className="py-3 px-4 font-mono text-xs text-slate-500">{pay.date}</td>
+                        <td className="py-3 px-4 font-medium text-[#080E1E]">{pay.planName}</td>
+                        <td className="py-3 px-4 text-xs text-slate-600">{pay.provider}</td>
+                        <td className="py-3 px-4 font-mono text-xs text-slate-500">
+                          {pay.reference}
+                        </td>
+                        <td
+                          className="py-3 px-4 text-xs font-semibold"
+                          style={{ color: payStatusColor(pay.status) }}
+                        >
+                          {pay.status}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-bold tabular-nums">
+                          {formatFCFA(pay.amountFCFA)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </section>
       </div>
     </div>

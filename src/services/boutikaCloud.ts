@@ -9,6 +9,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -30,6 +31,8 @@ import {
   normalizeUpdateUrlInput,
   sanitizeUpdateUrl,
 } from '../utils/appVersion';
+import { computeCumulativeExpirationDate } from '../utils/subscriptionReminders';
+import { clampTrialExpirationDate } from '../utils/trialLimits';
 import {
   auth,
   db,
@@ -227,8 +230,10 @@ function mapDocToBoutique(data: DocumentData): {
       ? statusRaw
       : 'Actif';
 
+  const ownerUidRaw = asString(data.ownerUid, '').trim();
   const boutique: BoutiqueProfile = {
     id: boutiqueId,
+    ...(ownerUidRaw ? { ownerUid: ownerUidRaw } : {}),
     subdomainSlug: asString(data.subdomainSlug, slugifyBoutique(asString(data.name, 'boutique'))),
     name: asString(data.name, 'Boutique'),
     logoPreset,
@@ -456,7 +461,9 @@ function mapDocToSubPayment(data: DocumentData): SubscriptionPayment {
       : 'Orange Money';
   const statusRaw = asString(data.status, 'En attente');
   const status: SubscriptionPayment['status'] =
-    statusRaw === 'Échoué' || statusRaw === 'Confirmé (Démo)' ? statusRaw : 'En attente';
+    statusRaw === 'Échoué' || statusRaw === 'Confirmé' || statusRaw === 'Confirmé (Démo)'
+      ? statusRaw
+      : 'En attente';
   return {
     id: asString(data.id),
     date: asString(data.date),
@@ -691,9 +698,27 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
             : 'Orange Money';
         const statusRaw = asString(data.status, 'En attente');
         const status: PlatformPaymentRecord['status'] =
-          statusRaw === 'Suspendu' || statusRaw === 'Confirmé (Démo)' ? statusRaw : 'En attente';
+          statusRaw === 'Suspendu' ||
+          statusRaw === 'Confirmé (Démo)' ||
+          statusRaw === 'Confirmé' ||
+          statusRaw === 'Refusé'
+            ? statusRaw
+            : 'En attente';
+        const planIdRaw = asString(data.planId);
+        const planId: PlanId | undefined =
+          planIdRaw === 'decouverte' ||
+          planIdRaw === 'standard' ||
+          planIdRaw === 'premium' ||
+          planIdRaw === 'business'
+            ? planIdRaw
+            : undefined;
+        const boutiqueId = asString(data.boutiqueId);
+        const paymentId = asString(data.paymentId);
         return {
-          id: asString(data.id),
+          id: asString(data.id, d.id),
+          ...(boutiqueId ? { boutiqueId } : {}),
+          ...(paymentId ? { paymentId } : {}),
+          ...(planId ? { planId } : {}),
           boutiqueName: asString(data.boutiqueName),
           ownerName: asString(data.ownerName),
           planName: asString(data.planName),
@@ -779,6 +804,13 @@ export async function createCloudBoutique(params: {
   const paymentId = sanitizeId(`PAY-${Date.now().toString().slice(-6)}`, `PAY-${Date.now()}`);
   const txId = sanitizeId(`TX-${Date.now().toString().slice(-6)}`, `TX-${Date.now()}`);
 
+  const resolvedStatus: SubscriptionStatus =
+    plan.id === 'decouverte' ? 'Actif' : 'En attente de paiement';
+  const resolvedExp =
+    plan.id === 'decouverte'
+      ? clampTrialExpirationDate(startDate, expirationDate)
+      : expirationDate;
+
   const batch = writeBatch(db);
   batch.set(doc(db, 'boutiques', boutiqueId), {
     boutiqueId,
@@ -796,9 +828,9 @@ export async function createCloudBoutique(params: {
     acceptedPayments: boutiqueInput.acceptedPayments.slice(0, 6),
     currency: (boutiqueInput.currency || 'F CFA').slice(0, 24),
     planId: plan.id,
-    subscriptionStatus: 'Actif',
+    subscriptionStatus: resolvedStatus,
     subscriptionStartDate: startDate.slice(0, 16),
-    subscriptionExpirationDate: expirationDate.slice(0, 16),
+    subscriptionExpirationDate: resolvedExp.slice(0, 16),
     autoRenew: false,
     monthlyRevenueFCFA: 0,
     productsCount: 0,
@@ -812,6 +844,7 @@ export async function createCloudBoutique(params: {
     boutiqueId,
     ownerUid: user.uid,
     date: startDate.slice(0, 24),
+    planId: plan.id,
     planName: plan.name.trim().slice(0, 80),
     amountFCFA: clampInt(plan.priceFCFA),
     provider,
@@ -823,9 +856,11 @@ export async function createCloudBoutique(params: {
   batch.set(doc(db, 'adminPayments', txId), {
     id: txId,
     boutiqueId,
+    paymentId,
     ownerUid: user.uid,
     boutiqueName: cleanName,
     ownerName: cleanOwner,
+    planId: plan.id,
     planName: plan.name.trim().slice(0, 80),
     amountFCFA: clampInt(plan.priceFCFA),
     provider,
@@ -1450,28 +1485,21 @@ export async function renewCloudSubscription(params: {
   plan: SubscriptionPlan;
   provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
   startDate: string;
-  expirationDate: string;
-}): Promise<void> {
-  const { ownerUid, boutique, plan, provider, startDate, expirationDate } = params;
+}): Promise<string> {
+  const { ownerUid, boutique, plan, provider, startDate } = params;
   const refPrefix = provider === 'Orange Money' ? 'OM' : provider === 'Moov Money' ? 'MM' : 'AG';
   const ref = `${refPrefix}-${Date.now().toString().slice(-6)}`;
   const payId = sanitizeId(`PAY-${Date.now().toString().slice(-6)}`, `PAY-${Date.now()}`);
   const txId = sanitizeId(`TX-${Date.now().toString().slice(-6)}`, `TX-${Date.now()}`);
 
   const batch = writeBatch(db);
-  batch.update(doc(db, 'boutiques', boutique.id), {
-    planId: plan.id,
-    subscriptionStatus: 'Actif',
-    subscriptionStartDate: startDate,
-    subscriptionExpirationDate: expirationDate,
-    updatedAt: serverTimestamp(),
-  });
   batch.set(doc(db, `boutiques/${boutique.id}/subscriptionPayments`, payId), {
     id: payId,
     boutiqueId: boutique.id,
     ownerUid,
-    date: startDate,
-    planName: plan.name,
+    date: startDate.slice(0, 24),
+    planId: plan.id,
+    planName: plan.name.trim().slice(0, 80),
     amountFCFA: clampInt(plan.priceFCFA),
     provider,
     reference: ref,
@@ -1481,21 +1509,120 @@ export async function renewCloudSubscription(params: {
   batch.set(doc(db, 'adminPayments', txId), {
     id: txId,
     boutiqueId: boutique.id,
+    paymentId: payId,
     ownerUid,
-    boutiqueName: boutique.name,
-    ownerName: boutique.ownerName,
-    planName: plan.name,
+    boutiqueName: boutique.name.trim().slice(0, 120),
+    ownerName: boutique.ownerName.trim().slice(0, 120),
+    planId: plan.id,
+    planName: plan.name.trim().slice(0, 80),
     amountFCFA: clampInt(plan.priceFCFA),
     provider,
     reference: ref,
-    date: startDate,
+    date: startDate.slice(0, 24),
     status: 'En attente',
     createdAt: serverTimestamp(),
   });
   try {
     await batch.commit();
+    return ref;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `boutiques/${boutique.id}`);
+    handleFirestoreError(err, OperationType.WRITE, `boutiques/${boutique.id}/subscriptionPayments/${payId}`);
+  }
+}
+
+async function resolveSubscriptionPaymentRef(tx: PlatformPaymentRecord) {
+  if (!tx.boutiqueId) return null;
+  if (tx.paymentId) {
+    const snap = await getDoc(doc(db, `boutiques/${tx.boutiqueId}/subscriptionPayments`, tx.paymentId));
+    if (snap.exists()) return snap.ref;
+  }
+  if (tx.reference) {
+    const q = query(
+      collection(db, `boutiques/${tx.boutiqueId}/subscriptionPayments`),
+      where('reference', '==', tx.reference),
+      limit(1),
+    );
+    const res = await getDocs(q);
+    if (!res.empty) return res.docs[0].ref;
+  }
+  return null;
+}
+
+export async function approveCloudAdminPayment(params: {
+  tx: PlatformPaymentRecord;
+  plans: SubscriptionPlan[];
+  today: string;
+  expirationDate: string;
+}): Promise<void> {
+  const { tx, plans, today, expirationDate } = params;
+  const resolvedPlan =
+    (tx.planId ? plans.find((p) => p.id === tx.planId) : undefined) ||
+    plans.find((p) => p.name.trim().toLowerCase() === tx.planName.trim().toLowerCase()) ||
+    plans.find((p) => p.id === 'standard') ||
+    plans[0];
+
+  let finalExpiration =
+    resolvedPlan.id === 'decouverte'
+      ? clampTrialExpirationDate(today, expirationDate)
+      : expirationDate;
+
+  try {
+    if (tx.boutiqueId && resolvedPlan.id !== 'decouverte') {
+      const boutiqueSnap = await getDoc(doc(db, 'boutiques', tx.boutiqueId));
+      if (boutiqueSnap.exists()) {
+        const bData = boutiqueSnap.data() as Record<string, unknown>;
+        const currentExp = typeof bData.subscriptionExpirationDate === 'string'
+          ? bData.subscriptionExpirationDate
+          : '';
+        const currentStatus = typeof bData.subscriptionStatus === 'string'
+          ? (bData.subscriptionStatus as SubscriptionStatus)
+          : undefined;
+        const currentPlanId = typeof bData.planId === 'string'
+          ? (bData.planId as PlanId)
+          : undefined;
+        finalExpiration = computeCumulativeExpirationDate({
+          currentExpirationDate: currentExp,
+          currentStatus,
+          currentPlanId,
+          newPlanId: resolvedPlan.id,
+          durationDays: resolvedPlan.durationDays || 30,
+          today,
+        });
+      }
+    }
+
+    const subPayRef = await resolveSubscriptionPaymentRef(tx);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'adminPayments', tx.id), { status: 'Confirmé' });
+    if (subPayRef) {
+      batch.update(subPayRef, { status: 'Confirmé' });
+    }
+    if (tx.boutiqueId) {
+      batch.update(doc(db, 'boutiques', tx.boutiqueId), {
+        planId: resolvedPlan.id,
+        subscriptionStatus: 'Actif',
+        subscriptionStartDate: today.slice(0, 16),
+        subscriptionExpirationDate: finalExpiration.slice(0, 16),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `adminPayments/${tx.id}`);
+  }
+}
+
+export async function rejectCloudAdminPayment(tx: PlatformPaymentRecord): Promise<void> {
+  try {
+    const subPayRef = await resolveSubscriptionPaymentRef(tx);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'adminPayments', tx.id), { status: 'Refusé' });
+    if (subPayRef) {
+      batch.update(subPayRef, { status: 'Échoué' });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `adminPayments/${tx.id}`);
   }
 }
 

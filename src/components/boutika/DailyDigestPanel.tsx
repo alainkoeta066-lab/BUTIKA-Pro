@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   AlertTriangle,
   BellRing,
@@ -29,6 +30,8 @@ import { computeBilan, DateKey } from '../../utils/bilan';
 import { DailyDigestSettings, digestPeriods, isValidTime } from '../../utils/digestSchedule';
 import { parseChromeMajor } from '../../utils/webviewCompat';
 import { buildWhatsAppLink, formatBilanMessage, normalizeBfPhone } from '../../utils/whatsapp';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -86,7 +89,8 @@ export const DailyDigestPanel: React.FC<Props> = ({
   const [blankPhone, setBlankPhone] = useState('+226 ');
   const [blankCity, setBlankCity] = useState('Ouahigouya');
   const [backupFeedback, setBackupFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-  const [cloudBackupBusy, setCloudBackupBusy] = useState(false);
+  const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
+  const cloudBackupBusy = isPendingKey('cloud-backup');
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const safeApkUrl = sanitizeUpdateUrl(apkDownloadUrl);
   const updateAvailable = isUpdateAvailable(APP_VERSION, latestAppVersion) && safeApkUrl !== null;
@@ -350,18 +354,27 @@ export const DailyDigestPanel: React.FC<Props> = ({
               {!isCloudMode && onBackupLocalShopToCloud && (
                 <button
                   type="button"
-                  disabled={cloudBackupBusy}
+                  disabled={isPending}
                   onClick={() => {
-                    setCloudBackupBusy(true);
-                    void onBackupLocalShopToCloud()
-                      .then((res) => setBackupFeedback(res))
-                      .finally(() => setCloudBackupBusy(false));
+                    void runWithMinDelay('cloud-backup', async () => {
+                      const res = await onBackupLocalShopToCloud();
+                      setBackupFeedback(res);
+                    });
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl disabled:opacity-60"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl disabled:opacity-75"
                   style={{ backgroundColor: '#059669', color: '#FFFFFF' }}
                 >
-                  <Cloud className="w-4 h-4" />
-                  <span>{cloudBackupBusy ? 'Envoi Cloud…' : 'Sauvegarder dans le Cloud'}</span>
+                  {cloudBackupBusy ? (
+                    <>
+                      <ValidationSpinner size="sm" />
+                      <span>Vérification &amp; envoi Cloud…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Cloud className="w-4 h-4" />
+                      <span>Sauvegarder dans le Cloud</span>
+                    </>
+                  )}
                 </button>
               )}
 
@@ -491,19 +504,30 @@ export const DailyDigestPanel: React.FC<Props> = ({
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      onResetDemo();
-                      setConfirmReset(false);
-                      setPreviewOpen(false);
-                    }}
-                    className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg"
+                    disabled={isPending}
+                    onClick={() =>
+                      runDelayed('reset-demo', () => {
+                        onResetDemo();
+                        setConfirmReset(false);
+                        setPreviewOpen(false);
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-75 rounded-lg"
                   >
-                    Confirmer la remise à zéro
+                    {isPendingKey('reset-demo') ? (
+                      <>
+                        <ValidationSpinner size="xs" />
+                        <span>Réinitialisation…</span>
+                      </>
+                    ) : (
+                      <span>Confirmer la remise à zéro</span>
+                    )}
                   </button>
                   <button
                     type="button"
+                    disabled={isPending}
                     onClick={() => setConfirmReset(false)}
-                    className="px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+                    className="px-3.5 py-2 min-h-[40px] text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg"
                   >
                     Annuler
                   </button>
@@ -516,20 +540,24 @@ export const DailyDigestPanel: React.FC<Props> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                onStartBlankShop({
+                if (isPending) return;
+                const input = {
                   name: blankName,
                   ownerName: blankOwner,
                   phone: blankPhone,
                   city: blankCity,
-                });
-                setBlankFormOpen(false);
-                setBlankName('');
-                setBlankOwner('');
-                setBlankPhone('+226 ');
-                setPreviewOpen(false);
-                setBackupFeedback({
-                  ok: true,
-                  text: 'Nouvelle boutique vierge initialisée (0 produit, 0 vente).',
+                };
+                runDelayed('blank-shop', () => {
+                  onStartBlankShop(input);
+                  setBlankFormOpen(false);
+                  setBlankName('');
+                  setBlankOwner('');
+                  setBlankPhone('+226 ');
+                  setPreviewOpen(false);
+                  setBackupFeedback({
+                    ok: true,
+                    text: 'Nouvelle boutique vierge initialisée (0 produit, 0 vente).',
+                  });
                 });
               }}
               className="rounded-xl border p-4 space-y-3"
@@ -573,15 +601,24 @@ export const DailyDigestPanel: React.FC<Props> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="submit"
-                  className="px-4 py-2 min-h-[40px] text-xs font-semibold rounded-lg"
+                  disabled={isPending}
+                  className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs font-semibold rounded-lg disabled:opacity-75"
                   style={{ backgroundColor: '#1D4ED8', color: '#FFFFFF' }}
                 >
-                  Démarrer avec 0 produit / 0 vente
+                  {isPendingKey('blank-shop') ? (
+                    <>
+                      <ValidationSpinner size="xs" />
+                      <span>Vérification &amp; création…</span>
+                    </>
+                  ) : (
+                    <span>Démarrer avec 0 produit / 0 vente</span>
+                  )}
                 </button>
                 <button
                   type="button"
+                  disabled={isPending}
                   onClick={() => setBlankFormOpen(false)}
-                  className="px-4 py-2 min-h-[40px] text-xs font-medium rounded-lg border"
+                  className="px-4 py-2 min-h-[40px] text-xs font-medium rounded-lg border disabled:opacity-50"
                   style={{ backgroundColor: '#FFFFFF', color: '#334155', borderColor: '#CBD5E1' }}
                 >
                   Annuler
@@ -643,8 +680,8 @@ export const DailyDigestPanel: React.FC<Props> = ({
           {updateAvailable && safeApkUrl ? (
             <a
               href={safeApkUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+              target={Capacitor.isNativePlatform() ? undefined : '_blank'}
+              rel={Capacitor.isNativePlatform() ? undefined : 'noopener noreferrer'}
               className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] text-xs font-semibold rounded-lg"
               style={{ backgroundColor: '#1D4ED8', color: '#FFFFFF' }}
             >

@@ -124,5 +124,45 @@ describe('appVersion (gestion des mises à jour)', () => {
         apkDownloadUrl: '',
       }),
     ).toBe(false);
+
+    // Persistance d'une mise à jour déjà lancée / ignorée (même version + même lien)
+    const dismissedRecord = {
+      version: '1.1.1',
+      url: 'https://boutika.ai/app-v1.1.1.apk',
+      action: 'started' as const,
+      updatedAt: '2026-11-30T10:00:00Z',
+    };
+    expect(
+      shouldShowUpdateAlert(
+        '1.1.0',
+        {
+          latestAppVersion: '1.1.1',
+          apkDownloadUrl: 'https://boutika.ai/app-v1.1.1.apk',
+        },
+        dismissedRecord,
+      ),
+    ).toBe(false);
+
+    // Ré-alerte si l'administrateur change le lien ou publie une version supérieure
+    expect(
+      shouldShowUpdateAlert(
+        '1.1.0',
+        {
+          latestAppVersion: '1.1.1',
+          apkDownloadUrl: 'https://boutika.ai/app-v1.1.1-fix.apk',
+        },
+        dismissedRecord,
+      ),
+    ).toBe(true);
+    expect(
+      shouldShowUpdateAlert(
+        '1.1.0',
+        {
+          latestAppVersion: '1.1.2',
+          apkDownloadUrl: 'https://boutika.ai/app-v1.1.1.apk',
+        },
+        dismissedRecord,
+      ),
+    ).toBe(true);
   });
 });

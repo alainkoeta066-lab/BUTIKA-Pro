@@ -7,6 +7,8 @@ import {
   formatFCFA,
 } from '../../data/boutikaSeed';
 import { BoutikaProduct, BoutiqueProfile } from '../../types/boutika';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -28,6 +30,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<BoutikaProduct | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const { isPending, isPendingKey, runDelayed } = useDelayedValidation();
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -96,7 +99,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (isPending || !name.trim()) return;
     const parsedWholesale = Math.max(0, Math.round(Number(wholesalePrice) || 0));
     const parsedWholesaleMin = Math.max(0, Math.floor(Number(wholesaleMinQty) || 0));
     const payload: Omit<BoutikaProduct, 'id' | 'boutiqueId' | 'createdAt'> = {
@@ -113,12 +116,15 @@ export const BoutikaProductsView: React.FC<Props> = ({
       alertThreshold: Math.max(0, Math.floor(Number(alertThreshold) || 0)),
       imageUrl: imageUrl.trim(),
     };
-    if (editing) {
-      onUpdateProduct(editing.id, payload);
-    } else {
-      onAddProduct(payload);
-    }
-    setModalOpen(false);
+    const editingId = editing?.id ?? null;
+    runDelayed('save-product', () => {
+      if (editingId) {
+        onUpdateProduct(editingId, payload);
+      } else {
+        onAddProduct(payload);
+      }
+      setModalOpen(false);
+    });
   };
 
   return (
@@ -255,13 +261,23 @@ export const BoutikaProductsView: React.FC<Props> = ({
                   {confirmDeleteId === p.id ? (
                     <button
                       type="button"
-                      onClick={() => {
-                        onDeleteProduct(p.id);
-                        setConfirmDeleteId(null);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white font-semibold"
+                      disabled={isPending}
+                      onClick={() =>
+                        runDelayed(`delete-${p.id}`, () => {
+                          onDeleteProduct(p.id);
+                          setConfirmDeleteId(null);
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-600 text-white font-semibold disabled:opacity-75"
                     >
-                      Confirmer
+                      {isPendingKey(`delete-${p.id}`) ? (
+                        <>
+                          <ValidationSpinner size="xs" />
+                          <span>Suppression…</span>
+                        </>
+                      ) : (
+                        <span>Confirmer</span>
+                      )}
                     </button>
                   ) : (
                     <button
@@ -289,8 +305,9 @@ export const BoutikaProductsView: React.FC<Props> = ({
               </h2>
               <button
                 type="button"
+                disabled={isPendingKey('save-product')}
                 onClick={() => setModalOpen(false)}
-                className="p-2 text-slate-400 hover:text-slate-700"
+                className="p-2 text-slate-400 hover:text-slate-700 disabled:opacity-40"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -425,16 +442,25 @@ export const BoutikaProductsView: React.FC<Props> = ({
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
                   type="button"
+                  disabled={isPendingKey('save-product')}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium border border-slate-300 rounded-lg"
+                  className="px-4 py-2 text-sm font-medium border border-slate-300 rounded-lg disabled:opacity-50"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+                  disabled={isPendingKey('save-product')}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg"
                 >
-                  Enregistrer
+                  {isPendingKey('save-product') ? (
+                    <>
+                      <ValidationSpinner size="sm" />
+                      <span>Vérification &amp; enregistrement…</span>
+                    </>
+                  ) : (
+                    <span>Enregistrer</span>
+                  )}
                 </button>
               </div>
             </form>

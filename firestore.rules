@@ -323,18 +323,19 @@ service cloud.firestore {
           'amountFCFA', 'provider', 'reference', 'status', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'id', 'boutiqueId', 'ownerUid', 'date', 'planName',
+          'id', 'boutiqueId', 'ownerUid', 'date', 'planId', 'planName',
           'amountFCFA', 'provider', 'reference', 'status', 'createdAt'
         ])
         && isValidId(data.id) && data.id.size() <= 80
         && isValidId(data.boutiqueId)
         && isValidId(data.ownerUid)
         && data.date is string && data.date.size() <= 24
+        && (!('planId' in data) || data.planId in ['decouverte', 'standard', 'premium', 'business'])
         && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
         && data.amountFCFA is number && data.amountFCFA >= 0
         && isProviderBF(data.provider)
         && data.reference is string && data.reference.size() >= 2 && data.reference.size() <= 80
-        && data.status in ['Confirmé (Démo)', 'En attente', 'Échoué']
+        && data.status in ['Confirmé (Démo)', 'Confirmé', 'En attente', 'Échoué']
         && data.createdAt is timestamp;
     }
 
@@ -345,21 +346,23 @@ service cloud.firestore {
           'status', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'id', 'boutiqueId', 'ownerUid', 'boutiqueName', 'ownerName',
-          'planName', 'amountFCFA', 'provider', 'reference', 'date',
+          'id', 'boutiqueId', 'paymentId', 'ownerUid', 'boutiqueName', 'ownerName',
+          'planId', 'planName', 'amountFCFA', 'provider', 'reference', 'date',
           'status', 'createdAt'
         ])
         && isValidId(data.id) && data.id.size() <= 80
         && isValidId(data.boutiqueId)
+        && (!('paymentId' in data) || (isValidId(data.paymentId) && data.paymentId.size() <= 80))
         && isValidId(data.ownerUid)
         && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
         && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && (!('planId' in data) || data.planId in ['decouverte', 'standard', 'premium', 'business'])
         && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
         && data.amountFCFA is number && data.amountFCFA >= 0
         && isProviderBF(data.provider)
         && data.reference is string && data.reference.size() >= 2 && data.reference.size() <= 80
         && data.date is string && data.date.size() <= 24
-        && data.status in ['Confirmé (Démo)', 'En attente', 'Suspendu']
+        && data.status in ['Confirmé (Démo)', 'Confirmé', 'En attente', 'Suspendu', 'Refusé']
         && data.createdAt is timestamp;
     }
 
@@ -389,12 +392,21 @@ service cloud.firestore {
     match /admins/{uid} {
       allow get: if isValidId(uid) && isVerifiedSignedIn() && (request.auth.uid == uid || isAdmin());
       allow list: if isSuperAdmin();
-      allow create, update: if isValidId(uid) && isAdmin() && isValidAdminUser(incoming()) && incoming().uid == uid;
+      allow create: if isValidId(uid)
+        && isSuperAdmin()
+        && isValidAdminUser(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(uid)
+        && isSuperAdmin()
+        && isValidAdminUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
       allow delete: if isValidId(uid) && isSuperAdmin();
     }
 
     match /platformConfig/{configId} {
-      allow get: if isValidId(configId) && isSignedIn();
+      allow get: if isValidId(configId) && isVerifiedSignedIn();
       allow list: if isSuperAdmin();
       allow create, update: if isValidId(configId)
         && isAdmin()
@@ -416,13 +428,14 @@ service cloud.firestore {
     }
 
     match /adminPayments/{txId} {
-      allow get: if isValidId(txId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
-      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(txId) && isVerifiedSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
       allow create: if isValidId(txId)
         && isVerifiedSignedIn()
         && isValidAdminPayment(incoming())
         && incoming().id == txId
         && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'En attente'
         && existsAfter(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId))
         && getAfter(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId)).data.ownerUid == request.auth.uid
         && incoming().createdAt == request.time;
@@ -438,8 +451,8 @@ service cloud.firestore {
     }
 
     match /unsupportedQuestions/{entryId} {
-      allow get: if isValidId(entryId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
-      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(entryId) && isVerifiedSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
       allow create: if isValidId(entryId)
         && isVerifiedSignedIn()
         && isValidUnsupportedQuestion(incoming())
@@ -452,13 +465,17 @@ service cloud.firestore {
     }
 
     match /boutiques/{boutiqueId} {
-      allow get: if isValidId(boutiqueId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
-      allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(boutiqueId) && isVerifiedSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
       allow create: if isValidId(boutiqueId)
         && isVerifiedSignedIn()
         && isValidBoutique(incoming())
         && incoming().boutiqueId == boutiqueId
         && incoming().ownerUid == request.auth.uid
+        && (
+          (incoming().planId == 'decouverte' && incoming().subscriptionStatus == 'Actif')
+          || (incoming().planId in ['standard', 'premium', 'business'] && incoming().subscriptionStatus == 'En attente de paiement')
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(boutiqueId)
@@ -472,27 +489,18 @@ service cloud.firestore {
           isAdmin()
           || (
             existing().ownerUid == request.auth.uid
-            && (
-              incoming().diff(existing()).affectedKeys().hasOnly([
-                'subdomainSlug', 'name', 'logoPreset', 'ownerName', 'phone',
-                'city', 'address', 'openingHours', 'category', 'acceptedPayments',
-                'currency', 'autoRenew', 'monthlyRevenueFCFA', 'productsCount', 'salesCount', 'updatedAt'
-              ])
-              || (
-                existing().subscriptionStatus != 'Suspendu'
-                && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'planId', 'subscriptionStatus', 'subscriptionStartDate',
-                  'subscriptionExpirationDate', 'autoRenew', 'updatedAt'
-                ])
-              )
-            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'subdomainSlug', 'name', 'logoPreset', 'ownerName', 'phone',
+              'city', 'address', 'openingHours', 'category', 'acceptedPayments',
+              'currency', 'autoRenew', 'monthlyRevenueFCFA', 'productsCount', 'salesCount', 'updatedAt'
+            ])
           )
         );
       allow delete: if false;
 
       match /products/{productId} {
         allow get: if isValidId(productId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(productId)
           && isBoutiqueOwner(boutiqueId)
           && isValidProduct(incoming())
@@ -518,7 +526,7 @@ service cloud.firestore {
 
       match /movements/{movementId} {
         allow get: if isValidId(movementId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(movementId)
           && isBoutiqueOwner(boutiqueId)
           && isValidStockMovement(incoming())
@@ -531,7 +539,7 @@ service cloud.firestore {
 
       match /sales/{saleId} {
         allow get: if isValidId(saleId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(saleId)
           && isBoutiqueOwner(boutiqueId)
           && isValidSale(incoming())
@@ -555,7 +563,7 @@ service cloud.firestore {
 
       match /orders/{orderId} {
         allow get: if isValidId(orderId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(orderId)
           && isBoutiqueOwner(boutiqueId)
           && isValidOrder(incoming())
@@ -579,7 +587,7 @@ service cloud.firestore {
 
       match /clients/{clientId} {
         allow get: if isValidId(clientId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(clientId)
           && isBoutiqueOwner(boutiqueId)
           && isValidClient(incoming())
@@ -604,7 +612,7 @@ service cloud.firestore {
 
       match /expenses/{expenseId} {
         allow get: if isValidId(expenseId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(expenseId)
           && isBoutiqueOwner(boutiqueId)
           && isValidExpense(incoming())
@@ -617,7 +625,7 @@ service cloud.firestore {
 
       match /memories/{memoryId} {
         allow get: if isValidId(memoryId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(memoryId)
           && isBoutiqueOwner(boutiqueId)
           && isValidMemory(incoming())
@@ -642,13 +650,14 @@ service cloud.firestore {
 
       match /subscriptionPayments/{paymentId} {
         allow get: if isValidId(paymentId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(paymentId)
           && isBoutiqueOwnerAfter(boutiqueId)
           && isValidSubscriptionPayment(incoming())
           && incoming().id == paymentId
           && incoming().boutiqueId == boutiqueId
           && incoming().ownerUid == boutiqueOwnerUidAfter(boutiqueId)
+          && incoming().status == 'En attente'
           && incoming().createdAt == request.time;
         allow update: if isValidId(paymentId)
           && isAdmin()

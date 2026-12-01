@@ -22,6 +22,10 @@ import {
 import { generateContextualAssistantReply } from '../../services/aiMemoryArchitecture';
 import { askShopGeminiAssistant } from '../../services/assistantApi';
 import type { ShopSnapshot } from '../../services/shopTools/types';
+import {
+  estimateAiCostFCFA,
+  evaluateAiQuotaStatus,
+} from '../../utils/aiQuotas';
 import { DateKey, formatFCFA } from '../../utils/bilan';
 import { todayKey } from '../../utils/digestSchedule';
 import { formatDailyActionsWhatsAppText } from '../../utils/pdfDailyActions';
@@ -49,6 +53,8 @@ import {
   SubscriptionRecord,
 } from '../../types/boutika';
 import { BoutiqueMemoryPanel } from './BoutiqueMemoryPanel';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -238,6 +244,11 @@ export const AssistantAiView: React.FC<Props> = ({
   const [pdfFeedbackByMsg, setPdfFeedbackByMsg] = useState<Record<string, string>>({});
   const [expandedMsgIds, setExpandedMsgIds] = useState<Record<string, boolean>>({});
   const [isSendingAi, setIsSendingAi] = useState(false);
+  const {
+    isPending: isUiActionPending,
+    isPendingKey: isUiActionPendingKey,
+    runDelayed: runUiActionDelayed,
+  } = useDelayedValidation();
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const handledPrefillIdRef = useRef<number | null>(null);
 
@@ -246,11 +257,36 @@ export const AssistantAiView: React.FC<Props> = ({
     [memories, boutique.id],
   );
 
-  const creditsUsedThisMonth = useMemo(
-    () => usageLogs.reduce((sum, u) => sum + u.creditsUsed, 0),
-    [usageLogs],
+  const activeToday = today ?? todayKey(new Date());
+  const quotaStatus = useMemo(
+    () =>
+      evaluateAiQuotaStatus({
+        usageLogs: usageLogs.filter((u) => u.boutiqueId === boutique.id),
+        plan: currentPlan,
+        today: activeToday,
+      }),
+    [usageLogs, boutique.id, currentPlan, activeToday],
   );
-  const quotaExhausted = false;
+  const quotaExhausted = quotaStatus.exhausted;
+
+  const monthlyTokenStats = useMemo(() => {
+    const monthPrefix = activeToday.slice(0, 7);
+    let totalTokens = 0;
+    let totalCostFCFA = 0;
+    for (const u of usageLogs) {
+      if (u.boutiqueId !== boutique.id || !u.date.startsWith(monthPrefix)) continue;
+      if (typeof u.totalTokens === 'number' && Number.isFinite(u.totalTokens)) {
+        totalTokens += u.totalTokens;
+      }
+      if (typeof u.estimatedCostFCFA === 'number' && Number.isFinite(u.estimatedCostFCFA)) {
+        totalCostFCFA += u.estimatedCostFCFA;
+      }
+    }
+    return {
+      totalTokens,
+      totalCostFCFA: Math.round(totalCostFCFA * 100) / 100,
+    };
+  }, [usageLogs, boutique.id, activeToday]);
 
   const filteredConversations = useMemo(() => {
     const q = convSearch.trim().toLowerCase();
@@ -274,7 +310,7 @@ export const AssistantAiView: React.FC<Props> = ({
     [promptTheme],
   );
 
-  const canSendAi = isOnline && !quotaExhausted && !isSendingAi;
+  const canSendAi = isOnline && !isSendingAi;
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -360,6 +396,9 @@ export const AssistantAiView: React.FC<Props> = ({
       }).format(new Date());
 
       if (res.ok) {
+        const estimatedCostFCFA = res.usageMetadata
+          ? estimateAiCostFCFA(res.usageMetadata)
+          : undefined;
         const aiMsg: AiMessage = {
           id: `ai-gemini-${Date.now()}`,
           sender: 'assistant',
@@ -371,8 +410,16 @@ export const AssistantAiView: React.FC<Props> = ({
         onAppendMessages(conversationId, [aiMsg], {
           date: new Date().toISOString().slice(0, 16).replace('T', ' '),
           queryLabel: queryText.length > 62 ? `${queryText.slice(0, 59)}…` : queryText,
-          mode: 'IA Gemini en ligne (Illimitée)',
+          mode: 'IA Gemini en ligne (Quota)',
           creditsUsed: 1,
+          ...(res.usageMetadata
+            ? {
+                promptTokens: res.usageMetadata.promptTokens,
+                outputTokens: res.usageMetadata.outputTokens,
+                totalTokens: res.usageMetadata.totalTokens,
+                estimatedCostFCFA,
+              }
+            : {}),
         });
       } else {
         onRecordUnsupportedQuestion?.(queryText, []);
@@ -434,6 +481,54 @@ export const AssistantAiView: React.FC<Props> = ({
         reply.isUnsupported === true && reply.toolName !== 'security.isolation';
 
       if (shouldEscalateToGemini) {
+        if (isDemo) {
+          onRecordUnsupportedQuestion?.(content, reply.unsupportedLogEntry?.closestSamples ?? []);
+          const offlineAuthMsg: AiMessage = {
+            id: `ai-local-auth-${Date.now()}`,
+            sender: 'assistant',
+            timestamp: nowTime,
+            executionMode: 'structured_function',
+            sources: ['Mode local · Compte Google requis'],
+            text:
+              'L’assistant IA en ligne (Gemini) est réservé aux boutiques connectées avec un compte Google.\n\nSans compte Google, vos outils locaux gratuits restent actifs : « Bilan du jour », « Bilan du mois », « Quel produit est en rupture ? », « Quels clients me doivent de l’argent ? » ou « Génère un PDF avec toutes mes actions d’aujourd’hui pour WhatsApp ».',
+          };
+          onAppendMessages(activeConversation.id, [userMsg, offlineAuthMsg], {
+            date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+            queryLabel: content.length > 62 ? `${content.slice(0, 59)}…` : content,
+            mode: 'Fonction structurée (0 crédit IA)',
+            creditsUsed: 0,
+          });
+          return;
+        }
+
+        if (subscription && subscription.status !== 'Actif') {
+          const blockedSubMsg: AiMessage = {
+            id: `ai-sub-blocked-${Date.now()}`,
+            sender: 'assistant',
+            timestamp: nowTime,
+            executionMode: 'structured_function',
+            sources: ['Abonnement BOUTIKA AI'],
+            text: `Votre abonnement est actuellement en statut « ${subscription.status} ». Activez ou renouvelez votre formule dans « Mon abonnement » pour utiliser l’assistant IA en ligne.`,
+          };
+          onAppendMessages(activeConversation.id, [userMsg, blockedSubMsg]);
+          return;
+        }
+
+        if (quotaExhausted) {
+          const quotaMsg: AiMessage = {
+            id: `ai-quota-limit-${Date.now()}`,
+            sender: 'assistant',
+            timestamp: nowTime,
+            executionMode: 'structured_function',
+            sources: ['Gestion des quotas IA'],
+            text:
+              quotaStatus.reason ||
+              'Votre quota IA est atteint pour le moment. Les fonctions locales (bilans, stock, crédits, dépenses) restent disponibles gratuitement.',
+          };
+          onAppendMessages(activeConversation.id, [userMsg, quotaMsg]);
+          return;
+        }
+
         await askGeminiWithFullShop(activeConversation.id, content, userMsg);
         return;
       }
@@ -449,7 +544,7 @@ export const AssistantAiView: React.FC<Props> = ({
       onAppendMessages(activeConversation.id, [userMsg, reply], {
         date: new Date().toISOString().slice(0, 16).replace('T', ' '),
         queryLabel: content.length > 62 ? `${content.slice(0, 59)}…` : content,
-        mode: isStructured ? 'Fonction structurée (0 crédit IA)' : 'IA Gemini en ligne (Illimitée)',
+        mode: isStructured ? 'Fonction structurée (0 crédit IA)' : 'IA Gemini en ligne (Quota)',
         creditsUsed: isStructured ? 0 : 1,
       });
     } catch {
@@ -507,10 +602,22 @@ export const AssistantAiView: React.FC<Props> = ({
             |
           </span>
 
-          <div className="flex items-center gap-2" style={{ color: '#065F46' }}>
-            <Gauge className="w-4 h-4 shrink-0" style={{ color: '#059669' }} />
+          <div
+            className="flex items-center gap-2"
+            style={{
+              color: isDemo ? '#92400E' : quotaExhausted ? '#B91C1C' : '#065F46',
+            }}
+          >
+            <Gauge
+              className="w-4 h-4 shrink-0"
+              style={{
+                color: isDemo ? '#D97706' : quotaExhausted ? '#DC2626' : '#059669',
+              }}
+            />
             <span className="font-semibold">
-              IA en ligne · Illimitée ({creditsUsedThisMonth} req.)
+              {isDemo
+                ? 'Hors ligne / local · Google requis pour IA Gemini'
+                : `Quota IA : ${quotaStatus.usedToday}/${quotaStatus.dailyLimit} ajd. · ${quotaStatus.usedThisMonth}/${quotaStatus.monthlyLimit} mois`}
             </span>
           </div>
         </div>
@@ -575,6 +682,32 @@ export const AssistantAiView: React.FC<Props> = ({
               Les fonctions de conversation IA sont temporairement désactivées. Vos conversations enregistrées sont conservées et la gestion commerciale (ventes, produits, stocks, dépenses) continue de fonctionner hors ligne. L’assistant se réactivera automatiquement au retour de la connexion.
             </p>
           </div>
+        </div>
+      )}
+
+      {isOnline && isDemo && (
+        <div
+          className="rounded-xl border px-4 py-2.5 text-xs"
+          style={{
+            backgroundColor: '#FFFBEB',
+            borderColor: '#FDE68A',
+            color: '#92400E',
+          }}
+        >
+          <strong>Mode local sans compte Google :</strong> les commandes métier locales (bilans, ruptures de stock, dettes clients, PDF WhatsApp) répondent gratuitement (0 crédit IA). Connectez un compte Google pour activer l’assistant IA Gemini en ligne.
+        </div>
+      )}
+
+      {isOnline && !isDemo && quotaExhausted && quotaStatus.reason && (
+        <div
+          className="rounded-xl border px-4 py-2.5 text-xs"
+          style={{
+            backgroundColor: '#FEF2F2',
+            borderColor: '#FECACA',
+            color: '#991B1B',
+          }}
+        >
+          <strong>Quota IA atteint :</strong> {quotaStatus.reason}
         </div>
       )}
 
@@ -668,26 +801,37 @@ export const AssistantAiView: React.FC<Props> = ({
                         <form
                           onSubmit={(e) => {
                             e.preventDefault();
-                            if (renameDraft.trim()) {
-                              onRenameConversation(conv.id, renameDraft.trim());
+                            const nextTitle = renameDraft.trim();
+                            if (!nextTitle) {
+                              setRenamingConvId(null);
+                              return;
                             }
-                            setRenamingConvId(null);
+                            runUiActionDelayed(`rename-${conv.id}`, () => {
+                              onRenameConversation(conv.id, nextTitle);
+                              setRenamingConvId(null);
+                            });
                           }}
                           className="flex items-center gap-1"
                         >
                           <input
                             type="text"
+                            disabled={isUiActionPendingKey(`rename-${conv.id}`)}
                             value={renameDraft}
                             onChange={(e) => setRenameDraft(e.target.value)}
-                            className="flex-1 px-2 py-1 text-xs rounded border border-slate-300 bg-white"
+                            className="flex-1 px-2 py-1 text-xs rounded border border-slate-300 bg-white disabled:opacity-60"
                             autoFocus
                           />
                           <button
                             type="submit"
-                            className="p-1 text-emerald-700"
+                            disabled={isUiActionPending}
+                            className="p-1 text-emerald-700 disabled:opacity-60"
                             aria-label="Valider le nom"
                           >
-                            <Check className="w-3.5 h-3.5" />
+                            {isUiActionPendingKey(`rename-${conv.id}`) ? (
+                              <ValidationSpinner size="xs" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5" />
+                            )}
                           </button>
                         </form>
                       ) : (
@@ -1026,22 +1170,37 @@ export const AssistantAiView: React.FC<Props> = ({
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
+                              disabled={isUiActionPending}
                               onClick={() => {
-                                if (!msg.pendingAction) return;
-                                onResolvePendingAction(
-                                  activeConversation.id,
-                                  msg.id,
-                                  'confirmed',
-                                  msg.pendingAction,
+                                const actionToRun = msg.pendingAction;
+                                const convId = activeConversation.id;
+                                if (!actionToRun) return;
+                                runUiActionDelayed(`action-${msg.id}`, () =>
+                                  onResolvePendingAction(
+                                    convId,
+                                    msg.id,
+                                    'confirmed',
+                                    actionToRun,
+                                  ),
                                 );
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg whitespace-nowrap"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-75 rounded-lg whitespace-nowrap"
                             >
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Confirmer</span>
+                              {isUiActionPendingKey(`action-${msg.id}`) ? (
+                                <>
+                                  <ValidationSpinner size="xs" />
+                                  <span>Vérification…</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Confirmer</span>
+                                </>
+                              )}
                             </button>
                             <button
                               type="button"
+                              disabled={isUiActionPending}
                               onClick={() => {
                                 if (!msg.pendingAction) return;
                                 onResolvePendingAction(
@@ -1051,7 +1210,7 @@ export const AssistantAiView: React.FC<Props> = ({
                                   msg.pendingAction,
                                 );
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-45 whitespace-nowrap"
                             >
                               <X className="w-3.5 h-3.5" />
                               <span>Annuler</span>
@@ -1234,36 +1393,39 @@ export const AssistantAiView: React.FC<Props> = ({
         <div className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
-              <p className="text-xs text-slate-500">Accès IA en ligne ({currentPlan.name})</p>
+              <p className="text-xs text-slate-500">Quota IA ({currentPlan.name})</p>
               <p
                 className="text-2xl font-display font-bold font-mono tabular-nums"
-                style={{ color: '#065F46' }}
+                style={{ color: quotaExhausted ? '#DC2626' : '#065F46' }}
               >
-                Illimité
+                {quotaStatus.usedToday} / {quotaStatus.dailyLimit} ajd.
               </p>
               <p className="text-xs text-slate-500">
-                Requêtes IA effectuées ce mois :{' '}
-                <strong className="font-mono tabular-nums">{creditsUsedThisMonth}</strong> (aucun blocage en ligne)
+                Mois en cours :{' '}
+                <strong className="font-mono tabular-nums">
+                  {quotaStatus.usedThisMonth} / {quotaStatus.monthlyLimit}
+                </strong>{' '}
+                requêtes Gemini
               </p>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
-              <p className="text-xs text-slate-500">Appels économisés (Fonctions métier)</p>
+              <p className="text-xs text-slate-500">Appels économisés (0 crédit IA)</p>
               <p className="text-2xl font-display font-bold font-mono tabular-nums text-emerald-700">
-                {usageLogs.filter((u) => u.creditsUsed === 0).length}
+                {quotaStatus.savedCalls}
               </p>
               <p className="text-xs text-slate-500">
-                Calculs et requêtes simples traités sans consommer de crédit IA
+                Bilans, ruptures et requêtes structurées traités sans appeler Gemini
               </p>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-1">
-              <p className="text-xs text-slate-500">Politique de conservation mémoire</p>
-              <p className="text-base font-display font-bold text-[#080E1E]">
-                Archivage &amp; suppression contrôlée
+              <p className="text-xs text-slate-500">Consommation &amp; coût estimé (mois)</p>
+              <p className="text-2xl font-display font-bold font-mono tabular-nums text-[#080E1E]">
+                {monthlyTokenStats.totalCostFCFA.toFixed(1)} F CFA
               </p>
-              <p className="text-xs text-slate-500">
-                Seul le contexte commercial pertinent est récupéré avant chaque réponse.
+              <p className="text-xs text-slate-500 font-mono tabular-nums">
+                {monthlyTokenStats.totalTokens.toLocaleString('fr-FR')} jetons Gemini mesurés
               </p>
             </div>
           </div>
@@ -1274,32 +1436,66 @@ export const AssistantAiView: React.FC<Props> = ({
                 Historique d’utilisation de l’IA ({boutique.name})
               </h3>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead>
-                  <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
-                    <th className="py-3 px-4 font-medium">Date</th>
-                    <th className="py-3 px-4 font-medium">Requête</th>
-                    <th className="py-3 px-4 font-medium">Mode d’exécution</th>
-                    <th className="py-3 px-4 text-right font-medium">Crédits</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
+
+            {usageLogs.length === 0 ? (
+              <p className="p-6 text-xs text-slate-500 text-center">
+                Aucune requête IA enregistrée pour le moment.
+              </p>
+            ) : (
+              <>
+                <div className="sm:hidden divide-y divide-slate-100">
                   {usageLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-50">
-                      <td className="py-3 px-4 font-mono text-xs text-slate-500 whitespace-nowrap">
-                        {log.date}
-                      </td>
-                      <td className="py-3 px-4 text-sm text-[#080E1E]">{log.queryLabel}</td>
-                      <td className="py-3 px-4 text-xs text-slate-600">{log.mode}</td>
-                      <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
-                        {log.creditsUsed}
-                      </td>
-                    </tr>
+                    <div key={log.id} className="p-4 space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-semibold text-[#080E1E] break-words">
+                          {log.queryLabel}
+                        </p>
+                        <span className="font-mono text-xs font-bold tabular-nums shrink-0">
+                          {log.creditsUsed} cr.
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                        <span>{log.mode}</span>
+                        <span className="font-mono">{log.date}</span>
+                      </div>
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </div>
+
+                <div className="hidden sm:block overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
+                        <th className="py-3 px-4 font-medium">Date</th>
+                        <th className="py-3 px-4 font-medium">Requête</th>
+                        <th className="py-3 px-4 font-medium">Mode d’exécution</th>
+                        <th className="py-3 px-4 text-right font-medium">Jetons / Coût</th>
+                        <th className="py-3 px-4 text-right font-medium">Crédits</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {usageLogs.map((log) => (
+                        <tr key={log.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-mono text-xs text-slate-500 whitespace-nowrap">
+                            {log.date}
+                          </td>
+                          <td className="py-3 px-4 text-sm text-[#080E1E]">{log.queryLabel}</td>
+                          <td className="py-3 px-4 text-xs text-slate-600">{log.mode}</td>
+                          <td className="py-3 px-4 text-right font-mono text-xs text-slate-500 whitespace-nowrap">
+                            {typeof log.totalTokens === 'number' && log.totalTokens > 0
+                              ? `${log.totalTokens} tok (${(log.estimatedCostFCFA ?? 0).toFixed(2)} F)`
+                              : '—'}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
+                            {log.creditsUsed}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

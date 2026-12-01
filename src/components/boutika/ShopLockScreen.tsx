@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Lock, Unlock } from 'lucide-react';
 import { verifyClosingPin, type ShopLockConfig } from '../../utils/shopLock';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   boutiqueName: string;
@@ -12,24 +14,23 @@ export const ShopLockScreen: React.FC<Props> = ({ boutiqueName, lockConfig, onUn
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [checking, setChecking] = useState(false);
+  const { isPendingKey, runWithMinDelay } = useDelayedValidation();
+  const checking = isPendingKey('unlock-shop');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (checking) return;
     setError(null);
-    setChecking(true);
-    try {
-      const ok = await verifyClosingPin(pin, lockConfig);
+    const candidate = pin;
+    await runWithMinDelay('unlock-shop', async () => {
+      const ok = await verifyClosingPin(candidate, lockConfig);
       if (!ok) {
         setError('Code de fermeture incorrect.');
         return;
       }
       setPin('');
       onUnlock();
-    } finally {
-      setChecking(false);
-    }
+    });
   };
 
   return (
@@ -102,11 +103,20 @@ export const ShopLockScreen: React.FC<Props> = ({ boutiqueName, lockConfig, onUn
           <button
             type="submit"
             disabled={checking || !pin.trim()}
-            className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-50"
+            className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-60"
             style={{ backgroundColor: '#1D4ED8', color: '#FFFFFF' }}
           >
-            <Unlock className="w-4 h-4" />
-            <span>{checking ? 'Vérification…' : 'Déverrouiller la boutique'}</span>
+            {checking ? (
+              <>
+                <ValidationSpinner size="sm" />
+                <span>Vérification du code…</span>
+              </>
+            ) : (
+              <>
+                <Unlock className="w-4 h-4" />
+                <span>Déverrouiller la boutique</span>
+              </>
+            )}
           </button>
         </form>
       </div>

@@ -12,6 +12,7 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { auth, testConnection } from './firebase';
 import {
   type AdminCloudState,
+  approveCloudAdminPayment,
   cancelCloudSale,
   createCloudBoutique,
   createCloudClient,
@@ -29,6 +30,7 @@ import {
   type MerchantCloudState,
   recordCloudCreditRepayment,
   recordCloudUnsupportedQuestion,
+  rejectCloudAdminPayment,
   renewCloudSubscription,
   saveCloudPlatformConfig,
   signInWithGoogleCloud,
@@ -54,6 +56,10 @@ import { useDailyDigestScheduler } from './hooks/useDailyDigestScheduler';
 import {
   APP_VERSION,
   type AppReleaseInfo,
+  DISMISSED_UPDATE_STORAGE_KEY,
+  type DismissedUpdateRecord,
+  isDismissedUpdateRecord,
+  sanitizeUpdateUrl,
   shouldShowUpdateAlert,
 } from './utils/appVersion';
 import {
@@ -81,6 +87,16 @@ import {
   shouldPromptLockOnExit,
   type ShopLockConfig,
 } from './utils/shopLock';
+import {
+  computeCumulativeExpirationDate,
+  dispatchSubscriptionNotification,
+  evaluateSubscriptionReminderState,
+  isSubscriptionReminderPrefs,
+  requestSystemNotificationPermission,
+  SUBSCRIPTION_REMINDER_PREFS_KEY,
+  syncReminderWithServiceWorker,
+  type SubscriptionReminderPrefs,
+} from './utils/subscriptionReminders';
 import { clampTrialExpirationDate, evaluateTrialAccess } from './utils/trialLimits';
 import { buildWhatsAppLink, formatBilanMessage } from './utils/whatsapp';
 import {
@@ -346,7 +362,13 @@ export default function App() {
       ? 'merchant'
       : 'public',
   );
-  const [merchantSection, setMerchantSection] = useState<MerchantSection>('dashboard');
+  const [merchantSection, setMerchantSection] = useState<MerchantSection>(() => {
+    if (typeof window !== 'undefined') {
+      const requested = new URLSearchParams(window.location.search).get('section');
+      if (requested === 'subscription') return 'subscription';
+    }
+    return 'dashboard';
+  });
   const [authMode, setAuthMode] = useState<'register' | 'login'>('register');
   const [authPlanId, setAuthPlanId] = useState<PlanId>('decouverte');
 
@@ -519,7 +541,22 @@ export default function App() {
   const [cloudConversations, setCloudConversations] = useState<AiConversationThread[]>([]);
   const [cloudUsageLogs, setCloudUsageLogs] = useState<AiUsageLogEntry[]>([]);
   const [appRelease, setAppRelease] = useState<AppReleaseInfo | null>(null);
-  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+  const [dismissedUpdate, setDismissedUpdate] = useState<DismissedUpdateRecord | null>(() =>
+    safeLoad(DISMISSED_UPDATE_STORAGE_KEY, isDismissedUpdateRecord),
+  );
+  const [reminderPrefs, setReminderPrefs] = useState<SubscriptionReminderPrefs>(
+    () =>
+      safeLoad(SUBSCRIPTION_REMINDER_PREFS_KEY, isSubscriptionReminderPrefs) ?? {
+        optedOut: false,
+      },
+  );
+  const [inAppReminderVisible, setInAppReminderVisible] = useState(false);
+  const [notificationPermission, setNotificationPermission] = useState<
+    'granted' | 'denied' | 'default' | 'unsupported'
+  >(() => {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return 'unsupported';
+    return Notification.permission;
+  });
 
   useEffect(() => {
     void testConnection();
@@ -723,6 +760,142 @@ export default function App() {
       }),
     [activeSubscription, activeSales, currentToday, currentPlan.maxDailySales],
   );
+
+  // Persistance des préférences de rappel abonnement + écoute du Service Worker
+  useEffect(() => {
+    safeSave(SUBSCRIPTION_REMINDER_PREFS_KEY, reminderPrefs);
+  }, [reminderPrefs]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; sentAt?: number } | null;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'BOUTIKA_REMINDER_OPTED_OUT') {
+        setReminderPrefs((prev) => ({
+          ...prev,
+          optedOut: true,
+          optedOutAt: new Date().toISOString(),
+        }));
+        setInAppReminderVisible(false);
+      } else if (data.type === 'BOUTIKA_REMINDER_SENT' && typeof data.sentAt === 'number') {
+        setReminderPrefs((prev) => ({ ...prev, lastSentAt: data.sentAt }));
+      } else if (data.type === 'BOUTIKA_OPEN_SUBSCRIPTION') {
+        setSurface('merchant');
+        setMerchantSection('subscription');
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
+
+  useEffect(() => {
+    const evalState = evaluateSubscriptionReminderState({
+      subscription: activeSubscription,
+      trialStatus,
+      today: currentToday,
+      prefs: reminderPrefs,
+    });
+
+    void syncReminderWithServiceWorker({
+      active: evalState.inRenewalWindow,
+      optedOut: reminderPrefs.optedOut,
+      expirationDate: activeSubscription.expirationDate,
+      daysRemaining: evalState.daysRemaining,
+      boutiqueName: activeBoutique.name,
+      planName: currentPlan.name,
+      lastSentAt: reminderPrefs.lastSentAt,
+    });
+
+    if (!evalState.isReminderActive) {
+      setInAppReminderVisible(false);
+      return;
+    }
+
+    const runCheck = () => {
+      const check = evaluateSubscriptionReminderState({
+        subscription: activeSubscription,
+        trialStatus,
+        today: currentToday,
+        prefs: reminderPrefs,
+      });
+      if (!check.isReminderDue || check.daysRemaining === null) return;
+
+      const sentAt = Date.now();
+      setInAppReminderVisible(true);
+      setReminderPrefs((prev) => ({ ...prev, lastSentAt: sentAt }));
+      void dispatchSubscriptionNotification({
+        boutiqueName: activeBoutique.name,
+        planName: currentPlan.name,
+        daysRemaining: check.daysRemaining,
+        expirationDate: activeSubscription.expirationDate,
+      });
+    };
+
+    runCheck();
+    const intervalId = window.setInterval(runCheck, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') runCheck();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [
+    activeSubscription,
+    trialStatus,
+    currentToday,
+    reminderPrefs,
+    activeBoutique.name,
+    currentPlan.name,
+  ]);
+
+  const handleOptOutReminders = () => {
+    setReminderPrefs((prev) => ({
+      ...prev,
+      optedOut: true,
+      optedOutAt: new Date().toISOString(),
+    }));
+    setInAppReminderVisible(false);
+  };
+
+  const handleEnableReminders = () => {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.ready
+        .then((reg) => {
+          reg.active?.postMessage({ type: 'BOUTIKA_ENABLE_REMINDERS' });
+        })
+        .catch(() => {});
+    }
+    setReminderPrefs((prev) => ({
+      ...prev,
+      optedOut: false,
+      optedOutAt: undefined,
+    }));
+  };
+
+  const handleRequestNotificationPermission = async () => {
+    const result = await requestSystemNotificationPermission();
+    setNotificationPermission(result);
+    if (result === 'granted') {
+      const evalState = evaluateSubscriptionReminderState({
+        subscription: activeSubscription,
+        trialStatus,
+        today: currentToday,
+        prefs: reminderPrefs,
+      });
+      void syncReminderWithServiceWorker({
+        active: evalState.inRenewalWindow,
+        optedOut: reminderPrefs.optedOut,
+        expirationDate: activeSubscription.expirationDate,
+        daysRemaining: evalState.daysRemaining,
+        boutiqueName: activeBoutique.name,
+        planName: currentPlan.name,
+        lastSentAt: reminderPrefs.lastSentAt,
+      });
+    }
+  };
 
   // Sauvegarde locale différée (500 ms) sans bloquer l'application en cas d'échec
   useEffect(() => {
@@ -2083,25 +2256,40 @@ export default function App() {
     );
   };
 
-  const handleRenewSubscription = (
+  const handleRenewSubscription = async (
     planId: PlanId,
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
-  ) => {
+  ): Promise<{ ok: boolean; text: string }> => {
     const plan = plans.find((p) => p.id === planId) || plans[2];
     const start = todayDate();
-    const rawExp = addDaysIso(plan.durationDays || 30);
-    const exp = plan.id === 'decouverte' ? clampTrialExpirationDate(start, rawExp) : rawExp;
+    const exp = computeCumulativeExpirationDate({
+      currentExpirationDate: activeSubscription.expirationDate,
+      currentStatus: activeSubscription.status,
+      currentPlanId: activeSubscription.planId,
+      newPlanId: plan.id,
+      durationDays: plan.durationDays || 30,
+      today: start,
+    });
 
     if (isCloudMerchantActive && firebaseUser) {
-      void renewCloudSubscription({
-        ownerUid: firebaseUser.uid,
-        boutique: activeBoutique,
-        plan,
-        provider,
-        startDate: start,
-        expirationDate: exp,
-      });
-      return;
+      try {
+        const ref = await renewCloudSubscription({
+          ownerUid: firebaseUser.uid,
+          boutique: activeBoutique,
+          plan,
+          provider,
+          startDate: start,
+        });
+        return {
+          ok: true,
+          text: `Demande de paiement ${ref} envoyée (${plan.name}). L’administrateur activera votre formule après confirmation.`,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          text: formatAuthErrorFr(err),
+        };
+      }
     }
 
     const refPrefix =
@@ -2157,6 +2345,36 @@ export default function App() {
           : m,
       ),
     );
+    return {
+      ok: true,
+      text: `Renouvellement activé en mode local (${reference}).`,
+    };
+  };
+
+  const handleApproveAdminPayment = async (tx: PlatformPaymentRecord): Promise<void> => {
+    if (!firebaseUser || !isCloudAdmin) {
+      throw new Error('Action réservée au compte Google Admin connecté.');
+    }
+    const matchedPlan =
+      (tx.planId ? plans.find((p) => p.id === tx.planId) : undefined) ||
+      plans.find((p) => p.name.trim().toLowerCase() === tx.planName.trim().toLowerCase()) ||
+      plans.find((p) => p.id === 'standard') ||
+      plans[1];
+    const start = todayDate();
+    const exp = addDaysIso(matchedPlan.durationDays || 30);
+    await approveCloudAdminPayment({
+      tx,
+      plans,
+      today: start,
+      expirationDate: exp,
+    });
+  };
+
+  const handleRejectAdminPayment = async (tx: PlatformPaymentRecord): Promise<void> => {
+    if (!firebaseUser || !isCloudAdmin) {
+      throw new Error('Action réservée au compte Google Admin connecté.');
+    }
+    await rejectCloudAdminPayment(tx);
   };
 
   const handleUpdatePlan = (planId: PlanId, patch: Partial<SubscriptionPlan>) => {
@@ -2443,6 +2661,13 @@ export default function App() {
             onUpdateShopLock={setShopLock}
             onLockShopNow={handleLockShopNow}
             onRequestExit={() => requestExit('public')}
+            reminderOptedOut={reminderPrefs.optedOut}
+            inAppReminderVisible={inAppReminderVisible}
+            notificationPermission={notificationPermission}
+            onOptOutReminders={handleOptOutReminders}
+            onEnableReminders={handleEnableReminders}
+            onRequestNotificationPermission={() => void handleRequestNotificationPermission()}
+            onDismissInAppReminder={() => setInAppReminderVisible(false)}
           />
         ))}
 
@@ -2503,6 +2728,8 @@ export default function App() {
           onUpdatePlan={handleUpdatePlan}
           onUpdatePlatformSettings={setPlatformSettings}
           onToggleMerchantStatus={handleToggleMerchantStatus}
+          onApprovePayment={handleApproveAdminPayment}
+          onRejectPayment={handleRejectAdminPayment}
           onBackToPublic={() => setSurface('public')}
         />
       )}
@@ -2521,14 +2748,35 @@ export default function App() {
               : null);
           if (
             !effectiveRelease ||
-            !shouldShowUpdateAlert(APP_VERSION, effectiveRelease, dismissedUpdateVersion)
+            !shouldShowUpdateAlert(APP_VERSION, effectiveRelease, dismissedUpdate)
           ) {
             return null;
           }
+          const handleAcknowledgeUpdate = (
+            action: 'started' | 'dismissed',
+            persistOnly = false,
+          ) => {
+            const record: DismissedUpdateRecord = {
+              version: effectiveRelease.latestAppVersion,
+              url: sanitizeUpdateUrl(effectiveRelease.apkDownloadUrl) ?? '',
+              action,
+              updatedAt: new Date().toISOString(),
+            };
+            safeSave(DISMISSED_UPDATE_STORAGE_KEY, record);
+            if (!persistOnly) {
+              setDismissedUpdate(record);
+            }
+          };
           return (
             <AppUpdateModal
               release={effectiveRelease}
-              onDismiss={() => setDismissedUpdateVersion(effectiveRelease.latestAppVersion)}
+              onAcknowledge={handleAcknowledgeUpdate}
+              onClose={() => {
+                const saved = safeLoad(DISMISSED_UPDATE_STORAGE_KEY, isDismissedUpdateRecord);
+                if (saved) {
+                  setDismissedUpdate(saved);
+                }
+              }}
             />
           );
         })()}

@@ -81,11 +81,36 @@ describe('assistantContext builder & multi-boutique isolation', () => {
 
     const ctx = buildShopAssistantContext(polluted);
     expect(ctx).toContain(INITIAL_BOUTIQUE.name);
-    expect(ctx).toContain('Salimata Crédit');
+    expect(ctx).toContain('Client #');
     expect(ctx).toContain('14 500 F CFA');
+    expect(ctx).not.toContain('Salimata Crédit');
+    expect(ctx).not.toContain('+226 70 11 22 33');
+    expect(ctx).not.toContain(INITIAL_BOUTIQUE.ownerName);
+    expect(ctx).not.toContain(INITIAL_BOUTIQUE.phone);
     expect(ctx).not.toContain('Article Secret Concurrent');
     expect(ctx).not.toContain('Espion Externe');
     expect(ctx).not.toContain('250 000 F CFA');
+  });
+
+  it('redacts phone numbers inside memories and pseudonymizes suppliers', () => {
+    const withPii = makeSnapshot({
+      memories: [
+        {
+          ...INITIAL_MEMORIES[0],
+          id: 'MEM-PII',
+          boutiqueId: INITIAL_BOUTIQUE.id,
+          title: 'Livraison client 70 12 34 56',
+          content: 'Appeler au +226 76 55 44 33 avant passage.',
+          archived: false,
+        },
+      ],
+    });
+    const ctx = buildShopAssistantContext(withPii);
+    expect(ctx).toContain('Fournisseur #1');
+    expect(ctx).toContain('[TÉLÉPHONE MASQUÉ]');
+    expect(ctx).not.toContain('70 12 34 56');
+    expect(ctx).not.toContain('+226 76 55 44 33');
+    expect(ctx).not.toContain(INITIAL_SUPPLIERS[0].phone);
   });
 
   it('handles a completely empty boutique cleanly without NaN or undefined', () => {
@@ -109,9 +134,14 @@ describe('assistantContext builder & multi-boutique isolation', () => {
     expect(ctx).toContain('0 F CFA');
   });
 
-  it('validates assistant API request payload strictly', () => {
+  it('validates assistant API request payload and boutiqueId format strictly', () => {
     expect(validateAssistantPayload(null).ok).toBe(false);
     expect(validateAssistantPayload({ query: '', snapshot: {} }).ok).toBe(false);
+    const badIdSnap = makeSnapshot({
+      boutique: { ...INITIAL_BOUTIQUE, id: '../hack/other' },
+    });
+    expect(validateAssistantPayload({ query: 'Bilan ?', snapshot: badIdSnap }).ok).toBe(false);
+
     const valid = validateAssistantPayload({
       query: 'Analyse mes ventes et dettes clients',
       snapshot: makeSnapshot(),

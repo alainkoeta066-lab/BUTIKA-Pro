@@ -1,5 +1,13 @@
-import React, { useMemo } from 'react';
-import { ArrowUpRight, Bot, Package, ShoppingCart } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowUpRight,
+  BellOff,
+  BellRing,
+  Bot,
+  Clock,
+  Package,
+  ShoppingCart,
+} from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
 import {
   BoutikaExpense,
@@ -9,12 +17,20 @@ import {
   BoutiqueProfile,
   MerchantSection,
   StockMovement,
+  SubscriptionRecord,
 } from '../../types/boutika';
 import {
   buildLast7DaysSalesSeries,
   calculateBoutiqueFinancials,
 } from '../../utils/finance';
 import type { DateKey } from '../../utils/bilan';
+import { subscriptionDaysRemaining } from '../../utils/ownerSecurity';
+import {
+  computeCountdownToEndOfDay,
+  formatCountdownClock,
+  SUBSCRIPTION_REMINDER_WINDOW_DAYS,
+} from '../../utils/subscriptionReminders';
+import { clampTrialExpirationDate, type TrialAccessStatus } from '../../utils/trialLimits';
 import { BoutiqueTrendChart } from './BoutiqueTrendChart';
 
 interface Props {
@@ -25,6 +41,15 @@ interface Props {
   expenses: BoutikaExpense[];
   movements: StockMovement[];
   today: DateKey;
+  subscription?: SubscriptionRecord;
+  trialStatus?: TrialAccessStatus;
+  reminderOptedOut?: boolean;
+  inAppReminderVisible?: boolean;
+  notificationPermission?: 'granted' | 'denied' | 'default' | 'unsupported';
+  onOptOutReminders?: () => void;
+  onEnableReminders?: () => void;
+  onRequestNotificationPermission?: () => void;
+  onDismissInAppReminder?: () => void;
   onNavigate: (section: MerchantSection) => void;
 }
 
@@ -36,8 +61,59 @@ export const MerchantDashboardView: React.FC<Props> = ({
   expenses,
   movements,
   today,
+  subscription,
+  trialStatus,
+  reminderOptedOut = false,
+  inAppReminderVisible = false,
+  notificationPermission = 'unsupported',
+  onOptOutReminders,
+  onEnableReminders,
+  onRequestNotificationPermission,
+  onDismissInAppReminder,
   onNavigate,
 }) => {
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  const isTrialCountdownVisible = Boolean(trialStatus?.isTrial && !trialStatus.expired);
+  const subDaysRemaining = subscription
+    ? subscriptionDaysRemaining(subscription.expirationDate, today)
+    : null;
+  const isRenewalCountdownVisible = Boolean(
+    !trialStatus?.isTrial &&
+      subscription &&
+      subscription.status === 'Actif' &&
+      subDaysRemaining !== null &&
+      subDaysRemaining >= 0 &&
+      subDaysRemaining <= SUBSCRIPTION_REMINDER_WINDOW_DAYS,
+  );
+
+  useEffect(() => {
+    if (!isTrialCountdownVisible && !isRenewalCountdownVisible) return;
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, [isTrialCountdownVisible, isRenewalCountdownVisible]);
+
+  const trialExpirationDate = useMemo(() => {
+    if (!subscription) return '';
+    return clampTrialExpirationDate(subscription.startDate, subscription.expirationDate);
+  }, [subscription]);
+
+  const trialCountdown = useMemo(
+    () =>
+      isTrialCountdownVisible && trialExpirationDate
+        ? computeCountdownToEndOfDay(trialExpirationDate, now)
+        : null,
+    [isTrialCountdownVisible, trialExpirationDate, now],
+  );
+
+  const renewalCountdown = useMemo(
+    () =>
+      isRenewalCountdownVisible && subscription
+        ? computeCountdownToEndOfDay(subscription.expirationDate, now)
+        : null,
+    [isRenewalCountdownVisible, subscription, now],
+  );
+
   const financials = useMemo(
     () => calculateBoutiqueFinancials(sales, products, expenses),
     [sales, products, expenses],
@@ -81,6 +157,177 @@ export const MerchantDashboardView: React.FC<Props> = ({
 
   return (
     <div className="space-y-6">
+      {/* Compte à rebours essai gratuit (uniquement sur le Tableau de bord) */}
+      {isTrialCountdownVisible && trialCountdown && trialStatus && (
+        <section
+          aria-label="Compte à rebours essai gratuit"
+          className="rounded-2xl border p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+          style={{
+            backgroundColor: '#EFF6FF',
+            borderColor: '#93C5FD',
+            color: '#080E1E',
+          }}
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: '#1D4ED8', color: '#FFFFFF' }}
+            >
+              <Clock className="w-5 h-5" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: '#1D4ED8' }}>
+                Essai gratuit (2 jours max) · {trialStatus.todaySalesCount} /{' '}
+                {trialStatus.dailySalesLimit ?? 100} ventes aujourd&apos;hui
+              </p>
+              <p className="text-lg sm:text-xl font-mono font-bold tabular-nums" style={{ color: '#080E1E' }}>
+                {trialCountdown.expired
+                  ? 'Essai arrivé à échéance'
+                  : `Temps restant : ${formatCountdownClock(trialCountdown)}`}
+              </p>
+              <p className="text-xs" style={{ color: '#334155' }}>
+                {trialStatus.salesLimitReached
+                  ? 'Plafond de 100 ventes atteint pour aujourd’hui. Passez à une formule payante pour encaisser sans limite.'
+                  : 'Toutes vos données seront conservées lors du passage vers un abonnement mensuel.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('subscription')}
+            className="px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl shrink-0 self-start lg:self-center"
+            style={{ backgroundColor: '#080E1E', color: '#FFFFFF' }}
+          >
+            Choisir un abonnement
+          </button>
+        </section>
+      )}
+
+      {/* Compte à rebours J-5 avant la fin de l'abonnement + rappel 5h */}
+      {isRenewalCountdownVisible && renewalCountdown && subscription && (
+        <section
+          aria-label="Compte à rebours de renouvellement"
+          className="rounded-2xl border p-4 sm:p-5 space-y-3"
+          style={{
+            backgroundColor: '#FFFBEB',
+            borderColor: '#F59E0B',
+            color: '#080E1E',
+          }}
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                style={{ backgroundColor: '#B45309', color: '#FFFFFF' }}
+              >
+                <Clock className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: '#B45309' }}>
+                  Échéance proche ({subDaysRemaining === 0 ? "expire aujourd'hui" : `J-${subDaysRemaining}`}) · Expiration le {subscription.expirationDate}
+                </p>
+                <p className="text-lg sm:text-xl font-mono font-bold tabular-nums" style={{ color: '#080E1E' }}>
+                  {formatCountdownClock(renewalCountdown)}
+                </p>
+                <p className="text-xs leading-relaxed" style={{ color: '#78350F' }}>
+                  Renouvelez dès maintenant : vos{' '}
+                  <strong>{Math.max(1, subDaysRemaining ?? 0)} jour(s) restant(s)</strong> seront
+                  automatiquement ajoutés à votre nouvelle durée d&apos;abonnement.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigate('subscription')}
+                className="px-4 py-2.5 min-h-[44px] text-xs font-bold rounded-xl"
+                style={{ backgroundColor: '#080E1E', color: '#FFFFFF' }}
+              >
+                Se réabonner (+ jours restants)
+              </button>
+              {!reminderOptedOut && onOptOutReminders && (
+                <button
+                  type="button"
+                  onClick={onOptOutReminders}
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border"
+                  style={{ backgroundColor: '#FFFFFF', borderColor: '#F59E0B', color: '#78350F' }}
+                >
+                  <BellOff className="w-3.5 h-3.5" />
+                  <span>Refuser les rappels</span>
+                </button>
+              )}
+              {reminderOptedOut && onEnableReminders && (
+                <button
+                  type="button"
+                  onClick={onEnableReminders}
+                  className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border"
+                  style={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1', color: '#334155' }}
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span>Réactiver rappels (5h)</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!reminderOptedOut && (
+            <div className="pt-2 border-t border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: '#78350F' }}>
+              <span>
+                {notificationPermission === 'granted'
+                  ? 'Rappels automatiques actifs toutes les 5 heures (même hors de l’application lorsque le navigateur l’autorise).'
+                  : notificationPermission === 'denied'
+                    ? 'Notifications système bloquées sur cet appareil : les rappels s’afficheront ici toutes les 5 heures.'
+                    : 'Activez les alertes système pour recevoir le rappel toutes les 5 heures même si vous n’êtes pas dans l’application.'}
+              </span>
+              {notificationPermission === 'default' && onRequestNotificationPermission && (
+                <button
+                  type="button"
+                  onClick={onRequestNotificationPermission}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg"
+                  style={{ backgroundColor: '#B45309', color: '#FFFFFF' }}
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span>Autoriser les alertes</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {inAppReminderVisible && !reminderOptedOut && (
+            <div
+              className="rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              style={{ backgroundColor: '#FFFFFF', borderColor: '#F59E0B', color: '#080E1E' }}
+            >
+              <span className="font-semibold">
+                Rappel (5h) : pensez à renouveler votre abonnement pour cumuler vos jours restants.
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {onDismissInAppReminder && (
+                  <button
+                    type="button"
+                    onClick={onDismissInAppReminder}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 text-slate-700"
+                  >
+                    Compris
+                  </button>
+                )}
+                {onOptOutReminders && (
+                  <button
+                    type="button"
+                    onClick={onOptOutReminders}
+                    className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-red-700 bg-red-50 border border-red-200"
+                  >
+                    Ne plus rappeler
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Bandeau de bienvenue personnalisé */}
       <div className="rounded-2xl bg-[#080E1E] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-slate-800">
         <div className="space-y-1 min-w-0">

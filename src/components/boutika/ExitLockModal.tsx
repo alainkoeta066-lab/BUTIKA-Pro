@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Lock, LogOut, X } from 'lucide-react';
 import { validateClosingPin, type ShopLockConfig } from '../../utils/shopLock';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   open: boolean;
@@ -25,7 +27,8 @@ export const ExitLockModal: React.FC<Props> = ({
 }) => {
   const [newPin, setNewPin] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
+  const busy = isPending;
 
   if (!open) return null;
 
@@ -34,19 +37,17 @@ export const ExitLockModal: React.FC<Props> = ({
   const handleSetPinAndLock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const check = validateClosingPin(newPin);
-    if (!check.valid) {
-      setError(check.reason || 'Code invalide.');
-      return;
-    }
-    setBusy(true);
     setError(null);
-    try {
-      await onLockWithNewPinAndExit(newPin.trim());
+    const candidate = newPin;
+    await runWithMinDelay('set-pin-lock', async () => {
+      const check = validateClosingPin(candidate);
+      if (!check.valid) {
+        setError(check.reason || 'Code invalide.');
+        return;
+      }
+      await onLockWithNewPinAndExit(candidate.trim());
       setNewPin('');
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   return (
@@ -95,12 +96,22 @@ export const ExitLockModal: React.FC<Props> = ({
             </p>
             <button
               type="button"
-              onClick={onLockAndExit}
-              className="w-full py-3 min-h-[44px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2"
+              disabled={busy}
+              onClick={() => runDelayed('lock-exit', onLockAndExit)}
+              className="w-full py-3 min-h-[44px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-75"
               style={{ backgroundColor: '#080E1E', color: '#FFFFFF' }}
             >
-              <Lock className="w-4 h-4 text-amber-400" />
-              <span>Oui, fermer à clé et {exitLabel}</span>
+              {isPendingKey('lock-exit') ? (
+                <>
+                  <ValidationSpinner size="sm" />
+                  <span>Vérification &amp; verrouillage…</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-4 h-4 text-amber-400" />
+                  <span>Oui, fermer à clé et {exitLabel}</span>
+                </>
+              )}
             </button>
             <button
               type="button"
@@ -152,11 +163,20 @@ export const ExitLockModal: React.FC<Props> = ({
             <button
               type="submit"
               disabled={busy}
-              className="w-full py-3 min-h-[44px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2"
+              className="w-full py-3 min-h-[44px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-75"
               style={{ backgroundColor: '#080E1E', color: '#FFFFFF' }}
             >
-              <Lock className="w-4 h-4 text-amber-400" />
-              <span>{busy ? 'Enregistrement…' : `Fermer à clé et ${exitLabel}`}</span>
+              {isPendingKey('set-pin-lock') ? (
+                <>
+                  <ValidationSpinner size="sm" />
+                  <span>Vérification &amp; fermeture…</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-4 h-4 text-amber-400" />
+                  <span>Fermer à clé et {exitLabel}</span>
+                </>
+              )}
             </button>
             <button
               type="button"

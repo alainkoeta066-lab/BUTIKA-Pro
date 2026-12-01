@@ -29,6 +29,8 @@ import {
   verifyOwnerPassword,
 } from '../../utils/ownerSecurity';
 import { normalizeBfPhone } from '../../utils/whatsapp';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -85,6 +87,7 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
   const [currentPasswordForChange, setCurrentPasswordForChange] = useState('');
   const [showSetupPwd, setShowSetupPwd] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
 
   const normalizedWa = normalizeBfPhone(whatsappPhone);
   const waValid = normalizedWa !== null;
@@ -93,154 +96,171 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
 
   const handleSetupInitialOwner = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPending) return;
     setFeedback(null);
 
-    if (!fullName.trim()) {
-      setFeedback({ type: 'err', text: 'Indiquez le nom complet du propriétaire.' });
-      return;
-    }
-    if (!waValid) {
+    await runWithMinDelay('setup-owner', async () => {
+      if (!fullName.trim()) {
+        setFeedback({ type: 'err', text: 'Indiquez le nom complet du propriétaire.' });
+        return;
+      }
+      if (!waValid) {
+        setFeedback({
+          type: 'err',
+          text: 'Numéro WhatsApp burkinabè invalide (8 chiffres requis, ex. +226 70 12 34 56).',
+        });
+        return;
+      }
+
+      const pwdCheck = validateOwnerPassword(newPassword);
+      if (!pwdCheck.valid) {
+        setFeedback({ type: 'err', text: pwdCheck.reason || 'Mot de passe invalide.' });
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setFeedback({ type: 'err', text: 'Les deux mots de passe ne correspondent pas.' });
+        return;
+      }
+
+      const salt = generateSalt();
+      const hash = await hashOwnerPassword(newPassword, salt);
+      const cleanWa = whatsappPhone.trim();
+
+      onSaveOwnerProfile(
+        {
+          fullName: fullName.trim(),
+          whatsappPhone: cleanWa,
+          secondaryPhone: secondaryPhone.trim(),
+          email: email.trim(),
+          notes: notes.trim(),
+          passwordHash: hash,
+          passwordSalt: salt,
+          updatedAt: today,
+        },
+        cleanWa,
+      );
+
+      setNewPassword('');
+      setConfirmPassword('');
+      setIsUnlocked(true);
       setFeedback({
-        type: 'err',
-        text: 'Numéro WhatsApp burkinabè invalide (8 chiffres requis, ex. +226 70 12 34 56).',
+        type: 'ok',
+        text: 'Espace propriétaire enregistré et protégé par votre mot de passe.',
       });
-      return;
-    }
-
-    const pwdCheck = validateOwnerPassword(newPassword);
-    if (!pwdCheck.valid) {
-      setFeedback({ type: 'err', text: pwdCheck.reason || 'Mot de passe invalide.' });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setFeedback({ type: 'err', text: 'Les deux mots de passe ne correspondent pas.' });
-      return;
-    }
-
-    const salt = generateSalt();
-    const hash = await hashOwnerPassword(newPassword, salt);
-    const cleanWa = whatsappPhone.trim();
-
-    onSaveOwnerProfile(
-      {
-        fullName: fullName.trim(),
-        whatsappPhone: cleanWa,
-        secondaryPhone: secondaryPhone.trim(),
-        email: email.trim(),
-        notes: notes.trim(),
-        passwordHash: hash,
-        passwordSalt: salt,
-        updatedAt: today,
-      },
-      cleanWa,
-    );
-
-    setNewPassword('');
-    setConfirmPassword('');
-    setIsUnlocked(true);
-    setFeedback({
-      type: 'ok',
-      text: 'Espace propriétaire enregistré et protégé par votre mot de passe.',
     });
   };
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPending) return;
     setUnlockError(null);
-    const valid = await verifyOwnerPassword(
-      unlockPassword,
-      ownerProfile.passwordSalt,
-      ownerProfile.passwordHash,
-    );
-    if (!valid) {
-      setUnlockError('Mot de passe incorrect. Réessayez.');
-      return;
-    }
-    setUnlockPassword('');
-    setFullName(ownerProfile.fullName || boutique.ownerName);
-    setWhatsappPhone(ownerProfile.whatsappPhone || digestSettings.recipientPhone || boutique.phone);
-    setSecondaryPhone(ownerProfile.secondaryPhone);
-    setEmail(ownerProfile.email);
-    setNotes(ownerProfile.notes);
-    setIsUnlocked(true);
-    setFeedback(null);
+    await runWithMinDelay('unlock-owner', async () => {
+      const valid = await verifyOwnerPassword(
+        unlockPassword,
+        ownerProfile.passwordSalt,
+        ownerProfile.passwordHash,
+      );
+      if (!valid) {
+        setUnlockError('Mot de passe incorrect. Réessayez.');
+        return;
+      }
+      setUnlockPassword('');
+      setFullName(ownerProfile.fullName || boutique.ownerName);
+      setWhatsappPhone(
+        ownerProfile.whatsappPhone || digestSettings.recipientPhone || boutique.phone,
+      );
+      setSecondaryPhone(ownerProfile.secondaryPhone);
+      setEmail(ownerProfile.email);
+      setNotes(ownerProfile.notes);
+      setIsUnlocked(true);
+      setFeedback(null);
+    });
   };
 
   const handleSaveDetails = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPending) return;
     setFeedback(null);
 
-    if (!fullName.trim()) {
-      setFeedback({ type: 'err', text: 'Indiquez le nom du propriétaire.' });
-      return;
-    }
-    if (!waValid) {
-      setFeedback({
-        type: 'err',
-        text: 'Numéro WhatsApp invalide : saisissez un numéro à 8 chiffres (ex. +226 70 12 34 56).',
-      });
-      return;
-    }
+    runDelayed('save-owner-details', () => {
+      if (!fullName.trim()) {
+        setFeedback({ type: 'err', text: 'Indiquez le nom du propriétaire.' });
+        return;
+      }
+      if (!waValid) {
+        setFeedback({
+          type: 'err',
+          text: 'Numéro WhatsApp invalide : saisissez un numéro à 8 chiffres (ex. +226 70 12 34 56).',
+        });
+        return;
+      }
 
-    const cleanWa = whatsappPhone.trim();
-    onSaveOwnerProfile(
-      {
-        ...ownerProfile,
-        fullName: fullName.trim(),
-        whatsappPhone: cleanWa,
-        secondaryPhone: secondaryPhone.trim(),
-        email: email.trim(),
-        notes: notes.trim(),
-        updatedAt: today,
-      },
-      cleanWa,
-    );
-    setFeedback({
-      type: 'ok',
-      text: 'Informations propriétaire et numéro WhatsApp enregistrés.',
+      const cleanWa = whatsappPhone.trim();
+      onSaveOwnerProfile(
+        {
+          ...ownerProfile,
+          fullName: fullName.trim(),
+          whatsappPhone: cleanWa,
+          secondaryPhone: secondaryPhone.trim(),
+          email: email.trim(),
+          notes: notes.trim(),
+          updatedAt: today,
+        },
+        cleanWa,
+      );
+      setFeedback({
+        type: 'ok',
+        text: 'Informations propriétaire et numéro WhatsApp enregistrés.',
+      });
     });
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPending) return;
     setFeedback(null);
 
-    const currentValid = await verifyOwnerPassword(
-      currentPasswordForChange,
-      ownerProfile.passwordSalt,
-      ownerProfile.passwordHash,
-    );
-    if (!currentValid) {
-      setFeedback({ type: 'err', text: 'Le mot de passe actuel est incorrect.' });
-      return;
-    }
+    await runWithMinDelay('change-owner-pwd', async () => {
+      const currentValid = await verifyOwnerPassword(
+        currentPasswordForChange,
+        ownerProfile.passwordSalt,
+        ownerProfile.passwordHash,
+      );
+      if (!currentValid) {
+        setFeedback({ type: 'err', text: 'Le mot de passe actuel est incorrect.' });
+        return;
+      }
 
-    const check = validateOwnerPassword(newPassword);
-    if (!check.valid) {
-      setFeedback({ type: 'err', text: check.reason || 'Nouveau mot de passe invalide.' });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setFeedback({ type: 'err', text: 'La confirmation du nouveau mot de passe ne correspond pas.' });
-      return;
-    }
+      const check = validateOwnerPassword(newPassword);
+      if (!check.valid) {
+        setFeedback({ type: 'err', text: check.reason || 'Nouveau mot de passe invalide.' });
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setFeedback({
+          type: 'err',
+          text: 'La confirmation du nouveau mot de passe ne correspond pas.',
+        });
+        return;
+      }
 
-    const newSalt = generateSalt();
-    const newHash = await hashOwnerPassword(newPassword, newSalt);
-    onSaveOwnerProfile(
-      {
-        ...ownerProfile,
-        passwordHash: newHash,
-        passwordSalt: newSalt,
-        updatedAt: today,
-      },
-      ownerProfile.whatsappPhone,
-    );
+      const newSalt = generateSalt();
+      const newHash = await hashOwnerPassword(newPassword, newSalt);
+      onSaveOwnerProfile(
+        {
+          ...ownerProfile,
+          passwordHash: newHash,
+          passwordSalt: newSalt,
+          updatedAt: today,
+        },
+        ownerProfile.whatsappPhone,
+      );
 
-    setCurrentPasswordForChange('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setFeedback({ type: 'ok', text: 'Mot de passe propriétaire mis à jour.' });
+      setCurrentPasswordForChange('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setFeedback({ type: 'ok', text: 'Mot de passe propriétaire mis à jour.' });
+    });
   };
 
   return (
@@ -403,10 +423,20 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
           <div className="flex justify-end">
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl"
+              disabled={isPendingKey('setup-owner')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-xl"
             >
-              <Lock className="w-4 h-4" />
-              <span>Enregistrer et sécuriser par mot de passe</span>
+              {isPendingKey('setup-owner') ? (
+                <>
+                  <ValidationSpinner size="sm" />
+                  <span>Vérification &amp; sécurisation…</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-4 h-4" />
+                  <span>Enregistrer et sécuriser par mot de passe</span>
+                </>
+              )}
             </button>
           </div>
         </form>
@@ -456,10 +486,20 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
 
           <button
             type="submit"
-            className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#080E1E] hover:bg-slate-800 rounded-xl"
+            disabled={isPendingKey('unlock-owner')}
+            className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#080E1E] hover:bg-slate-800 disabled:opacity-75 rounded-xl"
           >
-            <Unlock className="w-4 h-4 text-amber-400" />
-            <span>Déverrouiller l’espace propriétaire</span>
+            {isPendingKey('unlock-owner') ? (
+              <>
+                <ValidationSpinner size="sm" />
+                <span>Vérification du mot de passe…</span>
+              </>
+            ) : (
+              <>
+                <Unlock className="w-4 h-4 text-amber-400" />
+                <span>Déverrouiller l’espace propriétaire</span>
+              </>
+            )}
           </button>
         </form>
       )}
@@ -613,9 +653,17 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  className="px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl"
+                  disabled={isPending}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-xl"
                 >
-                  Enregistrer infos &amp; WhatsApp
+                  {isPendingKey('save-owner-details') ? (
+                    <>
+                      <ValidationSpinner size="sm" />
+                      <span>Vérification &amp; enregistrement…</span>
+                    </>
+                  ) : (
+                    <span>Enregistrer infos &amp; WhatsApp</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -704,9 +752,17 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 />
                 <button
                   type="submit"
-                  className="w-full py-2 min-h-[40px] text-xs font-semibold text-white bg-[#080E1E] hover:bg-slate-800 rounded-lg"
+                  disabled={isPending}
+                  className="w-full py-2 min-h-[40px] text-xs font-semibold text-white bg-[#080E1E] hover:bg-slate-800 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
                 >
-                  Mettre à jour le mot de passe
+                  {isPendingKey('change-owner-pwd') ? (
+                    <>
+                      <ValidationSpinner size="xs" />
+                      <span>Vérification &amp; mise à jour…</span>
+                    </>
+                  ) : (
+                    <span>Mettre à jour le mot de passe</span>
+                  )}
                 </button>
               </form>
             </div>

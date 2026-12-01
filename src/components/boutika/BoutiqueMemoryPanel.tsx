@@ -23,6 +23,8 @@ import {
   BoutiqueSupplier,
 } from '../../types/boutika';
 import { calculateBoutiqueFinancials } from '../../utils/finance';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -74,6 +76,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editContent, setEditContent] = useState('');
+  const { isPending, isPendingKey, runDelayed } = useDelayedValidation();
 
   const scopedMemories = useMemo(
     () => memories.filter((m) => m.boutiqueId === boutique.id),
@@ -104,28 +107,36 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (activeTab === 'commercial' || !newTitle.trim() || !newContent.trim()) return;
-    onAddMemory({
-      category: activeTab,
+    if (isPending || activeTab === 'commercial' || !newTitle.trim() || !newContent.trim()) return;
+    const categoryToAdd = activeTab;
+    const payload = {
+      category: categoryToAdd,
       title: newTitle.trim(),
       content: newContent.trim(),
-      fileName: activeTab === 'documentary' ? docFileName.trim() || 'document.pdf' : undefined,
-      fileType: activeTab === 'documentary' ? docFileType : undefined,
+      fileName: categoryToAdd === 'documentary' ? docFileName.trim() || 'document.pdf' : undefined,
+      fileType: categoryToAdd === 'documentary' ? docFileType : undefined,
+    };
+    runDelayed('create-memory', () => {
+      onAddMemory(payload);
+      setNewTitle('');
+      setNewContent('');
     });
-    setNewTitle('');
-    setNewContent('');
   };
 
   const startEdit = (entry: BoutiqueMemoryEntry) => {
+    if (isPending) return;
     setEditingId(entry.id);
     setEditTitle(entry.title);
     setEditContent(entry.content);
   };
 
   const saveEdit = (id: string) => {
-    if (!editTitle.trim() || !editContent.trim()) return;
-    onUpdateMemory(id, { title: editTitle.trim(), content: editContent.trim() });
-    setEditingId(null);
+    if (isPending || !editTitle.trim() || !editContent.trim()) return;
+    const patch = { title: editTitle.trim(), content: editContent.trim() };
+    runDelayed(`edit-memory-${id}`, () => {
+      onUpdateMemory(id, patch);
+      setEditingId(null);
+    });
   };
 
   return (
@@ -358,14 +369,24 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
 
               <button
                 type="submit"
-                className="w-full py-2.5 min-h-[42px] text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg inline-flex items-center justify-center gap-1.5"
+                disabled={isPendingKey('create-memory')}
+                className="w-full py-2.5 min-h-[42px] text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-1.5"
               >
-                <Plus className="w-4 h-4" />
-                <span>
-                  {activeTab === 'documentary'
-                    ? 'Enregistrer le document (Démo)'
-                    : 'Enregistrer dans la mémoire'}
-                </span>
+                {isPendingKey('create-memory') ? (
+                  <>
+                    <ValidationSpinner size="sm" />
+                    <span>Vérification &amp; enregistrement…</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-4 h-4" />
+                    <span>
+                      {activeTab === 'documentary'
+                        ? 'Enregistrer le document (Démo)'
+                        : 'Enregistrer dans la mémoire'}
+                    </span>
+                  </>
+                )}
               </button>
 
               <p className="text-[11px] text-slate-500 leading-relaxed">
@@ -411,16 +432,27 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
+                            disabled={isPending}
                             onClick={() => saveEdit(entry.id)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-600 rounded-lg disabled:opacity-75"
                           >
-                            <Check className="w-3.5 h-3.5" />
-                            <span>Enregistrer</span>
+                            {isPendingKey(`edit-memory-${entry.id}`) ? (
+                              <>
+                                <ValidationSpinner size="xs" />
+                                <span>Validation…</span>
+                              </>
+                            ) : (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Enregistrer</span>
+                              </>
+                            )}
                           </button>
                           <button
                             type="button"
+                            disabled={isPending}
                             onClick={() => setEditingId(null)}
-                            className="px-3 py-1.5 text-xs font-medium text-slate-600 border border-slate-300 rounded-lg"
+                            className="px-3 py-1.5 text-xs font-medium text-slate-600 border border-slate-300 rounded-lg disabled:opacity-40"
                           >
                             Annuler
                           </button>

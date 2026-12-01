@@ -10,6 +10,8 @@ import {
   BoutiqueProfile,
   PaymentMethodBF,
 } from '../../types/boutika';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 /* ── 6. COMMANDES ── */
 export const OrdersView: React.FC<{
@@ -33,6 +35,7 @@ export const OrdersView: React.FC<{
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodBF>(
     boutique.acceptedPayments[0] || 'Orange Money',
   );
+  const { isPending, isPendingKey, runDelayed } = useDelayedValidation();
 
   const visible = useMemo(
     () => (filterStatus === 'Toutes' ? orders : orders.filter((o) => o.status === filterStatus)),
@@ -41,18 +44,22 @@ export const OrdersView: React.FC<{
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPending) return;
     const targetPid = productId || products[0]?.id;
     if (!clientName.trim() || !targetPid) return;
-    onCreateOrder({
+    const payload = {
       clientName: clientName.trim(),
       clientPhone: clientPhone.trim() || '+226',
       productId: targetPid,
       quantity: Math.max(1, Math.floor(Number(quantity) || 1)),
       paymentMethod,
+    };
+    runDelayed('create-order', () => {
+      onCreateOrder(payload);
+      setClientName('');
+      setClientPhone('+226 ');
+      setQuantity('1');
     });
-    setClientName('');
-    setClientPhone('+226 ');
-    setQuantity('1');
   };
 
   return (
@@ -129,10 +136,20 @@ export const OrdersView: React.FC<{
 
         <button
           type="submit"
-          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg inline-flex items-center justify-center gap-2"
+          disabled={isPendingKey('create-order')}
+          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
         >
-          <Plus className="w-4 h-4" />
-          <span>Créer la commande</span>
+          {isPendingKey('create-order') ? (
+            <>
+              <ValidationSpinner size="sm" />
+              <span>Vérification &amp; validation…</span>
+            </>
+          ) : (
+            <>
+              <Plus className="w-4 h-4" />
+              <span>Créer la commande</span>
+            </>
+          )}
         </button>
       </form>
 
@@ -181,19 +198,31 @@ export const OrdersView: React.FC<{
                 <span className="font-mono text-base font-bold text-blue-600 tabular-nums">
                   {formatFCFA(order.total)}
                 </span>
-                <select
-                  value={order.status}
-                  onChange={(e) =>
-                    onUpdateOrderStatus(order.id, e.target.value as BoutikaOrder['status'])
-                  }
-                  aria-label="Statut de commande"
-                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-slate-50 text-[#080E1E]"
-                >
-                  <option value="En attente">En attente</option>
-                  <option value="En préparation">En préparation</option>
-                  <option value="Livrée">Livrée</option>
-                  <option value="Annulée">Annulée</option>
-                </select>
+                <div className="inline-flex items-center gap-2">
+                  {isPendingKey(`order-status-${order.id}`) && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700">
+                      <ValidationSpinner size="xs" />
+                      <span>Vérification…</span>
+                    </span>
+                  )}
+                  <select
+                    value={order.status}
+                    disabled={isPending}
+                    onChange={(e) => {
+                      const nextStatus = e.target.value as BoutikaOrder['status'];
+                      runDelayed(`order-status-${order.id}`, () =>
+                        onUpdateOrderStatus(order.id, nextStatus),
+                      );
+                    }}
+                    aria-label="Statut de commande"
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-slate-50 text-[#080E1E] disabled:opacity-60"
+                  >
+                    <option value="En attente">En attente</option>
+                    <option value="En préparation">En préparation</option>
+                    <option value="Livrée">Livrée</option>
+                    <option value="Annulée">Annulée</option>
+                  </select>
+                </div>
               </div>
             </div>
           ))}
@@ -216,6 +245,7 @@ export const ClientsView: React.FC<{
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('+226 ');
   const [city, setCity] = useState('Ouagadougou');
+  const { isPending, isPendingKey, runDelayed } = useDelayedValidation();
 
   const debtsSummary = useMemo(() => summarizeClientDebts(clients, []), [clients]);
 
@@ -234,28 +264,35 @@ export const ClientsView: React.FC<{
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    onAddClient({
+    if (isPending || !name.trim()) return;
+    const payload = {
       name: name.trim(),
       phone: phone.trim() || '+226',
       city: city.trim() || 'Ouagadougou',
+    };
+    runDelayed('add-client', () => {
+      onAddClient(payload);
+      setName('');
+      setPhone('+226 ');
     });
-    setName('');
-    setPhone('+226 ');
   };
 
   const startRepayment = (c: BoutikaClient) => {
+    if (isPending) return;
     setRepayingClientId(c.id);
     setRepayAmount(String(c.creditBalance ?? 0));
   };
 
   const confirmRepayment = (clientId: string) => {
+    if (isPending) return;
     const amt = Math.max(0, Math.round(Number(repayAmount) || 0));
-    if (amt > 0) {
-      onRecordCreditRepayment?.(clientId, amt);
-    }
-    setRepayingClientId(null);
-    setRepayAmount('');
+    runDelayed(`repay-${clientId}`, () => {
+      if (amt > 0) {
+        onRecordCreditRepayment?.(clientId, amt);
+      }
+      setRepayingClientId(null);
+      setRepayAmount('');
+    });
   };
 
   return (
@@ -295,10 +332,20 @@ export const ClientsView: React.FC<{
         </div>
         <button
           type="submit"
-          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg inline-flex items-center justify-center gap-2"
+          disabled={isPendingKey('add-client')}
+          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
         >
-          <UserPlus className="w-4 h-4" />
-          <span>Enregistrer le client</span>
+          {isPendingKey('add-client') ? (
+            <>
+              <ValidationSpinner size="sm" />
+              <span>Vérification &amp; enregistrement…</span>
+            </>
+          ) : (
+            <>
+              <UserPlus className="w-4 h-4" />
+              <span>Enregistrer le client</span>
+            </>
+          )}
         </button>
       </form>
 
@@ -396,16 +443,25 @@ export const ClientsView: React.FC<{
                             />
                             <button
                               type="button"
+                              disabled={isPending}
                               onClick={() => confirmRepayment(c.id)}
-                              className="px-3 py-1.5 text-xs font-semibold rounded-lg"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg disabled:opacity-75"
                               style={{ backgroundColor: '#15803D', color: '#FFFFFF' }}
                             >
-                              Valider
+                              {isPendingKey(`repay-${c.id}`) ? (
+                                <>
+                                  <ValidationSpinner size="xs" />
+                                  <span>Validation…</span>
+                                </>
+                              ) : (
+                                <span>Valider</span>
+                              )}
                             </button>
                             <button
                               type="button"
+                              disabled={isPending}
                               onClick={() => setRepayingClientId(null)}
-                              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300"
+                              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 disabled:opacity-40"
                             >
                               Annuler
                             </button>
@@ -476,12 +532,17 @@ export const ClientsView: React.FC<{
                                   />
                                   <button
                                     type="button"
+                                    disabled={isPending}
                                     onClick={() => confirmRepayment(c.id)}
                                     aria-label="Confirmer l'encaissement"
-                                    className="p-1.5 rounded"
+                                    className="p-1.5 rounded inline-flex items-center justify-center disabled:opacity-75"
                                     style={{ backgroundColor: '#15803D', color: '#FFFFFF' }}
                                   >
-                                    <Check className="w-3.5 h-3.5" />
+                                    {isPendingKey(`repay-${c.id}`) ? (
+                                      <ValidationSpinner size="xs" />
+                                    ) : (
+                                      <Check className="w-3.5 h-3.5" />
+                                    )}
                                   </button>
                                 </div>
                               ) : (
@@ -520,19 +581,23 @@ export const ExpensesView: React.FC<{
   const [label, setLabel] = useState('');
   const [category, setCategory] = useState('Transport & Livraison');
   const [amount, setAmount] = useState('2500');
+  const { isPendingKey, runDelayed } = useDelayedValidation();
 
   const totalExpenses = useMemo(() => expenses.reduce((a, e) => a + e.amount, 0), [expenses]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!label.trim()) return;
-    onAddExpense({
+    if (isPendingKey('add-expense') || !label.trim()) return;
+    const payload = {
       label: label.trim(),
       category,
       amount: Math.max(0, Number(amount) || 0),
+    };
+    runDelayed('add-expense', () => {
+      onAddExpense(payload);
+      setLabel('');
+      setAmount('2500');
     });
-    setLabel('');
-    setAmount('2500');
   };
 
   return (
@@ -580,10 +645,20 @@ export const ExpensesView: React.FC<{
         </div>
         <button
           type="submit"
-          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg inline-flex items-center justify-center gap-2"
+          disabled={isPendingKey('add-expense')}
+          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
         >
-          <Plus className="w-4 h-4" />
-          <span>Ajouter la dépense</span>
+          {isPendingKey('add-expense') ? (
+            <>
+              <ValidationSpinner size="sm" />
+              <span>Vérification &amp; enregistrement…</span>
+            </>
+          ) : (
+            <>
+              <Plus className="w-4 h-4" />
+              <span>Ajouter la dépense</span>
+            </>
+          )}
         </button>
       </form>
 

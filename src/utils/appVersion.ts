@@ -128,20 +128,50 @@ export function evaluateReleasePublishConfig(params: {
   };
 }
 
+export const DISMISSED_UPDATE_STORAGE_KEY = 'boutika-dismissed-update-v1';
+
+export interface DismissedUpdateRecord {
+  version: string;
+  url: string;
+  action: 'started' | 'dismissed';
+  updatedAt: string;
+}
+
+export function isDismissedUpdateRecord(u: unknown): u is DismissedUpdateRecord {
+  if (typeof u !== 'object' || u === null || Array.isArray(u)) return false;
+  const r = u as Record<string, unknown>;
+  return (
+    typeof r.version === 'string' &&
+    r.version.trim().length > 0 &&
+    typeof r.url === 'string' &&
+    (r.action === 'started' || r.action === 'dismissed') &&
+    typeof r.updatedAt === 'string'
+  );
+}
+
 export function shouldShowUpdateAlert(
   currentVersion: string,
   release: AppReleaseInfo | null | undefined,
-  dismissedVersion?: string | null,
+  dismissed?: string | DismissedUpdateRecord | null,
 ): boolean {
   if (!release) return false;
   if (!isUpdateAvailable(currentVersion, release.latestAppVersion)) return false;
-  if (sanitizeUpdateUrl(release.apkDownloadUrl) === null) return false;
-  if (
-    typeof dismissedVersion === 'string' &&
-    dismissedVersion.trim() &&
-    compareSemver(dismissedVersion, release.latestAppVersion) >= 0
-  ) {
-    return false;
+  const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
+  if (safeUrl === null) return false;
+
+  if (typeof dismissed === 'string') {
+    if (dismissed.trim() && compareSemver(dismissed, release.latestAppVersion) >= 0) {
+      return false;
+    }
+  } else if (dismissed && isDismissedUpdateRecord(dismissed)) {
+    const sameOrNewerVersion = compareSemver(dismissed.version, release.latestAppVersion) >= 0;
+    const newerVersionPublished = compareSemver(release.latestAppVersion, dismissed.version) > 0;
+    const urlChangedForSameVersion =
+      compareSemver(release.latestAppVersion, dismissed.version) === 0 &&
+      dismissed.url !== safeUrl;
+    if (sameOrNewerVersion && !newerVersionPublished && !urlChangedForSameVersion) {
+      return false;
+    }
   }
   return true;
 }

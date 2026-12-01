@@ -225,11 +225,12 @@
         "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "date": { "type": "string", "maxLength": 24 },
+        "planId": { "type": "string", "enum": ["decouverte", "standard", "premium", "business"] },
         "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "amountFCFA": { "type": "number" },
         "provider": { "type": "string", "enum": ["Orange Money", "Moov Money", "Agrégateur UEMOA"] },
         "reference": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "status": { "type": "string", "enum": ["Confirmé (Démo)", "En attente", "Échoué"] },
+        "status": { "type": "string", "enum": ["Confirmé (Démo)", "Confirmé", "En attente", "Échoué"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "boutiqueId", "ownerUid", "date", "planName", "amountFCFA", "provider", "reference", "status", "createdAt"]
@@ -241,15 +242,17 @@
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "boutiqueName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "planId": { "type": "string", "enum": ["decouverte", "standard", "premium", "business"] },
         "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "amountFCFA": { "type": "number" },
         "provider": { "type": "string", "enum": ["Orange Money", "Moov Money", "Agrégateur UEMOA"] },
         "reference": { "type": "string", "minLength": 2, "maxLength": 80 },
         "date": { "type": "string", "maxLength": 24 },
-        "status": { "type": "string", "enum": ["Confirmé (Démo)", "En attente", "Suspendu"] },
+        "status": { "type": "string", "enum": ["Confirmé (Démo)", "Confirmé", "En attente", "Suspendu", "Refusé"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "boutiqueId", "ownerUid", "boutiqueName", "ownerName", "planName", "amountFCFA", "provider", "reference", "date", "status", "createdAt"]

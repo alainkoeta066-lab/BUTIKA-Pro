@@ -25,6 +25,12 @@ function safeNonNegInt(u: unknown): number {
   return typeof u === 'number' && Number.isFinite(u) && u >= 0 ? Math.round(u) : 0;
 }
 
+const BOUTIQUE_ID_PATTERN = /^[a-zA-Z0-9_-]{1,80}$/;
+
+function redactPiiPhones(text: string): string {
+  return text.replace(/(?:\+?\d[\d\s.-]{6,}\d)/g, '[TÉLÉPHONE MASQUÉ]');
+}
+
 export function validateAssistantPayload(body: unknown): ValidateAssistantResult {
   if (!isRecord(body)) {
     return { ok: false, error: 'Corps de requête JSON invalide.' };
@@ -42,6 +48,9 @@ export function validateAssistantPayload(body: unknown): ValidateAssistantResult
   const boutiqueName = typeof snap.boutique.name === 'string' ? snap.boutique.name.trim() : '';
   if (!boutiqueId || !boutiqueName) {
     return { ok: false, error: 'Identifiant ou nom de boutique manquant.' };
+  }
+  if (!BOUTIQUE_ID_PATTERN.test(boutiqueId)) {
+    return { ok: false, error: 'Identifiant de boutique invalide.' };
   }
 
   const today =
@@ -124,6 +133,39 @@ export function buildShopAssistantContext(snap: ShopSnapshot): string {
   const suppliers = snap.suppliers.filter((s) => s.boutiqueId === bId);
   const memories = snap.memories.filter((m) => m.boutiqueId === bId && !m.archived);
 
+  const clientAliases = new Map<string, string>();
+  let clientCounter = 0;
+  const getClientPseudonym = (rawName: string | undefined): string => {
+    const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
+    const lowered = trimmed.toLowerCase();
+    if (!trimmed || lowered === 'client comptoir' || lowered === 'client de passage') {
+      return 'Client comptoir';
+    }
+    const existing = clientAliases.get(lowered);
+    if (existing) return existing;
+    clientCounter += 1;
+    const alias = `Client #${clientCounter}`;
+    clientAliases.set(lowered, alias);
+    return alias;
+  };
+
+  for (const c of clients) {
+    getClientPseudonym(c.name);
+  }
+
+  const supplierAliases = new Map<string, string>();
+  let supplierCounter = 0;
+  const getSupplierPseudonym = (rawName: string | undefined): string => {
+    const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
+    const key = trimmed.toLowerCase() || `fournisseur-${supplierCounter + 1}`;
+    const existing = supplierAliases.get(key);
+    if (existing) return existing;
+    supplierCounter += 1;
+    const alias = `Fournisseur #${supplierCounter}`;
+    supplierAliases.set(key, alias);
+    return alias;
+  };
+
   const dayBilan = computeBilan({ kind: 'day', date: snap.today }, { sales, expenses, products });
   const parts = snap.today.split('-').map(Number);
   const monthBilan = computeBilan(
@@ -144,9 +186,9 @@ export function buildShopAssistantContext(snap: ShopSnapshot): string {
   );
 
   const sections: string[] = [
-    `=== PROFIL BOUTIQUE ===`,
+    `=== PROFIL BOUTIQUE (DONNÉES PERSONNELLES PSEUDONYMISÉES) ===`,
     `Boutique : ${snap.boutique.name} (ID ${bId}) · Ville : ${snap.boutique.city || 'Non précisée'} · Catégorie : ${snap.boutique.category}`,
-    `Propriétaire : ${snap.ownerProfile?.fullName || snap.boutique.ownerName} · Tél/WhatsApp : ${snap.ownerProfile?.whatsappPhone || snap.boutique.phone}`,
+    `Propriétaire : [Identité et téléphone masqués pour confidentialité]`,
     `Horaires : ${snap.boutique.openingHours || 'Non précisés'} · Paiements : ${snap.boutique.acceptedPayments.join(', ')}`,
     `Abonnement : ${snap.plan.name} (${snap.subscription.status}, expire le ${snap.subscription.expirationDate})`,
     `Date du jour : ${snap.today}`,
@@ -174,14 +216,14 @@ export function buildShopAssistantContext(snap: ShopSnapshot): string {
       ? 'Aucune rupture ou alerte.'
       : lowStockProducts.map((p) => `- ${p.name} : ${safeNonNegInt(p.quantity)} restant(s)`).join('\n'),
     ``,
-    `=== CLIENTS & CRÉDITS (${clients.length}) ===`,
+    `=== CLIENTS & CRÉDITS PSEUDONYMISÉS (${clients.length}) ===`,
     clients.length === 0
       ? 'Aucun client enregistré.'
       : clients
           .slice(0, 60)
           .map(
             (c) =>
-              `- ${c.name} (${c.phone}, ${c.city}) : ${safeNonNegInt(c.ordersCount)} achat(s), cumul ${formatFCFA(c.totalSpent)}, dette actuelle ${formatFCFA(safeNonNegInt(c.creditBalance))}, dernière visite ${c.lastVisit}`,
+              `- ${getClientPseudonym(c.name)} : ${safeNonNegInt(c.ordersCount)} achat(s), cumul ${formatFCFA(c.totalSpent)}, dette actuelle ${formatFCFA(safeNonNegInt(c.creditBalance))}, dernière visite ${c.lastVisit}`,
           )
           .join('\n'),
     ``,
@@ -192,7 +234,7 @@ export function buildShopAssistantContext(snap: ShopSnapshot): string {
           .slice(0, 40)
           .map(
             (s) =>
-              `- #${s.id} (${s.createdAt}, ${s.status}) · ${s.clientName} · ${s.paymentMethod} · Total ${formatFCFA(s.total)}${s.paymentMethod === 'Crédit client' ? ` (payé ${formatFCFA(safeNonNegInt(s.paidAmount))}, reste dû ${formatFCFA(safeNonNegInt(s.creditRemaining ?? s.total))})` : ''} · Articles : ${s.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}`,
+              `- #${s.id} (${s.createdAt}, ${s.status}) · ${getClientPseudonym(s.clientName)} · ${s.paymentMethod} · Total ${formatFCFA(s.total)}${s.paymentMethod === 'Crédit client' ? ` (payé ${formatFCFA(safeNonNegInt(s.paidAmount))}, reste dû ${formatFCFA(safeNonNegInt(s.creditRemaining ?? s.total))})` : ''} · Articles : ${s.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}`,
           )
           .join('\n'),
     ``,
@@ -203,7 +245,7 @@ export function buildShopAssistantContext(snap: ShopSnapshot): string {
           .slice(0, 30)
           .map(
             (o) =>
-              `- #${o.id} (${o.status}, ${o.createdAt}) · ${o.clientName} (${o.clientPhone}) : ${formatFCFA(o.total)} (${o.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')})`,
+              `- #${o.id} (${o.status}, ${o.createdAt}) · ${getClientPseudonym(o.clientName)} : ${formatFCFA(o.total)} (${o.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')})`,
           )
           .join('\n'),
     ``,
@@ -212,7 +254,7 @@ export function buildShopAssistantContext(snap: ShopSnapshot): string {
       ? 'Aucune dépense.'
       : expenses
           .slice(0, 30)
-          .map((e) => `- ${e.date} · ${e.label} [${e.category}] : ${formatFCFA(e.amount)}`)
+          .map((e) => `- ${e.date} · ${redactPiiPhones(e.label)} [${e.category}] : ${formatFCFA(e.amount)}`)
           .join('\n'),
     ``,
     `=== MOUVEMENTS STOCK RÉCENTS (${movements.length}) ===`,
@@ -220,19 +262,22 @@ export function buildShopAssistantContext(snap: ShopSnapshot): string {
       ? 'Aucun mouvement.'
       : movements
           .slice(0, 25)
-          .map((m) => `- ${m.createdAt} · ${m.type} · ${m.productName} (${m.quantityDelta > 0 ? '+' : ''}${m.quantityDelta}) · ${m.reason}`)
+          .map((m) => `- ${m.createdAt} · ${m.type} · ${m.productName} (${m.quantityDelta > 0 ? '+' : ''}${m.quantityDelta}) · ${redactPiiPhones(m.reason)}`)
           .join('\n'),
     ``,
-    `=== FOURNISSEURS (${suppliers.length}) & MÉMOIRE (${memories.length}) ===`,
+    `=== FOURNISSEURS PSEUDONYMISÉS (${suppliers.length}) & MÉMOIRE (${memories.length}) ===`,
     suppliers.length === 0
       ? 'Fournisseurs : aucun.'
       : suppliers
           .slice(0, 15)
-          .map((s) => `- ${s.name} (${s.city}, ${s.phone}) · ${s.specialty} · dernier : ${s.lastProductDelivered}`)
+          .map((s) => `- ${getSupplierPseudonym(s.name)} · ${s.specialty} · dernier : ${s.lastProductDelivered}`)
           .join('\n'),
     memories.length === 0
       ? 'Mémoire : aucune règle ou note.'
-      : memories.slice(0, 20).map((m) => `- [${m.category}] ${m.title} : ${m.content}`).join('\n'),
+      : memories
+          .slice(0, 20)
+          .map((m) => `- [${m.category}] ${redactPiiPhones(m.title)} : ${redactPiiPhones(m.content)}`)
+          .join('\n'),
   ];
 
   return sections.join('\n');

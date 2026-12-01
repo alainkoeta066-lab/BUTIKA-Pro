@@ -115,7 +115,12 @@ export const QuickAccessFab: React.FC<Props> = ({
     onSendToAssistant(cleaned);
   };
 
-  const noAiMode = !isOnline;
+  const noAiMode = !isOnline || quotaExhausted || isDemo;
+  const noAiLabel = !isOnline
+    ? 'Mode sans IA : commandes structurées disponibles hors ligne'
+    : isDemo
+      ? 'Mode local : outils structurés actifs (Google requis pour IA en ligne)'
+      : 'Quota IA atteint : outils structurés locaux disponibles';
 
   return (
     <>
@@ -195,7 +200,7 @@ export const QuickAccessFab: React.FC<Props> = ({
                 </h2>
                 {noAiMode && (
                   <p className="text-[11px] font-semibold" style={{ color: '#B45309' }}>
-                    Mode sans IA : commandes structurées disponibles hors ligne
+                    {noAiLabel}
                   </p>
                 )}
               </div>

@@ -10,6 +10,7 @@ import {
   sanitizeUpdateUrl,
   suggestNextPatchVersion,
 } from '../../utils/appVersion';
+import { DEFAULT_DAILY_AI_QUOTAS } from '../../utils/aiQuotas';
 import {
   AdminMerchantRecord,
   AiPlatformSettings,
@@ -18,6 +19,8 @@ import {
   SubscriptionPlan,
   UnsupportedQuestionEntry,
 } from '../../types/boutika';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   plans: SubscriptionPlan[];
@@ -40,6 +43,8 @@ interface Props {
   onUpdatePlan: (planId: PlanId, patch: Partial<SubscriptionPlan>) => void;
   onUpdatePlatformSettings: (next: AiPlatformSettings) => void;
   onToggleMerchantStatus: (merchantId: string) => void;
+  onApprovePayment?: (tx: PlatformPaymentRecord) => Promise<void>;
+  onRejectPayment?: (tx: PlatformPaymentRecord) => Promise<void>;
   onBackToPublic: () => void;
 }
 
@@ -71,6 +76,8 @@ export const AdminConsoleView: React.FC<Props> = ({
   onUpdatePlan,
   onUpdatePlatformSettings,
   onToggleMerchantStatus,
+  onApprovePayment,
+  onRejectPayment,
   onBackToPublic,
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -78,8 +85,11 @@ export const AdminConsoleView: React.FC<Props> = ({
   const [formDirty, setFormDirty] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
-  const [publishingConfig, setPublishingConfig] = useState(false);
   const [copiedQuestions, setCopiedQuestions] = useState(false);
+  const [paymentActionError, setPaymentActionError] = useState<string | null>(null);
+  const [paymentActionNotice, setPaymentActionNotice] = useState<string | null>(null);
+  const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
+  const publishingConfig = isPendingKey('publish-config');
 
   useEffect(() => {
     if (!formDirty) {
@@ -101,56 +111,56 @@ export const AdminConsoleView: React.FC<Props> = ({
   );
 
   const handlePublishSettingsAndRelease = async () => {
+    if (isPending) return;
     setPublishError(null);
     setSavedNotice(null);
 
-    const evaluation = evaluateReleasePublishConfig({
-      currentAppVersion: APP_VERSION,
-      draftVersion: settingsForm.latestAppVersion,
-      draftUrl: settingsForm.apkDownloadUrl,
-    });
+    await runWithMinDelay('publish-config', async () => {
+      const evaluation = evaluateReleasePublishConfig({
+        currentAppVersion: APP_VERSION,
+        draftVersion: settingsForm.latestAppVersion,
+        draftUrl: settingsForm.apkDownloadUrl,
+      });
 
-    if (!evaluation.ok) {
-      setPublishError(evaluation.error || 'Lien de mise à jour invalide.');
-      return;
-    }
-
-    const resolvedForm: AiPlatformSettings = {
-      ...settingsForm,
-      latestAppVersion: evaluation.normalizedVersion,
-      apkDownloadUrl: evaluation.normalizedUrl,
-    };
-
-    setSettingsForm(resolvedForm);
-    onUpdatePlatformSettings(resolvedForm);
-
-    if (!isCloudAdmin || !onSaveCloudConfig) {
-      setFormDirty(false);
-      setPublishError(
-        'Connectez-vous d’abord avec le compte Google Admin (alainkoeta066@gmail.com) ci-dessus pour envoyer la mise à jour vers tous les téléphones.',
-      );
-      return;
-    }
-
-    setPublishingConfig(true);
-    try {
-      await onSaveCloudConfig(plans, resolvedForm);
-      setFormDirty(false);
-      if (resolvedForm.apkDownloadUrl) {
-        setSavedNotice(
-          evaluation.autoBumped
-            ? `Mise à jour v${resolvedForm.latestAppVersion} publiée vers tous les appareils (version passée automatiquement au-dessus de v${APP_VERSION} pour déclencher l'alerte).`
-            : `Mise à jour v${resolvedForm.latestAppVersion} publiée vers tous les appareils.`,
-        );
-      } else {
-        setSavedNotice('Configuration Cloud synchronisée.');
+      if (!evaluation.ok) {
+        setPublishError(evaluation.error || 'Lien de mise à jour invalide.');
+        return;
       }
-      window.setTimeout(() => setSavedNotice(null), 5000);
-    } catch (err) {
-      setPublishError(formatAuthErrorFr(err));
-    } finally {
-      setPublishingConfig(false);
-    }
+
+      const resolvedForm: AiPlatformSettings = {
+        ...settingsForm,
+        latestAppVersion: evaluation.normalizedVersion,
+        apkDownloadUrl: evaluation.normalizedUrl,
+      };
+
+      setSettingsForm(resolvedForm);
+      onUpdatePlatformSettings(resolvedForm);
+
+      if (!isCloudAdmin || !onSaveCloudConfig) {
+        setFormDirty(false);
+        setPublishError(
+          'Connectez-vous d’abord avec le compte Google Admin (alainkoeta066@gmail.com) ci-dessus pour envoyer la mise à jour vers tous les téléphones.',
+        );
+        return;
+      }
+
+      try {
+        await onSaveCloudConfig(plans, resolvedForm);
+        setFormDirty(false);
+        if (resolvedForm.apkDownloadUrl) {
+          setSavedNotice(
+            evaluation.autoBumped
+              ? `Mise à jour v${resolvedForm.latestAppVersion} publiée vers tous les appareils (version passée automatiquement au-dessus de v${APP_VERSION} pour déclencher l'alerte).`
+              : `Mise à jour v${resolvedForm.latestAppVersion} publiée vers tous les appareils.`,
+          );
+        } else {
+          setSavedNotice('Configuration Cloud synchronisée.');
+        }
+        window.setTimeout(() => setSavedNotice(null), 5000);
+      } catch (err) {
+        setPublishError(formatAuthErrorFr(err));
+      }
+    });
   };
 
   const handleCopyUnsupported = async () => {
@@ -187,6 +197,37 @@ export const AdminConsoleView: React.FC<Props> = ({
     if (status === 'Actif') return '#22C55E';
     if (status === 'Suspendu' || status === 'Expiré') return '#EF4444';
     return '#F59E0B';
+  };
+
+  const paymentStatusColor = (status: PlatformPaymentRecord['status']): string => {
+    if (status === 'Confirmé' || status === 'Confirmé (Démo)') return '#22C55E';
+    if (status === 'Refusé' || status === 'Suspendu') return '#EF4444';
+    return '#F59E0B';
+  };
+
+  const handlePaymentDecision = async (
+    tx: PlatformPaymentRecord,
+    decision: 'approve' | 'reject',
+  ) => {
+    if (isPending) return;
+    setPaymentActionError(null);
+    setPaymentActionNotice(null);
+    await runWithMinDelay(`payment-${tx.id}-${decision}`, async () => {
+      try {
+        if (decision === 'approve' && onApprovePayment) {
+          await onApprovePayment(tx);
+          setPaymentActionNotice(
+            `Paiement ${tx.reference} confirmé et boutique « ${tx.boutiqueName} » activée.`,
+          );
+        } else if (decision === 'reject' && onRejectPayment) {
+          await onRejectPayment(tx);
+          setPaymentActionNotice(`Paiement ${tx.reference} refusé.`);
+        }
+        window.setTimeout(() => setPaymentActionNotice(null), 5000);
+      } catch (err) {
+        setPaymentActionError(formatAuthErrorFr(err));
+      }
+    });
   };
 
   return (
@@ -296,16 +337,23 @@ export const AdminConsoleView: React.FC<Props> = ({
             {isCloudAdmin && onSaveCloudConfig && (
               <button
                 type="button"
-                disabled={publishingConfig}
+                disabled={publishingConfig || isPending}
                 onClick={() => void handlePublishSettingsAndRelease()}
-                className="min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded border disabled:opacity-60"
+                className="min-h-[40px] px-3.5 py-2 text-xs font-semibold rounded border inline-flex items-center gap-2 disabled:opacity-75"
                 style={{
                   backgroundColor: '#22C55E',
                   borderColor: '#22C55E',
                   color: '#111113',
                 }}
               >
-                {publishingConfig ? 'Publication…' : 'Synchroniser tarifs/config'}
+                {publishingConfig ? (
+                  <>
+                    <ValidationSpinner size="xs" />
+                    <span>Vérification &amp; publication…</span>
+                  </>
+                ) : (
+                  <span>Synchroniser tarifs/config</span>
+                )}
               </button>
             )}
             {!cloudUserEmail && onGoogleSignIn && (
@@ -658,20 +706,25 @@ export const AdminConsoleView: React.FC<Props> = ({
 
                 <button
                   type="button"
-                  disabled={publishingConfig}
+                  disabled={publishingConfig || isPending}
                   onClick={() => void handlePublishSettingsAndRelease()}
-                  className="w-full min-h-[46px] px-5 py-3 text-xs font-bold uppercase tracking-[0.1em] mt-2 hover:opacity-90 transition-opacity disabled:opacity-60"
+                  className="w-full min-h-[46px] px-5 py-3 text-xs font-bold uppercase tracking-[0.1em] mt-2 hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2 disabled:opacity-75"
                   style={{
                     backgroundColor: '#FFFFFF',
                     color: '#111113',
                     borderRadius: '2px',
                   }}
                 >
-                  {publishingConfig
-                    ? 'Publication vers les téléphones…'
-                    : isCloudAdmin
-                      ? 'Publier la mise à jour vers tous les téléphones'
-                      : 'Enregistrer (connexion Google Admin requise)'}
+                  {publishingConfig ? (
+                    <>
+                      <ValidationSpinner size="sm" />
+                      <span>Vérification &amp; publication…</span>
+                    </>
+                  ) : isCloudAdmin ? (
+                    'Publier la mise à jour vers tous les téléphones'
+                  ) : (
+                    'Enregistrer (connexion Google Admin requise)'
+                  )}
                 </button>
               </div>
             </section>
@@ -1059,17 +1112,42 @@ export const AdminConsoleView: React.FC<Props> = ({
                         }}
                       />
                     </div>
-                    <div className="col-span-2">
+                    <div>
                       <label
                         className="block text-[11px] font-semibold uppercase tracking-[0.08em] mb-1"
                         style={{ color: '#F59E0B' }}
                       >
-                        Quota IA mensuel (requêtes / mois)
+                        Quota IA jour (req./j)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        step={5}
+                        value={p.aiDailyQuota ?? DEFAULT_DAILY_AI_QUOTAS[p.id]}
+                        onChange={(e) =>
+                          onUpdatePlan(p.id, {
+                            aiDailyQuota: Math.max(1, Number(e.target.value) || 1),
+                          })
+                        }
+                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded border"
+                        style={{
+                          backgroundColor: '#262629',
+                          borderColor: '#3A3A3F',
+                          color: '#FFFFFF',
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        className="block text-[11px] font-semibold uppercase tracking-[0.08em] mb-1"
+                        style={{ color: '#F59E0B' }}
+                      >
+                        Quota IA mois (req./mois)
                       </label>
                       <input
                         type="number"
                         min={0}
-                        step={50}
+                        step={10}
                         value={p.aiMonthlyQuota}
                         onChange={(e) =>
                           onUpdatePlan(p.id, {
@@ -1143,8 +1221,11 @@ export const AdminConsoleView: React.FC<Props> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => onToggleMerchantStatus(m.id)}
-                        className="px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded border"
+                        disabled={isPending}
+                        onClick={() =>
+                          runDelayed(`merchant-status-${m.id}`, () => onToggleMerchantStatus(m.id))
+                        }
+                        className="px-3.5 py-2 min-h-[38px] text-xs font-semibold rounded border inline-flex items-center gap-1.5 disabled:opacity-75"
                         style={
                           m.status === 'Suspendu'
                             ? {
@@ -1159,7 +1240,14 @@ export const AdminConsoleView: React.FC<Props> = ({
                               }
                         }
                       >
-                        {m.status === 'Suspendu' ? 'Réactiver' : 'Suspendre'}
+                        {isPendingKey(`merchant-status-${m.id}`) ? (
+                          <>
+                            <ValidationSpinner size="xs" />
+                            <span>Vérification…</span>
+                          </>
+                        ) : (
+                          <span>{m.status === 'Suspendu' ? 'Réactiver' : 'Suspendre'}</span>
+                        )}
                       </button>
                     </div>
                   </div>
@@ -1207,8 +1295,13 @@ export const AdminConsoleView: React.FC<Props> = ({
                         <td className="py-3 px-4 text-right">
                           <button
                             type="button"
-                            onClick={() => onToggleMerchantStatus(m.id)}
-                            className="px-3.5 py-1.5 min-h-[36px] text-xs font-semibold rounded border"
+                            disabled={isPending}
+                            onClick={() =>
+                              runDelayed(`merchant-status-${m.id}`, () =>
+                                onToggleMerchantStatus(m.id),
+                              )
+                            }
+                            className="px-3.5 py-1.5 min-h-[36px] text-xs font-semibold rounded border inline-flex items-center gap-1.5 disabled:opacity-75"
                             style={
                               m.status === 'Suspendu'
                                 ? {
@@ -1223,7 +1316,14 @@ export const AdminConsoleView: React.FC<Props> = ({
                                   }
                             }
                           >
-                            {m.status === 'Suspendu' ? 'Réactiver' : 'Suspendre'}
+                            {isPendingKey(`merchant-status-${m.id}`) ? (
+                              <>
+                                <ValidationSpinner size="xs" />
+                                <span>Vérification…</span>
+                              </>
+                            ) : (
+                              <span>{m.status === 'Suspendu' ? 'Réactiver' : 'Suspendre'}</span>
+                            )}
                           </button>
                         </td>
                       </tr>
@@ -1247,9 +1347,34 @@ export const AdminConsoleView: React.FC<Props> = ({
                 Historique des paiements.
               </h1>
               <p className="text-sm max-w-2xl" style={{ color: '#A1A1AA' }}>
-                Suivi des encaissements d’abonnements enregistrés en F CFA.
+                Suivi des encaissements Mobile Money et activation manuelle des abonnements payants réservée à l’administrateur.
               </p>
             </div>
+
+            {paymentActionNotice && (
+              <p
+                className="text-xs font-medium p-3 border rounded"
+                style={{
+                  backgroundColor: '#14261C',
+                  borderColor: '#166534',
+                  color: '#4ADE80',
+                }}
+              >
+                {paymentActionNotice}
+              </p>
+            )}
+            {paymentActionError && (
+              <p
+                className="text-xs font-medium p-3 border rounded"
+                style={{
+                  backgroundColor: '#450A0A',
+                  borderColor: '#DC2626',
+                  color: '#FECACA',
+                }}
+              >
+                {paymentActionError}
+              </p>
+            )}
 
             <div
               className="border overflow-hidden"
@@ -1263,7 +1388,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                 <>
               <div className="sm:hidden divide-y" style={{ borderColor: '#2E2E32' }}>
                 {platformPayments.map((tx) => (
-                  <div key={tx.id} className="p-4 space-y-1.5" style={{ borderColor: '#2E2E32' }}>
+                  <div key={tx.id} className="p-4 space-y-2.5" style={{ borderColor: '#2E2E32' }}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p
@@ -1287,10 +1412,53 @@ export const AdminConsoleView: React.FC<Props> = ({
                       <span className="font-mono" style={{ color: '#A1A1AA' }}>
                         {tx.date} · {tx.reference}
                       </span>
-                      <span className="font-semibold shrink-0" style={{ color: '#22C55E' }}>
+                      <span
+                        className="font-semibold shrink-0"
+                        style={{ color: paymentStatusColor(tx.status) }}
+                      >
                         {tx.status}
                       </span>
                     </div>
+                    {isCloudAdmin && tx.status === 'En attente' && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => void handlePaymentDecision(tx, 'approve')}
+                          className="flex-1 min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded inline-flex items-center justify-center gap-1.5 disabled:opacity-65"
+                          style={{ backgroundColor: '#16A34A', color: '#FFFFFF' }}
+                        >
+                          {isPendingKey(`payment-${tx.id}-approve`) ? (
+                            <>
+                              <ValidationSpinner size="xs" />
+                              <span>Validation…</span>
+                            </>
+                          ) : (
+                            <span>Valider et activer</span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isPending}
+                          onClick={() => void handlePaymentDecision(tx, 'reject')}
+                          className="min-h-[38px] px-3 py-1.5 text-xs font-semibold rounded border inline-flex items-center justify-center gap-1.5 disabled:opacity-65"
+                          style={{
+                            backgroundColor: '#262629',
+                            borderColor: '#7F1D1D',
+                            color: '#FCA5A5',
+                          }}
+                        >
+                          {isPendingKey(`payment-${tx.id}-reject`) ? (
+                            <>
+                              <ValidationSpinner size="xs" />
+                              <span>Refus…</span>
+                            </>
+                          ) : (
+                            <span>Refuser</span>
+                          )}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1309,6 +1477,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                       <th className="py-3 px-4 font-medium">Référence</th>
                       <th className="py-3 px-4 font-medium">Statut</th>
                       <th className="py-3 px-4 text-right font-medium">Montant</th>
+                      <th className="py-3 px-4 text-right font-medium">Action Admin</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y" style={{ borderColor: '#2E2E32' }}>
@@ -1329,7 +1498,10 @@ export const AdminConsoleView: React.FC<Props> = ({
                         <td className="py-3 px-4 font-mono text-xs" style={{ color: '#A1A1AA' }}>
                           {tx.reference}
                         </td>
-                        <td className="py-3 px-4 text-xs font-semibold" style={{ color: '#22C55E' }}>
+                        <td
+                          className="py-3 px-4 text-xs font-semibold"
+                          style={{ color: paymentStatusColor(tx.status) }}
+                        >
                           {tx.status}
                         </td>
                         <td
@@ -1337,6 +1509,52 @@ export const AdminConsoleView: React.FC<Props> = ({
                           style={{ color: '#FFFFFF' }}
                         >
                           {formatFCFA(tx.amountFCFA)}
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {isCloudAdmin && tx.status === 'En attente' ? (
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => void handlePaymentDecision(tx, 'approve')}
+                                className="px-3 py-1.5 min-h-[34px] text-xs font-semibold rounded inline-flex items-center gap-1.5 disabled:opacity-65"
+                                style={{ backgroundColor: '#16A34A', color: '#FFFFFF' }}
+                              >
+                                {isPendingKey(`payment-${tx.id}-approve`) ? (
+                                  <>
+                                    <ValidationSpinner size="xs" />
+                                    <span>Validation…</span>
+                                  </>
+                                ) : (
+                                  <span>Valider et activer</span>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isPending}
+                                onClick={() => void handlePaymentDecision(tx, 'reject')}
+                                className="px-3 py-1.5 min-h-[34px] text-xs font-semibold rounded border inline-flex items-center gap-1.5 disabled:opacity-65"
+                                style={{
+                                  backgroundColor: '#262629',
+                                  borderColor: '#7F1D1D',
+                                  color: '#FCA5A5',
+                                }}
+                              >
+                                {isPendingKey(`payment-${tx.id}-reject`) ? (
+                                  <>
+                                    <ValidationSpinner size="xs" />
+                                    <span>Refus…</span>
+                                  </>
+                                ) : (
+                                  <span>Refuser</span>
+                                )}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-xs" style={{ color: '#71717A' }}>
+                              —
+                            </span>
+                          )}
                         </td>
                       </tr>
                     ))}

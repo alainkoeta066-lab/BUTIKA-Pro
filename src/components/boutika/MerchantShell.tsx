@@ -6,7 +6,6 @@ import {
   Boxes,
   ClipboardList,
   CreditCard,
-  Download,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -21,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
-import { APP_VERSION, isUpdateAvailable, sanitizeUpdateUrl } from '../../utils/appVersion';
+import { evaluateAiQuotaStatus } from '../../utils/aiQuotas';
 import type { BlankShopInput, ParseBackupResult } from '../../utils/backup';
 import type { DateKey } from '../../utils/bilan';
 import type { DailyDigestSettings } from '../../utils/digestSchedule';
@@ -147,7 +146,7 @@ interface Props {
   onRenewSubscription: (
     planId: PlanId,
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
-  ) => void;
+  ) => Promise<{ ok: boolean; text: string }> | void;
   activeSection?: MerchantSection;
   onSelectSection?: (section: MerchantSection) => void;
   today: DateKey;
@@ -184,6 +183,13 @@ interface Props {
   onUpdateShopLock?: (next: ShopLockConfig) => void;
   onLockShopNow?: () => void;
   onRequestExit?: () => void;
+  reminderOptedOut?: boolean;
+  inAppReminderVisible?: boolean;
+  notificationPermission?: 'granted' | 'denied' | 'default' | 'unsupported';
+  onOptOutReminders?: () => void;
+  onEnableReminders?: () => void;
+  onRequestNotificationPermission?: () => void;
+  onDismissInAppReminder?: () => void;
 }
 
 const OPERATIONS_ITEMS: { id: MerchantSection; label: string; icon: React.ReactNode }[] = [
@@ -220,10 +226,12 @@ export const MerchantShell: React.FC<Props> = (props) => {
     props.plans.find((p) => p.id === props.subscription.planId) || props.plans[2];
   const currentLabel = ALL_SIDEBAR_ITEMS.find((i) => i.id === section)?.label || 'Tableau de bord';
   const creditsUsedThisMonth = props.usageLogs.reduce((sum, u) => sum + u.creditsUsed, 0);
-  const quotaExhausted = creditsUsedThisMonth >= Math.max(1, currentPlan.aiMonthlyQuota || 150);
-  const safeUpdateUrl = sanitizeUpdateUrl(props.apkDownloadUrl);
-  const hasRemoteUpdate =
-    isUpdateAvailable(APP_VERSION, props.latestAppVersion) && safeUpdateUrl !== null;
+  const quotaStatus = evaluateAiQuotaStatus({
+    usageLogs: props.usageLogs,
+    plan: currentPlan,
+    today: props.today,
+  });
+  const quotaExhausted = quotaStatus.exhausted;
 
   const selectSection = (next: MerchantSection) => {
     setSection(next);
@@ -470,33 +478,6 @@ export const MerchantShell: React.FC<Props> = (props) => {
             </div>
           )}
 
-          {!isLocked && hasRemoteUpdate && safeUpdateUrl && (
-            <div
-              className="rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-              style={{
-                backgroundColor: '#EFF6FF',
-                borderColor: '#3B82F6',
-                color: '#080E1E',
-              }}
-            >
-              <div className="flex items-center gap-2.5">
-                <Download className="w-4 h-4 shrink-0" style={{ color: '#1D4ED8' }} />
-                <span>
-                  <strong>Mise à jour v{props.latestAppVersion} disponible</strong> (installée : v{APP_VERSION}). Téléchargez la nouvelle version directement.
-                </span>
-              </div>
-              <a
-                href={safeUpdateUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg shrink-0"
-                style={{ backgroundColor: '#1D4ED8', color: '#FFFFFF' }}
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Télécharger v{props.latestAppVersion}</span>
-              </a>
-            </div>
-          )}
 
           {!isLocked && props.digestReadyBanner && (
             <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-950">
@@ -560,12 +541,20 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 <Lock className="w-6 h-6" />
               </div>
               <h2 className="text-xl font-display font-bold text-[#080E1E]">
-                {props.trialStatus?.isTrial && props.trialStatus?.expired
-                  ? 'Essai gratuit de 2 jours terminé'
-                  : `Accès bloqué · Abonnement ${props.subscription.status.toLowerCase()}`}
+                {props.subscription.status === 'En attente de paiement'
+                  ? 'Abonnement en attente de validation Admin'
+                  : props.trialStatus?.isTrial && props.trialStatus?.expired
+                    ? 'Essai gratuit de 2 jours terminé'
+                    : `Accès bloqué · Abonnement ${props.subscription.status.toLowerCase()}`}
               </h2>
               <p className="text-sm text-slate-600 leading-relaxed">
-                {props.trialStatus?.isTrial && props.trialStatus?.expired ? (
+                {props.subscription.status === 'En attente de paiement' ? (
+                  <>
+                    Votre demande pour <strong>{props.boutique.name}</strong> ({currentPlan.name})
+                    est bien enregistrée en attente de confirmation. L’administrateur débloquera
+                    l’accès automatiquement dès vérification de votre règlement Mobile Money.
+                  </>
+                ) : props.trialStatus?.isTrial && props.trialStatus?.expired ? (
                   <>
                     Essai gratuit de 2 jours terminé — toutes vos données de{' '}
                     <strong>{props.boutique.name}</strong> ({props.products.length} produits,{' '}
@@ -586,9 +575,11 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 onClick={() => selectSection('subscription')}
                 className="px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
               >
-                {props.trialStatus?.isTrial && props.trialStatus?.expired
-                  ? 'Choisir un abonnement'
-                  : 'Renouveler mon abonnement'}
+                {props.subscription.status === 'En attente de paiement'
+                  ? 'Voir mon abonnement & paiements'
+                  : props.trialStatus?.isTrial && props.trialStatus?.expired
+                    ? 'Choisir un abonnement'
+                    : 'Renouveler mon abonnement'}
               </button>
             </div>
           ) : (
@@ -608,6 +599,15 @@ export const MerchantShell: React.FC<Props> = (props) => {
                     expenses={props.expenses}
                     movements={props.movements}
                     today={props.today}
+                    subscription={props.subscription}
+                    trialStatus={props.trialStatus}
+                    reminderOptedOut={props.reminderOptedOut}
+                    inAppReminderVisible={props.inAppReminderVisible}
+                    notificationPermission={props.notificationPermission}
+                    onOptOutReminders={props.onOptOutReminders}
+                    onEnableReminders={props.onEnableReminders}
+                    onRequestNotificationPermission={props.onRequestNotificationPermission}
+                    onDismissInAppReminder={props.onDismissInAppReminder}
                     onNavigate={selectSection}
                   />
                 </div>
@@ -669,9 +669,14 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   boutique={props.boutique}
                   products={props.products}
                   sales={props.sales}
+                  orders={props.orders}
                   clients={props.clients}
                   trialStatus={props.trialStatus}
+                  isOnline={props.isOnline}
+                  today={props.today}
                   onGoToSubscription={() => selectSection('subscription')}
+                  onNavigate={selectSection}
+                  onUpdateOrderStatus={props.onUpdateOrderStatus}
                   onValidateSale={props.onValidateSale}
                   onCancelSale={props.onCancelSale}
                 />
@@ -749,6 +754,13 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   plans={props.plans}
                   subscription={props.subscription}
                   payments={props.subscriptionPayments}
+                  today={props.today}
+                  isCloudMode={Boolean(props.cloudUserEmail)}
+                  reminderOptedOut={props.reminderOptedOut}
+                  notificationPermission={props.notificationPermission}
+                  onOptOutReminders={props.onOptOutReminders}
+                  onEnableReminders={props.onEnableReminders}
+                  onRequestNotificationPermission={props.onRequestNotificationPermission}
                   onChangeStatusDemo={props.onChangeSubscriptionStatus}
                   onRenewPlanDemo={props.onRenewSubscription}
                 />
@@ -766,7 +778,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
           expenses={props.expenses}
           today={props.today}
           isOnline={props.isOnline}
-          quotaExhausted={false}
+          quotaExhausted={quotaExhausted}
           isDemo={!props.cloudUserEmail}
           onNavigate={selectSection}
           onSendToAssistant={props.onQuickSendToAssistant}

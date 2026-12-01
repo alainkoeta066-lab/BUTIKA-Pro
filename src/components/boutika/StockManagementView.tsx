@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, AlertTriangle } from 'lucide-react';
 import { BoutikaProduct, StockMovement } from '../../types/boutika';
+import { useDelayedValidation } from '../../hooks/useDelayedValidation';
+import { ValidationSpinner } from './ValidationSpinner';
 
 interface Props {
   products: BoutikaProduct[];
@@ -22,20 +24,30 @@ export const StockManagementView: React.FC<Props> = ({
   const [type, setType] = useState<'Entrée' | 'Sortie'>('Entrée');
   const [quantity, setQuantity] = useState('5');
   const [reason, setReason] = useState('Réassort fournisseur');
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const { isPendingKey, runDelayed } = useDelayedValidation();
 
   const lowStock = products.filter((p) => p.quantity <= p.alertThreshold);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPendingKey('stock-movement')) return;
     const targetId = productId || products[0]?.id;
     if (!targetId) return;
-    onRecordMovement({
-      productId: targetId,
-      type,
-      quantity: Math.max(1, Math.floor(Number(quantity) || 1)),
-      reason: reason.trim() || (type === 'Entrée' ? 'Approvisionnement' : 'Sortie manuelle'),
+    const safeQty = Math.max(1, Math.floor(Number(quantity) || 1));
+    const safeReason =
+      reason.trim() || (type === 'Entrée' ? 'Approvisionnement' : 'Sortie manuelle');
+    setSavedNotice(null);
+    runDelayed('stock-movement', () => {
+      onRecordMovement({
+        productId: targetId,
+        type,
+        quantity: safeQty,
+        reason: safeReason,
+      });
+      setQuantity('5');
+      setSavedNotice('Mouvement vérifié et enregistré · stock mis à jour.');
     });
-    setQuantity('5');
   };
 
   return (
@@ -135,11 +147,25 @@ export const StockManagementView: React.FC<Props> = ({
             />
           </div>
 
+          {savedNotice && (
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+              {savedNotice}
+            </div>
+          )}
+
           <button
             type="submit"
-            className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+            disabled={isPendingKey('stock-movement') || products.length === 0}
+            className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
           >
-            Valider le mouvement
+            {isPendingKey('stock-movement') ? (
+              <>
+                <ValidationSpinner size="sm" />
+                <span>Vérification &amp; validation…</span>
+              </>
+            ) : (
+              <span>Valider le mouvement</span>
+            )}
           </button>
         </form>
 

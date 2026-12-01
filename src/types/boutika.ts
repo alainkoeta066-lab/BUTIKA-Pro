@@ -42,6 +42,7 @@ export interface SubscriptionPlan {
   dashboardAccess: boolean;
   maxBoutiques: number;
   maxProducts: number;
+  aiDailyQuota?: number;
   aiMonthlyQuota: number;
   maxDailySales?: number;
   aiTier: string;
@@ -64,11 +65,12 @@ export interface SubscriptionPayment {
   amountFCFA: number;
   provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
   reference: string;
-  status: 'Confirmé (Démo)' | 'En attente' | 'Échoué';
+  status: 'Confirmé (Démo)' | 'Confirmé' | 'En attente' | 'Échoué';
 }
 
 export interface BoutiqueProfile {
   id: string;
+  ownerUid?: string;
   subdomainSlug: string;
   name: string;
   logoPreset: 'emerald-crown' | 'electric-arch' | 'gold-loom' | 'midnight-seal';
@@ -261,8 +263,12 @@ export interface AiUsageLogEntry {
   boutiqueId: string;
   date: string;
   queryLabel: string;
-  mode: 'Fonction structurée (0 crédit IA)' | 'Synthèse IA (1 crédit)' | 'IA Gemini en ligne (Illimitée)';
+  mode: 'Fonction structurée (0 crédit IA)' | 'Synthèse IA (1 crédit)' | 'IA Gemini en ligne (Illimitée)' | 'IA Gemini en ligne (Quota)';
   creditsUsed: number;
+  promptTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  estimatedCostFCFA?: number;
 }
 
 export interface AiPlatformSettings {
@@ -300,6 +306,9 @@ export interface AdminMerchantRecord {
 
 export interface PlatformPaymentRecord {
   id: string;
+  boutiqueId?: string;
+  paymentId?: string;
+  planId?: PlanId;
   boutiqueName: string;
   ownerName: string;
   planName: string;
@@ -307,7 +316,7 @@ export interface PlatformPaymentRecord {
   provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
   reference: string;
   date: string;
-  status: 'Confirmé (Démo)' | 'En attente' | 'Suspendu';
+  status: 'Confirmé (Démo)' | 'Confirmé' | 'En attente' | 'Suspendu' | 'Refusé';
 }
 
 export type DigestLogStatus =

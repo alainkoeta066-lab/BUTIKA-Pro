@@ -3,45 +3,55 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
-import { GoogleGenAI } from '@google/genai';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth, type Auth } from 'firebase-admin/auth';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
-  buildShopAssistantContext,
-  validateAssistantPayload,
-} from './src/utils/assistantContext.ts';
+  buildAllowedOrigins,
+  createAssistantPostHandler,
+  createUidRateLimiter,
+  DEFAULT_MAX_BODY_BYTES,
+  isActiveSubscriptionStatus,
+  isOriginAllowedExact,
+  verifyBoutiqueFromFirestoreRest,
+} from './src/utils/assistantSecurity.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
 
-function isAllowedOrigin(origin: string): boolean {
-  if (
-    origin === 'capacitor://localhost' ||
-    origin === 'https://localhost' ||
-    origin === 'http://localhost' ||
-    origin.startsWith('http://localhost:') ||
-    origin.startsWith('http://127.0.0.1:')
-  ) {
-    return true;
-  }
-  const appUrl = process.env.APP_URL?.trim();
-  if (appUrl && origin.startsWith(appUrl)) {
-    return true;
-  }
-  return origin.endsWith('.run.app') || origin.endsWith('.web.app');
+interface FirebaseAppletConfig {
+  projectId?: string;
+  firestoreDatabaseId?: string;
 }
 
-function apiCorsMiddleware(req: Request, res: Response, next: NextFunction): void {
-  const origin = req.headers.origin;
-  if (typeof origin === 'string' && isAllowedOrigin(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Vary', 'Origin');
+function loadFirebaseAppletConfig(): { projectId: string; firestoreDatabaseId: string } | null {
+  try {
+    const configPath = path.resolve(import.meta.dirname, 'firebase-applet-config.json');
+    const raw = fs.readFileSync(configPath, 'utf8');
+    const parsed = JSON.parse(raw) as FirebaseAppletConfig;
+    const projectId = typeof parsed.projectId === 'string' ? parsed.projectId.trim() : '';
+    const firestoreDatabaseId =
+      typeof parsed.firestoreDatabaseId === 'string' && parsed.firestoreDatabaseId.trim()
+        ? parsed.firestoreDatabaseId.trim()
+        : '(default)';
+    if (!projectId || projectId === 'remixed-project-id') {
+      return null;
+    }
+    return { projectId, firestoreDatabaseId };
+  } catch {
+    return null;
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-  if (req.method === 'OPTIONS') {
-    res.status(204).end();
-    return;
-  }
-  next();
+}
+
+let cachedAuth: Auth | null = null;
+
+function getFirebaseAdminAuth(): Auth | null {
+  if (cachedAuth) return cachedAuth;
+  const cfg = loadFirebaseAppletConfig();
+  if (!cfg) return null;
+  const app = getApps().length ? getApp() : initializeApp({ projectId: cfg.projectId });
+  cachedAuth = getAuth(app);
+  return cachedAuth;
 }
 
 function getGeminiClient(): GoogleGenAI | null {
@@ -59,101 +69,189 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+function createApiCorsMiddleware(allowedOrigins: Set<string>) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const origin = req.headers.origin;
+    if (typeof origin === 'string') {
+      if (!isOriginAllowedExact(origin, allowedOrigins, req.headers.host)) {
+        res.status(403).json({
+          ok: false,
+          error: 'Origine non autorisée.',
+        });
+        return;
+      }
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  };
+}
+
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
-  app.use('/api', apiCorsMiddleware);
-  app.use('/api', express.json({ limit: '2mb' }));
+
+  const allowedOrigins = buildAllowedOrigins({
+    APP_URL: process.env.APP_URL,
+    SHARED_APP_URL: process.env.SHARED_APP_URL,
+    ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS,
+  });
+
+  app.use('/api', createApiCorsMiddleware(allowedOrigins));
+  app.use('/api', express.json({ limit: DEFAULT_MAX_BODY_BYTES }));
+  app.use('/api', (err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (
+      typeof err === 'object' &&
+      err !== null &&
+      'type' in err &&
+      (err as { type?: string }).type === 'entity.too.large'
+    ) {
+      res.status(413).json({
+        ok: false,
+        code: 'PAYLOAD_TOO_LARGE',
+        error: 'Requête trop volumineuse pour l’assistant IA en ligne.',
+      });
+      return;
+    }
+    next(err);
+  });
+
+  const rateLimiter = createUidRateLimiter({
+    maxRequests: 15,
+    windowMs: 60 * 1000,
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const aiConfigured = Boolean(getGeminiClient());
+    const authConfigured = Boolean(getFirebaseAdminAuth());
     res.json({
       ok: true,
       aiConfigured,
+      authConfigured,
       model: MODEL_NAME,
     });
   });
 
-  app.post('/api/assistant', async (req: Request, res: Response) => {
-    const validated = validateAssistantPayload(req.body);
-    if (validated.ok === false) {
-      res.status(400).json({ ok: false, error: validated.error });
-      return;
-    }
-
-    const ai = getGeminiClient();
-    if (!ai) {
-      res.status(503).json({
-        ok: false,
-        error:
-          'Clé serveur GEMINI_API_KEY absente ou non configurée. Configurez GEMINI_API_KEY côté serveur pour activer l’IA en ligne illimitée.',
+  const assistantHandler = createAssistantPostHandler({
+    verifyIdToken: async (token: string) => {
+      const adminAuth = getFirebaseAdminAuth();
+      if (!adminAuth) {
+        throw new Error('Firebase Auth non configuré côté serveur.');
+      }
+      const decoded = await adminAuth.verifyIdToken(token);
+      return {
+        uid: decoded.uid,
+        email: typeof decoded.email === 'string' ? decoded.email : undefined,
+        emailVerified: decoded.email_verified === true,
+      };
+    },
+    checkSubscription: async ({ uid, email, boutiqueId, idToken }) => {
+      const cfg = loadFirebaseAppletConfig();
+      if (!cfg) {
+        return {
+          allowed: false,
+          statusCode: 503,
+          code: 'FIREBASE_CONFIG_MISSING',
+          error: 'Configuration Firebase absente côté serveur.',
+        };
+      }
+      return verifyBoutiqueFromFirestoreRest({
+        projectId: cfg.projectId,
+        firestoreDatabaseId: cfg.firestoreDatabaseId,
+        boutiqueId,
+        idToken,
+        uid,
+        email,
       });
-      return;
-    }
+    },
+    rateLimiter,
+    isAiConfigured: () => Boolean(getGeminiClient()),
+    generateReply: async ({ query, systemInstruction, history, snapshot }) => {
+      if (!isActiveSubscriptionStatus(snapshot.subscription.status)) {
+        throw new Error(
+          `Abonnement ${String(snapshot.subscription.status).toLowerCase()} : renouvelez votre formule pour utiliser l’IA en ligne.`,
+        );
+      }
+      const ai = getGeminiClient();
+      if (!ai) {
+        throw new Error('Clé serveur GEMINI_API_KEY absente ou non configurée.');
+      }
+      const contents = [
+        ...history.map((turn) => ({
+          role: turn.sender === 'merchant' ? 'user' : 'model',
+          parts: [{ text: turn.text }],
+        })),
+        {
+          role: 'user',
+          parts: [{ text: query }],
+        },
+      ];
 
-    const { query, snapshot, history } = validated.value;
-    const shopContext = buildShopAssistantContext(snapshot);
-
-    const systemInstruction = [
-      `Tu es BOUTIKA AI, l'assistant commercial personnel de la boutique "${snapshot.boutique.name}" (ID ${snapshot.boutique.id}).`,
-      `Tu es connecté à l'ensemble des données temps réel de CETTE boutique uniquement (catalogue, stock, ventes, crédits clients, commandes, dépenses, fournisseurs, mémoire métier, abonnement).`,
-      `RÈGLES STRICTES :`,
-      `1. Réponds en français clair, direct et utile pour un commerçant (phrases courtes, listes structurées, montants en F CFA).`,
-      `2. N'invente JAMAIS un chiffre, un produit, un client, une dette ou une vente qui ne figure pas dans le contexte ci-dessous. Si une information manque ou vaut 0, dis-le clairement.`,
-      `3. Isolation absolue : tu ne connais et ne mentionnes jamais d'autres boutiques.`,
-      `4. Donne des recommandations concrètes et actionnables quand la question porte sur l'analyse, la stratégie commerciale, le réapprovisionnement ou le recouvrement des crédits clients.`,
-      ``,
-      shopContext,
-    ].join('\n');
-
-    const contents = [
-      ...history.map((turn) => ({
-        role: turn.sender === 'merchant' ? 'user' : 'model',
-        parts: [{ text: turn.text }],
-      })),
-      {
-        role: 'user',
-        parts: [{ text: query }],
-      },
-    ];
-
-    try {
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
         contents,
         config: {
           systemInstruction,
+          thinkingConfig: {
+            thinkingLevel: ThinkingLevel.LOW,
+          },
         },
       });
+
       const text = typeof response.text === 'string' ? response.text.trim() : '';
-      if (!text) {
-        res.status(502).json({
-          ok: false,
-          error: 'Le modèle IA a renvoyé une réponse vide.',
-        });
-        return;
-      }
-      res.json({
-        ok: true,
+      const rawUsage = response.usageMetadata;
+      const usageMetadata = rawUsage
+        ? {
+            promptTokens: rawUsage.promptTokenCount ?? 0,
+            outputTokens: rawUsage.candidatesTokenCount ?? 0,
+            totalTokens: rawUsage.totalTokenCount ?? 0,
+          }
+        : undefined;
+
+      return {
         text,
         model: MODEL_NAME,
-        sources: [
-          `IA en ligne · ${snapshot.boutique.name}`,
-          `Produits (${snapshot.products.length})`,
-          `Ventes (${snapshot.sales.length})`,
-          `Clients (${snapshot.clients.length})`,
-        ],
-      });
-    } catch (err) {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Erreur lors de la génération IA côté serveur.';
-      res.status(502).json({
-        ok: false,
-        error: `Service IA temporairement indisponible : ${message}`,
-      });
-    }
+        usageMetadata,
+      };
+    },
+    onUsageLogged: ({ boutiqueId, model, usage }) => {
+      if (usage) {
+        console.info(
+          `[assistant] boutique=${boutiqueId} model=${model} tokens=${usage.totalTokens} (in=${usage.promptTokens}, out=${usage.outputTokens})`,
+        );
+      }
+    },
+  });
+
+  app.post('/api/assistant', async (req: Request, res: Response) => {
+    const adapterRes = {
+      statusCode: 200,
+      headers: {} as Record<string, string>,
+      status(code: number) {
+        res.status(code);
+        return adapterRes;
+      },
+      setHeader(name: string, value: string) {
+        res.setHeader(name, value);
+      },
+      json(payload: unknown) {
+        res.json(payload);
+      },
+    };
+
+    await assistantHandler(
+      {
+        headers: req.headers,
+        body: req.body,
+      },
+      adapterRes,
+    );
   });
 
   const httpServer = http.createServer(app);
