@@ -294,14 +294,26 @@ export interface SessionRecord {
 export interface AdminMerchantRecord {
   id: string;
   boutiqueId: string;
+  ownerUid?: string;
+  ownerEmail?: string;
+  subdomainSlug?: string;
   boutiqueName: string;
   ownerName: string;
   phone: string;
   city: string;
+  address?: string;
+  openingHours?: string;
+  category?: string;
+  acceptedPayments?: PaymentMethodBF[];
+  currency?: string;
   planId: PlanId;
   status: SubscriptionStatus;
+  subscriptionStartDate?: string;
   expirationDate: string;
+  autoRenew?: boolean;
   monthlyRevenueFCFA: number;
+  productsCount?: number;
+  salesCount?: number;
 }
 
 export interface PlatformPaymentRecord {
@@ -321,7 +333,19 @@ export interface PlatformPaymentRecord {
 
 export type DigestLogStatus =
   | 'Aperçu'
+  | 'PDF généré — prêt à partager'
+  | 'Échec génération PDF'
+  | 'Notification programmée (Android)'
+  | 'Notification test envoyée'
+  | 'PDF partagé sur WhatsApp (confirmation manuelle)'
+  | 'Envoyé automatiquement (WhatsApp Cloud)'
+  | 'Envoi auto texte OK (PDF non envoyé)'
+  | 'Échec envoi auto (API WhatsApp non configurée)'
+  | 'Échec envoi auto (hors ligne ou compte Google requis)'
   | 'Envoi automatique (simulation en démo)'
+  | 'Lancé vers WhatsApp'
+  | 'PDF partagé sur WhatsApp'
+  | 'Notification envoyée (en attente WhatsApp)'
   | 'Ouvert dans WhatsApp (envoi manuel)';
 
 export interface DigestLogEntry {
@@ -344,3 +368,114 @@ export interface OwnerProfileRecord {
   passwordSalt: string | null;
   updatedAt: string;
 }
+
+export type PlatformUserRole = 'platform_owner' | 'merchant' | 'employee' | 'unauthenticated';
+
+export interface AdminServerDiagnostics {
+  firebaseConfigLoaded: boolean;
+  firebaseAdminInitialized: boolean;
+  verifyIdTokenOperational: boolean;
+  revocationCheckOperational: boolean;
+  adminFirestoreRestConfigured: boolean;
+  activeSessionEnforced: boolean;
+  inactivityTimeoutMinutes: number;
+  maxSessionMinutes: number;
+  passcodeSource: 'env' | 'local-vault' | 'unconfigured';
+  lastCheckedAt: string;
+}
+
+export interface AdminIamCapabilities {
+  mode: 'no-iam-idtoken-only';
+  idTokenVerificationEnabled: boolean;
+  revocationCheckEnabled: boolean;
+  customClaimsWriteEnabled: boolean;
+  adminFirestoreSdkEnabled: boolean;
+  ownerVerificationSources: string[];
+  limitations: string[];
+  requiredIamRolesForFullAdminSdk: string[];
+  diagnostics?: AdminServerDiagnostics;
+}
+
+export type PlatformEventSeverity = 'info' | 'warning' | 'critical';
+
+export type PlatformEventType =
+  | 'shop_created'
+  | 'login_success'
+  | 'login_failed'
+  | 'unauthorized_admin_attempt'
+  | 'settings_changed'
+  | 'pin_changed'
+  | 'sync_error'
+  | 'quota_alert'
+  | 'shop_status_changed'
+  | 'subscription_updated'
+  | 'rule_anomaly'
+  | 'admin_console_accessed';
+
+export interface PlatformEventRecord {
+  id: string;
+  boutiqueId: string;
+  boutiqueName: string;
+  ownerUid?: string;
+  type: PlatformEventType;
+  severity: PlatformEventSeverity;
+  actorRole: PlatformUserRole;
+  actorMasked: string;
+  message: string;
+  detail?: string;
+  createdAt: string;
+}
+
+export type AdminAlertStatus = 'nouvelle' | 'en_examen' | 'resolue' | 'classee';
+
+export interface AdminAlertRecord {
+  id: string;
+  boutiqueId: string;
+  boutiqueName: string;
+  code: string;
+  category: string;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  title: string;
+  detail: string;
+  recommendedAction: string;
+  status: AdminAlertStatus;
+  internalNote: string;
+  createdAt: string;
+  updatedAt: string;
+  updatedByMasked?: string;
+}
+
+export type AdminAuditLogAction =
+  | 'admin_console_opened'
+  | 'admin_shop_inspected'
+  | 'admin_shop_status_changed'
+  | 'admin_alert_updated'
+  | 'admin_shop_note_saved'
+  | 'admin_platform_config_updated'
+  | 'admin_payment_reviewed'
+  | 'admin_passcode_updated'
+  | 'admin_access_denied';
+
+export interface AdminAuditLogRecord {
+  id: string;
+  action: AdminAuditLogAction;
+  actorUid: string;
+  actorEmailMasked: string;
+  targetBoutiqueId?: string;
+  targetAlertId?: string;
+  reason?: string;
+  detail: string;
+  createdAt: string;
+}
+
+export interface BoutiqueAdminMetaRecord {
+  boutiqueId: string;
+  internalNote: string;
+  authorizedUsersCount?: number;
+  lastActivityAt?: string;
+  lastSyncStatus?: 'ok' | 'degraded' | 'offline';
+  lastStatusReason?: string;
+  updatedAt: string;
+  updatedByUid: string;
+}
+

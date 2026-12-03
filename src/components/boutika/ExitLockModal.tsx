@@ -53,28 +53,28 @@ export const ExitLockModal: React.FC<Props> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(8, 14, 30, 0.72)' }}
+      style={{ backgroundColor: 'rgba(23, 50, 77, 0.58)' }}
       role="dialog"
       aria-modal="true"
       aria-label="Fermer la boutique à clé"
     >
       <div
-        className="w-full max-w-md rounded-2xl border p-5 sm:p-6 space-y-4"
-        style={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1', color: '#080E1E' }}
+        className="w-full max-w-md rounded-xl border p-5 sm:p-6 space-y-4 shadow-xl"
+        style={{ backgroundColor: '#FFFFFF', borderColor: '#E1E8EF', color: '#172B3A' }}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div
               className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: '#080E1E', color: '#F59E0B' }}
+              style={{ backgroundColor: '#17324D', color: '#7FD4D7' }}
             >
               <Lock className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-display font-bold" style={{ color: '#080E1E' }}>
+              <h2 className="text-base font-display font-bold" style={{ color: '#17324D' }}>
                 Fermer votre boutique à clé ?
               </h2>
-              <p className="text-xs" style={{ color: '#475569' }}>
+              <p className="text-xs" style={{ color: '#617282' }}>
                 {boutiqueName} · Protégez vos revenus et votre caisse avant de quitter.
               </p>
             </div>
@@ -83,7 +83,8 @@ export const ExitLockModal: React.FC<Props> = ({
             type="button"
             onClick={onCancel}
             aria-label="Annuler"
-            className="p-2 text-slate-400 hover:text-slate-700"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border"
+            style={{ backgroundColor: '#F4F7FA', borderColor: '#E1E8EF', color: '#617282' }}
           >
             <X className="w-4 h-4" />
           </button>
@@ -91,7 +92,7 @@ export const ExitLockModal: React.FC<Props> = ({
 
         {hasPin ? (
           <div className="space-y-2.5">
-            <p className="text-xs leading-relaxed" style={{ color: '#334155' }}>
+            <p className="text-xs leading-relaxed" style={{ color: '#172B3A' }}>
               Si vous fermez à clé maintenant, la prochaine personne qui ouvrira l’application devra saisir votre code de fermeture pour voir les ventes et les bénéfices.
             </p>
             <button
@@ -99,7 +100,7 @@ export const ExitLockModal: React.FC<Props> = ({
               disabled={busy}
               onClick={() => runDelayed('lock-exit', onLockAndExit)}
               className="w-full py-3 min-h-[44px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-75"
-              style={{ backgroundColor: '#080E1E', color: '#FFFFFF' }}
+              style={{ backgroundColor: '#17324D', color: '#FFFFFF' }}
             >
               {isPendingKey('lock-exit') ? (
                 <>
@@ -108,7 +109,7 @@ export const ExitLockModal: React.FC<Props> = ({
                 </>
               ) : (
                 <>
-                  <Lock className="w-4 h-4 text-amber-400" />
+                  <Lock className="w-4 h-4" style={{ color: '#7FD4D7' }} />
                   <span>Oui, fermer à clé et {exitLabel}</span>
                 </>
               )}
@@ -116,11 +117,11 @@ export const ExitLockModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={onExitWithoutLock}
-              className="w-full py-2.5 min-h-[42px] text-xs font-semibold rounded-xl border inline-flex items-center justify-center gap-2"
+              className="w-full py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border inline-flex items-center justify-center gap-2"
               style={{
-                backgroundColor: '#F8FAFC',
-                color: '#334155',
-                borderColor: '#CBD5E1',
+                backgroundColor: '#F4F7FA',
+                color: '#172B3A',
+                borderColor: '#E1E8EF',
               }}
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -129,14 +130,14 @@ export const ExitLockModal: React.FC<Props> = ({
           </div>
         ) : (
           <form onSubmit={(e) => void handleSetPinAndLock(e)} className="space-y-3">
-            <p className="text-xs leading-relaxed" style={{ color: '#334155' }}>
+            <p className="text-xs leading-relaxed" style={{ color: '#172B3A' }}>
               Définissez un code secret (4 chiffres minimum) pour fermer votre boutique à clé et cacher vos chiffres quand vous quittez l’application.
             </p>
             <div>
               <label
                 htmlFor="exit-lock-pin"
                 className="block text-xs font-medium mb-1"
-                style={{ color: '#334155' }}
+                style={{ color: '#172B3A' }}
               >
                 Nouveau code de fermeture
               </label>
@@ -152,10 +153,10 @@ export const ExitLockModal: React.FC<Props> = ({
                 }}
                 placeholder="Ex. 2468"
                 className="w-full px-3.5 py-2.5 text-sm font-mono rounded-lg border"
-                style={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1', color: '#080E1E' }}
+                style={{ backgroundColor: '#FFFFFF', borderColor: '#E1E8EF', color: '#172B3A' }}
               />
               {error && (
-                <p className="text-xs font-medium mt-1" style={{ color: '#DC2626' }}>
+                <p className="text-xs font-medium mt-1" style={{ color: '#C34242' }}>
                   {error}
                 </p>
               )}
@@ -164,7 +165,7 @@ export const ExitLockModal: React.FC<Props> = ({
               type="submit"
               disabled={busy}
               className="w-full py-3 min-h-[44px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-75"
-              style={{ backgroundColor: '#080E1E', color: '#FFFFFF' }}
+              style={{ backgroundColor: '#17324D', color: '#FFFFFF' }}
             >
               {isPendingKey('set-pin-lock') ? (
                 <>
@@ -173,7 +174,7 @@ export const ExitLockModal: React.FC<Props> = ({
                 </>
               ) : (
                 <>
-                  <Lock className="w-4 h-4 text-amber-400" />
+                  <Lock className="w-4 h-4" style={{ color: '#7FD4D7' }} />
                   <span>Fermer à clé et {exitLabel}</span>
                 </>
               )}
@@ -181,11 +182,11 @@ export const ExitLockModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={onExitWithoutLock}
-              className="w-full py-2.5 min-h-[42px] text-xs font-semibold rounded-xl border inline-flex items-center justify-center gap-2"
+              className="w-full py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border inline-flex items-center justify-center gap-2"
               style={{
-                backgroundColor: '#F8FAFC',
-                color: '#334155',
-                borderColor: '#CBD5E1',
+                backgroundColor: '#F4F7FA',
+                color: '#172B3A',
+                borderColor: '#E1E8EF',
               }}
             >
               <LogOut className="w-3.5 h-3.5" />

@@ -51,6 +51,7 @@ interface Props {
   onRequestNotificationPermission?: () => void;
   onDismissInAppReminder?: () => void;
   onNavigate: (section: MerchantSection) => void;
+  statsSlot?: React.ReactNode;
 }
 
 export const MerchantDashboardView: React.FC<Props> = ({
@@ -71,6 +72,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
   onRequestNotificationPermission,
   onDismissInAppReminder,
   onNavigate,
+  statsSlot,
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -155,95 +157,185 @@ export const MerchantDashboardView: React.FC<Props> = ({
     return [...saleEvents, ...mvtEvents].slice(0, 6);
   }, [sales, movements]);
 
+  const padTime = (n: number) => String(Math.max(0, n)).padStart(2, '0');
+
   return (
     <div className="space-y-6">
-      {/* Compte à rebours essai gratuit (uniquement sur le Tableau de bord) */}
+      {/* Compte à rebours essai gratuit (positionné tout en haut du Tableau de bord) */}
       {isTrialCountdownVisible && trialCountdown && trialStatus && (
         <section
           aria-label="Compte à rebours essai gratuit"
-          className="rounded-2xl border p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+          className="rounded-xl border p-5 sm:p-6 space-y-4 shadow-xs"
           style={{
-            backgroundColor: '#EFF6FF',
-            borderColor: '#93C5FD',
-            color: '#080E1E',
+            backgroundColor: '#17324D',
+            borderColor: '#2864A5',
+            color: '#FFFFFF',
           }}
         >
-          <div className="flex items-start gap-3 min-w-0">
-            <div
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-              style={{ backgroundColor: '#1D4ED8', color: '#FFFFFF' }}
-            >
-              <Clock className="w-5 h-5" />
-            </div>
-            <div className="space-y-1 min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: '#1D4ED8' }}>
-                Essai gratuit (2 jours max) · {trialStatus.todaySalesCount} /{' '}
-                {trialStatus.dailySalesLimit ?? 100} ventes aujourd&apos;hui
-              </p>
-              <p className="text-lg sm:text-xl font-mono font-bold tabular-nums" style={{ color: '#080E1E' }}>
-                {trialCountdown.expired
-                  ? 'Essai arrivé à échéance'
-                  : `Temps restant : ${formatCountdownClock(trialCountdown)}`}
-              </p>
-              <p className="text-xs" style={{ color: '#334155' }}>
-                {trialStatus.salesLimitReached
-                  ? 'Plafond de 100 ventes atteint pour aujourd’hui. Passez à une formule payante pour encaisser sans limite.'
-                  : 'Toutes vos données seront conservées lors du passage vers un abonnement mensuel.'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('subscription')}
-            className="px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl shrink-0 self-start lg:self-center"
-            style={{ backgroundColor: '#080E1E', color: '#FFFFFF' }}
-          >
-            Choisir un abonnement
-          </button>
-        </section>
-      )}
-
-      {/* Compte à rebours J-5 avant la fin de l'abonnement + rappel 5h */}
-      {isRenewalCountdownVisible && renewalCountdown && subscription && (
-        <section
-          aria-label="Compte à rebours de renouvellement"
-          className="rounded-2xl border p-4 sm:p-5 space-y-3"
-          style={{
-            backgroundColor: '#FFFBEB',
-            borderColor: '#F59E0B',
-            color: '#080E1E',
-          }}
-        >
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-start gap-3 min-w-0">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="flex items-start gap-3.5 min-w-0">
               <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: '#B45309', color: '#FFFFFF' }}
+                className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                style={{ backgroundColor: '#2864A5', color: '#FFFFFF' }}
               >
                 <Clock className="w-5 h-5" />
               </div>
-              <div className="space-y-1 min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: '#B45309' }}>
-                  Échéance proche ({subDaysRemaining === 0 ? "expire aujourd'hui" : `J-${subDaysRemaining}`}) · Expiration le {subscription.expirationDate}
+              <div className="space-y-2 min-w-0">
+                <p className="text-xs font-semibold" style={{ color: '#A5D6E8' }}>
+                  Essai gratuit (2 jours max) ·{' '}
+                  <span className="font-mono tabular-nums">
+                    {trialStatus.todaySalesCount} / {trialStatus.dailySalesLimit ?? 100} ventes aujourd&apos;hui
+                  </span>
                 </p>
-                <p className="text-lg sm:text-xl font-mono font-bold tabular-nums" style={{ color: '#080E1E' }}>
-                  {formatCountdownClock(renewalCountdown)}
-                </p>
-                <p className="text-xs leading-relaxed" style={{ color: '#78350F' }}>
-                  Renouvelez dès maintenant : vos{' '}
-                  <strong>{Math.max(1, subDaysRemaining ?? 0)} jour(s) restant(s)</strong> seront
-                  automatiquement ajoutés à votre nouvelle durée d&apos;abonnement.
+
+                {trialCountdown.expired ? (
+                  <p className="text-xl sm:text-2xl font-display font-bold text-white">
+                    Essai arrivé à échéance
+                  </p>
+                ) : (
+                  <div
+                    className="flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono tabular-nums"
+                    aria-label={`Temps restant : ${formatCountdownClock(trialCountdown)}`}
+                  >
+                    {trialCountdown.days > 0 && (
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                          {padTime(trialCountdown.days)}
+                        </span>
+                        <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                          j
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                        {padTime(trialCountdown.hours)}
+                      </span>
+                      <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                        h
+                      </span>
+                    </div>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                        {padTime(trialCountdown.minutes)}
+                      </span>
+                      <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                        min
+                      </span>
+                    </div>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: '#5EC9CD' }}>
+                        {padTime(trialCountdown.seconds)}
+                      </span>
+                      <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                        s
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                <p className="text-xs leading-relaxed" style={{ color: '#E1E8EF' }}>
+                  {trialStatus.salesLimitReached
+                    ? 'Plafond de 100 ventes atteint pour aujourd’hui. Passez à une formule payante pour encaisser sans limite.'
+                    : 'Toutes vos données restent sauvegardées lors du passage vers un abonnement mensuel.'}
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('subscription')}
+              className="px-5 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold rounded-xl shrink-0 self-start lg:self-center whitespace-nowrap transition-colors"
+              style={{ backgroundColor: '#087E83', color: '#FFFFFF' }}
+            >
+              Choisir un abonnement
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Compte à rebours J-5 avant la fin de l'abonnement (positionné tout en haut du Tableau de bord) */}
+      {isRenewalCountdownVisible && renewalCountdown && subscription && (
+        <section
+          aria-label="Compte à rebours de renouvellement"
+          className="rounded-xl border p-5 sm:p-6 space-y-4 shadow-xs"
+          style={{
+            backgroundColor: '#17324D',
+            borderColor: '#B7791F',
+            color: '#FFFFFF',
+          }}
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div
+                className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                style={{ backgroundColor: '#B7791F', color: '#FFFFFF' }}
+              >
+                <Clock className="w-5 h-5" />
+              </div>
+              <div className="space-y-2 min-w-0">
+                <p className="text-xs font-semibold" style={{ color: '#F5C77E' }}>
+                  Échéance proche ·{' '}
+                  {subDaysRemaining === 0 ? "Expire aujourd'hui" : `J-${subDaysRemaining}`} · Fin le{' '}
+                  <span className="font-mono tabular-nums">{subscription.expirationDate}</span>
+                </p>
+
+                <div
+                  className="flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono tabular-nums"
+                  aria-label={`Temps restant : ${formatCountdownClock(renewalCountdown)}`}
+                >
+                  {renewalCountdown.days > 0 && (
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                        {padTime(renewalCountdown.days)}
+                      </span>
+                      <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                        j
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                      {padTime(renewalCountdown.hours)}
+                    </span>
+                    <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                      h
+                    </span>
+                  </div>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                      {padTime(renewalCountdown.minutes)}
+                    </span>
+                    <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                      min
+                    </span>
+                  </div>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: '#F5C77E' }}>
+                      {padTime(renewalCountdown.seconds)}
+                    </span>
+                    <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                      s
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-xs leading-relaxed" style={{ color: '#E1E8EF' }}>
+                  Renouvelez dès maintenant : vos{' '}
+                  <strong className="text-white tabular-nums">
+                    {Math.max(1, subDaysRemaining ?? 0)} jour(s) restant(s)
+                  </strong>{' '}
+                  seront automatiquement ajoutés à votre nouvelle durée d&apos;abonnement.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => onNavigate('subscription')}
-                className="px-4 py-2.5 min-h-[44px] text-xs font-bold rounded-xl"
-                style={{ backgroundColor: '#080E1E', color: '#FFFFFF' }}
+                className="px-5 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold rounded-xl whitespace-nowrap shrink-0 transition-colors"
+                style={{ backgroundColor: '#087E83', color: '#FFFFFF' }}
               >
                 Se réabonner (+ jours restants)
               </button>
@@ -251,10 +343,10 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={onOptOutReminders}
-                  className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border"
-                  style={{ backgroundColor: '#FFFFFF', borderColor: '#F59E0B', color: '#78350F' }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 transition-colors"
+                  style={{ backgroundColor: '#1E3F61', borderColor: '#2864A5', color: '#E1E8EF' }}
                 >
-                  <BellOff className="w-3.5 h-3.5" />
+                  <BellOff className="w-3.5 h-3.5 shrink-0" />
                   <span>Refuser les rappels</span>
                 </button>
               )}
@@ -262,10 +354,10 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={onEnableReminders}
-                  className="inline-flex items-center gap-1.5 px-3 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border"
-                  style={{ backgroundColor: '#FFFFFF', borderColor: '#CBD5E1', color: '#334155' }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 transition-colors"
+                  style={{ backgroundColor: '#1E3F61', borderColor: '#2864A5', color: '#E1E8EF' }}
                 >
-                  <BellRing className="w-3.5 h-3.5" />
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
                   <span>Réactiver rappels (5h)</span>
                 </button>
               )}
@@ -273,7 +365,10 @@ export const MerchantDashboardView: React.FC<Props> = ({
           </div>
 
           {!reminderOptedOut && (
-            <div className="pt-2 border-t border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: '#78350F' }}>
+            <div
+              className="pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-xs"
+              style={{ borderColor: '#1E3F61', color: '#C6D6E6' }}
+            >
               <span>
                 {notificationPermission === 'granted'
                   ? 'Rappels automatiques actifs toutes les 5 heures (même hors de l’application lorsque le navigateur l’autorise).'
@@ -285,10 +380,10 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={onRequestNotificationPermission}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg"
-                  style={{ backgroundColor: '#B45309', color: '#FFFFFF' }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
+                  style={{ backgroundColor: '#2864A5', color: '#FFFFFF' }}
                 >
-                  <BellRing className="w-3.5 h-3.5" />
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
                   <span>Autoriser les alertes</span>
                 </button>
               )}
@@ -297,10 +392,10 @@ export const MerchantDashboardView: React.FC<Props> = ({
 
           {inAppReminderVisible && !reminderOptedOut && (
             <div
-              className="rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-              style={{ backgroundColor: '#FFFFFF', borderColor: '#F59E0B', color: '#080E1E' }}
+              className="pt-3 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              style={{ borderColor: '#1E3F61', color: '#E1E8EF' }}
             >
-              <span className="font-semibold">
+              <span className="font-semibold" style={{ color: '#F5C77E' }}>
                 Rappel (5h) : pensez à renouveler votre abonnement pour cumuler vos jours restants.
               </span>
               <div className="flex items-center gap-2 shrink-0">
@@ -308,7 +403,8 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={onDismissInAppReminder}
-                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 text-slate-700"
+                    className="px-3 py-1.5 min-h-[38px] text-xs font-medium rounded-lg border whitespace-nowrap"
+                    style={{ borderColor: '#2864A5', color: '#E1E8EF', backgroundColor: '#1E3F61' }}
                   >
                     Compris
                   </button>
@@ -317,7 +413,8 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={onOptOutReminders}
-                    className="px-2.5 py-1.5 text-xs font-semibold rounded-lg text-red-700 bg-red-50 border border-red-200"
+                    className="px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-lg border whitespace-nowrap"
+                    style={{ borderColor: '#EFC2C2', color: '#FDF1F1', backgroundColor: '#C34242' }}
                   >
                     Ne plus rappeler
                   </button>
@@ -328,17 +425,19 @@ export const MerchantDashboardView: React.FC<Props> = ({
         </section>
       )}
 
+      {statsSlot}
+
       {/* Bandeau de bienvenue personnalisé */}
-      <div className="rounded-2xl bg-[#080E1E] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-slate-800">
-        <div className="space-y-1 min-w-0">
-          <p className="text-xs text-amber-400 font-medium break-words">
+      <div className="rounded-xl bg-[#17324D] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-[#1E3F61] shadow-xs">
+        <div className="space-y-1.5 min-w-0">
+          <p className="text-xs font-semibold text-[#5EC9CD] break-words">
             {boutique.city} · {boutique.category} · ID {boutique.id}
           </p>
           <h1 className="text-xl sm:text-2xl font-display font-bold [text-wrap:balance]">
             Bienvenue chez {boutique.name}
           </h1>
-          <p className="text-xs text-slate-300">
-            {boutique.openingHours} · Espace commerçant isolé propulsé par BOUTIKA AI
+          <p className="text-xs text-[#C6D6E6]">
+            {boutique.openingHours} · Espace commerçant sécurisé propulsé par BOUTIKA AI
           </p>
         </div>
 
@@ -346,15 +445,15 @@ export const MerchantDashboardView: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => onNavigate('assistant')}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#080E1E] bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#17324D] bg-white hover:bg-[#F4F7FA] rounded-lg transition-colors whitespace-nowrap"
           >
-            <Bot className="w-4 h-4 shrink-0" />
+            <Bot className="w-4 h-4 text-[#087E83] shrink-0" />
             <span>Parler à Boutika AI</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigate('sales')}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#087E83] hover:bg-[#06666A] rounded-lg transition-colors whitespace-nowrap"
           >
             <ShoppingCart className="w-4 h-4 shrink-0" />
             <span>Nouvelle vente</span>
@@ -364,43 +463,52 @@ export const MerchantDashboardView: React.FC<Props> = ({
 
       {/* 4 cartes de pilotage harmonisées */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-        <div className="h-full rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 flex flex-col justify-between gap-2">
-          <p className="text-xs font-medium text-slate-500">Commandes actives</p>
-          <p className="text-xl font-display font-bold text-[#080E1E] font-mono tabular-nums">
+        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-semibold text-[#617282]">
+            Commandes actives
+          </p>
+          <p className="text-xl font-display font-bold text-[#17324D] font-mono tabular-nums">
             {activeOrders.length}
           </p>
-          <p className="text-xs text-slate-500 tabular-nums pt-2 border-t border-slate-100">
+          <p className="text-xs text-[#617282] tabular-nums pt-2 border-t border-[#E1E8EF]">
             {orders.length} commande{orders.length > 1 ? 's' : ''} au total
           </p>
         </div>
 
-        <div className="h-full rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 flex flex-col justify-between gap-2">
-          <p className="text-xs font-medium text-slate-500">Produits enregistrés</p>
-          <p className="text-xl font-display font-bold text-[#080E1E] font-mono tabular-nums">
+        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-semibold text-[#617282]">
+            Produits enregistrés
+          </p>
+          <p className="text-xl font-display font-bold text-[#17324D] font-mono tabular-nums">
             {products.length}
           </p>
-          <p className="text-xs text-slate-500 tabular-nums pt-2 border-t border-slate-100">
+          <p className="text-xs text-[#617282] tabular-nums pt-2 border-t border-[#E1E8EF]">
             {totalUnitsInStock} unité{totalUnitsInStock > 1 ? 's' : ''} en rayon
           </p>
         </div>
 
-        <div className="h-full rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 flex flex-col justify-between gap-2">
-          <p className="text-xs font-medium text-slate-500">Autres dépenses</p>
-          <p className="text-xl font-display font-bold text-[#080E1E] font-mono tabular-nums">
+        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-semibold text-[#617282]">
+            Autres dépenses
+          </p>
+          <p className="text-xl font-display font-bold text-[#17324D] font-mono tabular-nums">
             {formatFCFA(financials.totalExpenses)}
           </p>
-          <p className="text-xs text-slate-500 tabular-nums pt-2 border-t border-slate-100">
-            {expenses.length} opération{expenses.length > 1 ? 's' : ''} · CMV {formatFCFA(financials.costOfGoodsSold)}
+          <p className="text-xs text-[#617282] tabular-nums pt-2 border-t border-[#E1E8EF]">
+            {expenses.length} opération{expenses.length > 1 ? 's' : ''} · Coût d’achat articles{' '}
+            {formatFCFA(financials.costOfGoodsSold)}
           </p>
         </div>
 
-        <div className="h-full rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 flex flex-col justify-between gap-2">
+        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-slate-500">Bénéfice net</p>
+            <p className="text-xs font-semibold text-[#617282]">
+              Bénéfice net
+            </p>
             <button
               type="button"
               onClick={() => onNavigate('reports')}
-              className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline shrink-0"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#2864A5] hover:underline shrink-0"
             >
               <span>Rapports</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -408,14 +516,14 @@ export const MerchantDashboardView: React.FC<Props> = ({
           </div>
           <p
             className={`text-xl font-display font-bold font-mono tabular-nums ${
-              financials.netProfit >= 0 ? 'text-emerald-700' : 'text-red-600'
+              financials.netProfit >= 0 ? 'text-[#218653]' : 'text-[#C34242]'
             }`}
           >
             {financials.netProfit >= 0 ? '+' : ''}
             {formatFCFA(financials.netProfit)}
           </p>
-          <p className="text-[11px] text-slate-500 font-mono tabular-nums pt-2 border-t border-slate-100">
-            CA − Coût marchandises − Dépenses
+          <p className="text-xs text-[#617282] font-mono tabular-nums pt-2 border-t border-[#E1E8EF]">
+            Ventes − Coût d’achat − Dépenses
           </p>
         </div>
       </div>
@@ -430,15 +538,15 @@ export const MerchantDashboardView: React.FC<Props> = ({
 
       {/* Graphique des ventes réelles (7 jours) + Alertes de stock complètes */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <section className="lg:col-span-7 rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-5">
+        <section className="lg:col-span-7 rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs flex flex-col justify-between gap-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-display font-bold text-[#080E1E]">
+              <h2 className="text-base font-display font-bold text-[#17324D]">
                 Tendance des ventes (7 derniers jours)
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[#617282]">
                 Encaissements validés réels en F CFA · Total :{' '}
-                <span className="font-mono font-semibold text-[#080E1E] tabular-nums">
+                <span className="font-mono font-semibold text-[#17324D] tabular-nums">
                   {formatFCFA(financials.totalRevenue)}
                 </span>
               </p>
@@ -446,7 +554,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onNavigate('sales')}
-              className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap"
+              className="text-xs font-semibold text-[#2864A5] hover:underline whitespace-nowrap"
             >
               Ouvrir les ventes
             </button>
@@ -466,7 +574,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   key={d.dateIso}
                   className="flex-1 min-w-0 flex flex-col items-center gap-1.5 h-full justify-end"
                 >
-                  <span className="text-[10px] sm:text-[11px] font-mono tabular-nums text-slate-500 text-center">
+                  <span className="text-xs font-mono tabular-nums text-[#617282] text-center">
                     <span className="sm:hidden">{compactLabel}</span>
                     <span className="hidden sm:inline">
                       {new Intl.NumberFormat('fr-FR').format(d.total)}
@@ -478,13 +586,13 @@ export const MerchantDashboardView: React.FC<Props> = ({
                       style={{
                         height: `${h}%`,
                         backgroundColor:
-                          d.total === 0 ? '#E2E8F0' : d.isToday ? '#080E1E' : '#2563EB',
+                          d.total === 0 ? '#E1E8EF' : d.isToday ? '#17324D' : '#2864A5',
                       }}
                     />
                   </div>
                   <span
-                    className={`text-[11px] sm:text-xs font-medium ${
-                      d.isToday ? 'text-[#080E1E] font-bold' : 'text-slate-600'
+                    className={`text-xs font-medium ${
+                      d.isToday ? 'text-[#17324D] font-bold' : 'text-[#617282]'
                     }`}
                   >
                     {d.label}
@@ -496,11 +604,11 @@ export const MerchantDashboardView: React.FC<Props> = ({
         </section>
 
         {/* Alertes de stock : affichage complet des noms de produits */}
-        <section className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-5 flex flex-col justify-between gap-4">
+        <section className="lg:col-span-5 rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-display font-bold text-[#080E1E]">Alertes de stock</h2>
-              <p className="text-xs text-slate-500">
+              <h2 className="text-base font-display font-bold text-[#17324D]">Alertes de stock</h2>
+              <p className="text-xs text-[#617282]">
                 {lowStock.length} article{lowStock.length > 1 ? 's' : ''} proche
                 {lowStock.length > 1 ? 's' : ''} de la rupture
               </p>
@@ -508,30 +616,30 @@ export const MerchantDashboardView: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onNavigate('stock')}
-              className="text-xs font-medium text-blue-600 hover:underline whitespace-nowrap shrink-0"
+              className="text-xs font-semibold text-[#2864A5] hover:underline whitespace-nowrap shrink-0"
             >
               Gérer le stock
             </button>
           </div>
 
           {lowStock.length === 0 ? (
-            <div className="py-10 text-center text-sm text-slate-500 flex-1 flex items-center justify-center">
+            <div className="py-10 text-center text-sm text-[#617282] flex-1 flex items-center justify-center">
               Tous les produits sont au-dessus de leur seuil d’alerte.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 flex-1">
+            <div className="divide-y divide-[#E1E8EF] flex-1">
               {lowStock.map((p) => (
                 <div
                   key={p.id}
                   className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
-                    <Package className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <Package className="w-4 h-4 text-[#B7791F] shrink-0 mt-0.5" />
                     <div className="min-w-0 space-y-0.5">
-                      <p className="text-sm font-semibold text-[#080E1E] break-words leading-snug">
+                      <p className="text-sm font-semibold text-[#172B3A] break-words leading-snug">
                         {p.name}
                       </p>
-                      <p className="text-xs text-amber-700 font-mono tabular-nums">
+                      <p className="text-xs text-[#B7791F] font-mono font-semibold tabular-nums">
                         {p.quantity} restant{p.quantity > 1 ? 's' : ''} · Seuil {p.alertThreshold}
                       </p>
                     </div>
@@ -539,7 +647,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('stock')}
-                    className="self-start sm:self-center px-3 py-1.5 min-h-[36px] text-xs font-medium border border-slate-300 rounded-lg hover:bg-slate-50 shrink-0 whitespace-nowrap"
+                    className="self-start sm:self-center px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#17324D] bg-white border border-[#E1E8EF] rounded-lg hover:bg-[#F4F7FA] shrink-0 whitespace-nowrap"
                   >
                     Réassort
                   </button>
@@ -551,16 +659,16 @@ export const MerchantDashboardView: React.FC<Props> = ({
       </div>
 
       {/* Activités récentes */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+      <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-display font-bold text-[#080E1E]">Activités récentes</h2>
-          <span className="text-xs text-slate-500 tabular-nums">
+          <h2 className="text-base font-display font-bold text-[#17324D]">Activités récentes</h2>
+          <span className="text-xs text-[#617282] tabular-nums">
             {recentActivities.length} dernières opérations
           </span>
         </div>
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-[#E1E8EF]">
           {recentActivities.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">
+            <p className="py-6 text-center text-sm text-[#617282]">
               Aucune activité enregistrée pour le moment. Commencez par ajouter vos produits ou enregistrer une première vente.
             </p>
           ) : (
@@ -570,12 +678,12 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 text-sm"
               >
                 <div className="min-w-0">
-                  <p className="font-medium text-[#080E1E] break-words">{act.title}</p>
-                  <p className="text-xs text-slate-500 break-words">{act.meta}</p>
+                  <p className="font-medium text-[#172B3A] break-words">{act.title}</p>
+                  <p className="text-xs text-[#617282] break-words">{act.meta}</p>
                 </div>
                 <span
                   className={`font-mono font-semibold tabular-nums whitespace-nowrap self-start sm:self-center ${
-                    act.positive ? 'text-emerald-700' : 'text-slate-700'
+                    act.positive ? 'text-[#218653]' : 'text-[#617282]'
                   }`}
                 >
                   {act.amount}

@@ -30,12 +30,31 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function hasExplicitNonOwnerClaim() {
+      return ('role' in request.auth.token) && (
+        request.auth.token.role == 'employee'
+        || (
+          request.auth.token.role == 'merchant'
+          && !('platformOwner' in request.auth.token && request.auth.token.platformOwner == true)
+        )
+      );
+    }
+
     function isSuperAdmin() {
-      return isVerifiedSignedIn() && request.auth.token.email == 'alainkoeta066@gmail.com';
+      return isVerifiedSignedIn() && !hasExplicitNonOwnerClaim() && (
+        request.auth.token.platformOwner == true
+        || request.auth.token.role == 'platform_owner'
+        || (
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'platform_owner'
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+        )
+        || request.auth.token.email == 'alainkoeta066@gmail.com'
+      );
     }
 
     function isAdmin() {
-      return isSuperAdmin() || (isVerifiedSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      return isSuperAdmin();
     }
 
     function isBoutiqueOwner(boutiqueId) {
@@ -73,10 +92,12 @@ service cloud.firestore {
     // =========================================================================
     function isValidAdminUser(data) {
       return data.keys().hasAll(['uid', 'email', 'createdAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'createdAt'])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('role' in data) || data.role == 'platform_owner')
+        && (!('active' in data) || data.active is bool)
         && data.createdAt is timestamp;
     }
 
@@ -386,11 +407,101 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPlatformEvent(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'boutiqueName', 'type', 'severity',
+          'actorRole', 'actorMasked', 'message', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'boutiqueName', 'ownerUid', 'type', 'severity',
+          'actorRole', 'actorMasked', 'message', 'detail', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && data.type in [
+          'shop_created', 'login_success', 'login_failed', 'unauthorized_admin_attempt',
+          'settings_changed', 'pin_changed', 'sync_error', 'quota_alert',
+          'shop_status_changed', 'subscription_updated', 'rule_anomaly', 'admin_console_accessed'
+        ]
+        && data.severity in ['info', 'warning', 'critical']
+        && data.actorRole in ['platform_owner', 'merchant', 'employee', 'unauthenticated']
+        && data.actorMasked is string && data.actorMasked.size() >= 1 && data.actorMasked.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 280
+        && (!('detail' in data) || (data.detail is string && data.detail.size() <= 350))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminAlert(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'boutiqueName', 'code', 'category',
+          'severity', 'title', 'detail', 'recommendedAction',
+          'status', 'internalNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'boutiqueName', 'code', 'category',
+          'severity', 'title', 'detail', 'recommendedAction',
+          'status', 'internalNote', 'updatedByMasked', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 120
+        && isValidId(data.boutiqueId)
+        && data.boutiqueName is string && data.boutiqueName.size() <= 120
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.severity in ['critical', 'high', 'medium', 'low']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.detail is string && data.detail.size() <= 400
+        && data.recommendedAction is string && data.recommendedAction.size() <= 300
+        && data.status in ['nouvelle', 'en_examen', 'resolue', 'classee']
+        && data.internalNote is string && data.internalNote.size() <= 500
+        && (!('updatedByMasked' in data) || (data.updatedByMasked is string && data.updatedByMasked.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['id', 'action', 'actorUid', 'actorEmailMasked', 'detail', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'action', 'actorUid', 'actorEmailMasked',
+          'targetBoutiqueId', 'targetAlertId', 'reason', 'detail', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && data.action in [
+          'admin_console_opened', 'admin_shop_inspected', 'admin_shop_status_changed',
+          'admin_alert_updated', 'admin_shop_note_saved', 'admin_platform_config_updated',
+          'admin_payment_reviewed', 'admin_passcode_updated', 'admin_access_denied'
+        ]
+        && isValidId(data.actorUid)
+        && data.actorEmailMasked is string && data.actorEmailMasked.size() >= 1 && data.actorEmailMasked.size() <= 120
+        && (!('targetBoutiqueId' in data) || isValidId(data.targetBoutiqueId))
+        && (!('targetAlertId' in data) || isValidId(data.targetAlertId))
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 300))
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBoutiqueAdminMeta(data) {
+      return data.keys().hasAll(['boutiqueId', 'internalNote', 'updatedAt', 'updatedByUid'])
+        && data.keys().hasOnly([
+          'boutiqueId', 'internalNote', 'authorizedUsersCount',
+          'lastActivityAt', 'lastSyncStatus', 'lastStatusReason', 'updatedAt', 'updatedByUid'
+        ])
+        && isValidId(data.boutiqueId)
+        && data.internalNote is string && data.internalNote.size() <= 800
+        && (!('authorizedUsersCount' in data) || (data.authorizedUsersCount is number && data.authorizedUsersCount >= 0))
+        && (!('lastActivityAt' in data) || (data.lastActivityAt is string && data.lastActivityAt.size() <= 40))
+        && (!('lastSyncStatus' in data) || data.lastSyncStatus in ['ok', 'degraded', 'offline'])
+        && (!('lastStatusReason' in data) || (data.lastStatusReason is string && data.lastStatusReason.size() <= 300))
+        && data.updatedAt is timestamp
+        && isValidId(data.updatedByUid);
+    }
+
     // =========================================================================
     // Collections & Master Gate Rules
     // =========================================================================
     match /admins/{uid} {
-      allow get: if isValidId(uid) && isVerifiedSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow get: if isValidId(uid) && isSuperAdmin();
       allow list: if isSuperAdmin();
       allow create: if isValidId(uid)
         && isSuperAdmin()
@@ -462,6 +573,60 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    match /platformEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(eventId)
+        && isVerifiedSignedIn()
+        && isValidPlatformEvent(incoming())
+        && incoming().id == eventId
+        && (
+          isAdmin()
+          || (
+            incoming().actorRole != 'platform_owner'
+            && incoming().type in [
+              'shop_created', 'login_success', 'login_failed', 'unauthorized_admin_attempt',
+              'settings_changed', 'pin_changed', 'sync_error', 'quota_alert'
+            ]
+            && (!('ownerUid' in incoming()) || incoming().ownerUid == request.auth.uid)
+            && (incoming().boutiqueId == 'platform' || isBoutiqueOwner(incoming().boutiqueId))
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    match /adminAlerts/{alertId} {
+      allow get: if isValidId(alertId) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(alertId)
+        && isAdmin()
+        && isValidAdminAlert(incoming())
+        && incoming().id == alertId;
+      allow delete: if false;
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidAdminAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /boutiqueAdminMeta/{boutiqueId} {
+      allow get: if isValidId(boutiqueId) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(boutiqueId)
+        && isAdmin()
+        && isValidBoutiqueAdminMeta(incoming())
+        && incoming().boutiqueId == boutiqueId
+        && incoming().updatedByUid == request.auth.uid;
+      allow delete: if false;
     }
 
     match /boutiques/{boutiqueId} {
@@ -562,8 +727,8 @@ service cloud.firestore {
       }
 
       match /orders/{orderId} {
-        allow get: if isValidId(orderId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow get: if isValidId(orderId) && isBoutiqueOwner(boutiqueId);
+        allow list: if isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(orderId)
           && isBoutiqueOwner(boutiqueId)
           && isValidOrder(incoming())
@@ -574,8 +739,8 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
         allow update: if isValidId(orderId)
           && isValidOrder(incoming())
-          && (isBoutiqueOwner(boutiqueId) || isAdmin())
-          && (!(existing().status in ['Livrée', 'Annulée']) || isAdmin())
+          && isBoutiqueOwner(boutiqueId)
+          && !(existing().status in ['Livrée', 'Annulée'])
           && incoming().id == existing().id
           && incoming().boutiqueId == existing().boutiqueId
           && incoming().ownerUid == existing().ownerUid
@@ -586,8 +751,8 @@ service cloud.firestore {
       }
 
       match /clients/{clientId} {
-        allow get: if isValidId(clientId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
-        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow get: if isValidId(clientId) && isBoutiqueOwner(boutiqueId);
+        allow list: if isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(clientId)
           && isBoutiqueOwner(boutiqueId)
           && isValidClient(incoming())
@@ -598,7 +763,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
         allow update: if isValidId(clientId)
           && isValidClient(incoming())
-          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && isBoutiqueOwner(boutiqueId)
           && incoming().id == existing().id
           && incoming().boutiqueId == existing().boutiqueId
           && incoming().ownerUid == existing().ownerUid

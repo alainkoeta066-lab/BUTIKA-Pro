@@ -69,6 +69,7 @@ if (!self.define) {
 }
 define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
 
+  importScripts("/sw-reminders.js");
   self.skipWaiting();
   workbox.clientsClaim();
   /**
@@ -77,6 +78,9 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
    * See https://goo.gl/S9QRab
    */
   workbox.precacheAndRoute([{
+    "url": "sw-reminders.js",
+    "revision": "21bed3592971d9cc808b6e89c3a9531e"
+  }, {
     "url": "pwa-maskable-512x512.png",
     "revision": "a8926eebdb4b41452ad60665dc2dd054"
   }, {
@@ -87,7 +91,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "e4142f67f6037a26e0e5c9ba8b6d537f"
   }, {
     "url": "index.html",
-    "revision": "6287f4e2c83d3e0e37150fa8017d068e"
+    "revision": "7e6db06bd232f46d21c347072d9fbece"
   }, {
     "url": "icon.svg",
     "revision": "24a3bff58e26651827010b67d606c56e"
@@ -119,16 +123,28 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-DDwBoF99.js",
+    "url": "assets/web-C2CDLjCU.js",
     "revision": null
   }, {
-    "url": "assets/web-CKg-_R3Q.js",
+    "url": "assets/web-BsvajJUu.js",
     "revision": null
   }, {
-    "url": "assets/index-Dx908z7P.css",
+    "url": "assets/web-BbhctFza.js",
     "revision": null
   }, {
-    "url": "assets/index-CVB_p9nb.js",
+    "url": "assets/web-BLVJ07ds.js",
+    "revision": null
+  }, {
+    "url": "assets/web-B260QNDO.js",
+    "revision": null
+  }, {
+    "url": "assets/index-Bz1I1lEn.js",
+    "revision": null
+  }, {
+    "url": "assets/index-ByOuDw6n.css",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/image_38f9a4ae.png",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",

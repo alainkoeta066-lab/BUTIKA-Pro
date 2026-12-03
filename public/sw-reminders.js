@@ -1,11 +1,12 @@
 const REMINDER_CACHE_NAME = 'boutika-sub-reminder-v1';
 const REMINDER_STATE_URL = '/__boutika_sub_reminder_state__.json';
+const DIGEST_STATE_URL = '/__boutika_daily_digest_state__.json';
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 
-async function readReminderState() {
+async function readCachedJson(url) {
   try {
     const cache = await caches.open(REMINDER_CACHE_NAME);
-    const res = await cache.match(REMINDER_STATE_URL);
+    const res = await cache.match(url);
     if (!res) return null;
     return await res.json();
   } catch {
@@ -13,11 +14,11 @@ async function readReminderState() {
   }
 }
 
-async function writeReminderState(state) {
+async function writeCachedJson(url, state) {
   try {
     const cache = await caches.open(REMINDER_CACHE_NAME);
     await cache.put(
-      REMINDER_STATE_URL,
+      url,
       new Response(JSON.stringify(state), {
         headers: { 'Content-Type': 'application/json' },
       }),
@@ -25,6 +26,29 @@ async function writeReminderState(state) {
   } catch {
     // Ignore storage quota / private mode failures
   }
+}
+
+function readReminderState() {
+  return readCachedJson(REMINDER_STATE_URL);
+}
+
+function writeReminderState(state) {
+  return writeCachedJson(REMINDER_STATE_URL, state);
+}
+
+function readDigestState() {
+  return readCachedJson(DIGEST_STATE_URL);
+}
+
+function writeDigestState(state) {
+  return writeCachedJson(DIGEST_STATE_URL, state);
+}
+
+function localTodayKey(now) {
+  const y = String(now.getFullYear()).padStart(4, '0');
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 function formatReminderBody(state) {
@@ -83,6 +107,55 @@ async function maybeDispatchReminderNotification(forceCheck) {
   return true;
 }
 
+async function maybeDispatchDigestNotification() {
+  const state = await readDigestState();
+  if (!state || !state.enabled || !state.time) return false;
+  if (typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
+    return false;
+  }
+
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(state.time);
+  if (!match) return false;
+
+  const now = new Date();
+  const today = localTodayKey(now);
+  if (state.lastTriggeredDate === today || state.lastNotifiedDate === today) {
+    return false;
+  }
+
+  const targetMinutes = Number(match[1]) * 60 + Number(match[2]);
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  if (currentMinutes < targetMinutes) {
+    return false;
+  }
+
+  const shop = state.boutiqueName ? `${state.boutiqueName} : ` : '';
+  await self.registration.showNotification(`BOUTIKA AI — Bilan quotidien (${state.time})`, {
+    body: `${shop}Votre bilan quotidien est prêt. Touchez pour le partager.`,
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-192x192.png',
+    tag: 'boutika-daily-digest',
+    renotify: true,
+    requireInteraction: false,
+    data: {
+      url: '/?section=reports',
+      dateKey: today,
+    },
+    actions: [{ action: 'open_reports', title: 'Partager sur WhatsApp' }],
+  });
+
+  await writeDigestState({
+    ...state,
+    lastNotifiedDate: today,
+  });
+
+  const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windowClients) {
+    client.postMessage({ type: 'BOUTIKA_DIGEST_NOTIFIED', dateKey: today });
+  }
+  return true;
+}
+
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || typeof data !== 'object') return;
@@ -117,20 +190,74 @@ self.addEventListener('message', (event) => {
     return;
   }
 
+  if (data.type === 'BOUTIKA_SYNC_DIGEST' && data.payload) {
+    event.waitUntil(
+      (async () => {
+        const current = (await readDigestState()) || {};
+        const nextDate = data.payload.lastTriggeredDate || null;
+        await writeDigestState({
+          ...data.payload,
+          lastNotifiedDate:
+            nextDate === null ? null : current.lastNotifiedDate || nextDate,
+        });
+      })(),
+    );
+    return;
+  }
+
   if (data.type === 'BOUTIKA_TRIGGER_REMINDER_CHECK') {
-    event.waitUntil(maybeDispatchReminderNotification(true));
+    event.waitUntil(
+      Promise.all([
+        maybeDispatchReminderNotification(true),
+        maybeDispatchDigestNotification(),
+      ]),
+    );
   }
 });
 
 self.addEventListener('periodicsync', (event) => {
   if (event.tag === 'boutika-sub-reminder') {
-    event.waitUntil(maybeDispatchReminderNotification(false));
+    event.waitUntil(
+      Promise.all([
+        maybeDispatchReminderNotification(false),
+        maybeDispatchDigestNotification(),
+      ]),
+    );
   }
 });
 
 self.addEventListener('notificationclick', (event) => {
   const action = event.action;
+  const tag = event.notification && event.notification.tag;
+  const data = (event.notification && event.notification.data) || {};
   event.notification.close();
+
+  if (tag === 'boutika-daily-digest') {
+    event.waitUntil(
+      (async () => {
+        const windowClients = await self.clients.matchAll({
+          type: 'window',
+          includeUncontrolled: true,
+        });
+        for (const client of windowClients) {
+          client.postMessage({
+            type: 'BOUTIKA_DIGEST_OPENED_FROM_NOTIFICATION',
+            dateKey: data.dateKey || '',
+          });
+        }
+        for (const client of windowClients) {
+          if ('focus' in client) {
+            await client.focus();
+            return;
+          }
+        }
+        if (self.clients.openWindow) {
+          await self.clients.openWindow(data.url || '/?section=reports');
+        }
+      })(),
+    );
+    return;
+  }
 
   if (action === 'opt_out') {
     event.waitUntil(
@@ -153,9 +280,7 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  const targetUrl =
-    (event.notification && event.notification.data && event.notification.data.url) ||
-    '/?section=subscription';
+  const targetUrl = data.url || '/?section=subscription';
 
   event.waitUntil(
     (async () => {

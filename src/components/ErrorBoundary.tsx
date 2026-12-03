@@ -36,22 +36,22 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       }
 
       return (
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-            <div className="flex items-center gap-3 text-red-600 dark:text-red-400">
+        <div className="min-h-screen bg-[#F4F7FA] flex items-center justify-center p-6">
+          <div className="w-full max-w-md rounded-xl border border-[#E1E8EF] bg-white p-6 shadow-xs space-y-4">
+            <div className="flex items-center gap-3 text-[#C34242]">
               <AlertTriangle className="w-5 h-5 shrink-0" />
-              <h2 className="text-base font-semibold">Interruption de session</h2>
+              <h2 className="text-base font-display font-bold text-[#17324D]">
+                Interruption de session
+              </h2>
             </div>
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              {friendly}
-            </p>
+            <p className="text-sm text-[#617282] leading-relaxed">{friendly}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 dark:bg-white dark:text-slate-900 rounded-lg hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl transition-colors"
             >
               <RotateCcw className="w-4 h-4" />
-              Recharger l'application
+              <span>Recharger l&apos;application</span>
             </button>
           </div>
         </div>

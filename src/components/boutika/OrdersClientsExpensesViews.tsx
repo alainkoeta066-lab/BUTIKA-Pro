@@ -1,5 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Plus, Search, UserPlus } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Plus,
+  Search,
+  UserPlus,
+  XCircle,
+} from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
 import { summarizeClientDebts } from '../../utils/credits';
 import {
@@ -12,6 +21,23 @@ import {
 } from '../../types/boutika';
 import { useDelayedValidation } from '../../hooks/useDelayedValidation';
 import { ValidationSpinner } from './ValidationSpinner';
+import { StatusBadge, TrustTone } from './ui/TrustPrimitives';
+
+const orderStatusMeta = (
+  status: BoutikaOrder['status'],
+): { tone: TrustTone; icon: React.ReactNode } => {
+  switch (status) {
+    case 'Livrée':
+      return { tone: 'success', icon: <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> };
+    case 'En préparation':
+      return { tone: 'info', icon: <Clock className="w-3.5 h-3.5 shrink-0" /> };
+    case 'Annulée':
+      return { tone: 'danger', icon: <XCircle className="w-3.5 h-3.5 shrink-0" /> };
+    case 'En attente':
+    default:
+      return { tone: 'warning', icon: <Clock className="w-3.5 h-3.5 shrink-0" /> };
+  }
+};
 
 /* ── 6. COMMANDES ── */
 export const OrdersView: React.FC<{
@@ -66,38 +92,42 @@ export const OrdersView: React.FC<{
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleCreate}
-        className="order-2 lg:order-1 lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
+        className="order-2 lg:order-1 lg:col-span-4 rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-4"
       >
-        <h2 className="text-base font-display font-bold text-[#080E1E]">Nouvelle commande client</h2>
+        <h2 className="text-base font-display font-bold text-[#17324D]">
+          Nouvelle commande client
+        </h2>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Nom du client *</label>
+          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+            Nom du client *
+          </label>
           <input
             type="text"
             required
             value={clientName}
             onChange={(e) => setClientName(e.target.value)}
             placeholder="Ex : Awa Ouédraogo"
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Téléphone</label>
+          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Téléphone</label>
           <input
             type="text"
             value={clientPhone}
             onChange={(e) => setClientPhone(e.target.value)}
-            className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Produit</label>
+          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Produit</label>
           <select
             value={productId}
             onChange={(e) => setProductId(e.target.value)}
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           >
             {products.map((p) => (
               <option key={p.id} value={p.id}>
@@ -109,21 +139,21 @@ export const OrdersView: React.FC<{
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Quantité</label>
+            <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Quantité</label>
             <input
               type="number"
               min={1}
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Paiement</label>
+            <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Paiement</label>
             <select
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value as PaymentMethodBF)}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
             >
               {boutique.acceptedPayments.map((m) => (
                 <option key={m} value={m}>
@@ -137,7 +167,7 @@ export const OrdersView: React.FC<{
         <button
           type="submit"
           disabled={isPendingKey('create-order')}
-          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
+          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
         >
           {isPendingKey('create-order') ? (
             <>
@@ -154,14 +184,16 @@ export const OrdersView: React.FC<{
       </form>
 
       <section className="order-1 lg:order-2 lg:col-span-8 space-y-4">
-        <div className="flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-white border border-[#E1E8EF] rounded-xl overflow-x-auto">
           {(['Toutes', 'En attente', 'En préparation', 'Livrée', 'Annulée'] as const).map((st) => (
             <button
               key={st}
               type="button"
               onClick={() => setFilterStatus(st)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
-                filterStatus === st ? 'bg-white text-[#080E1E] shadow-sm' : 'text-slate-600'
+              className={`px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
+                filterStatus === st
+                  ? 'bg-[#17324D] text-white shadow-xs'
+                  : 'text-[#617282] hover:text-[#17324D] hover:bg-[#F4F7FA]'
               }`}
             >
               {st}
@@ -169,64 +201,77 @@ export const OrdersView: React.FC<{
           ))}
         </div>
 
-        <div className="space-y-3">
-          {visible.map((order) => (
-            <div
-              key={order.id}
-              className="rounded-2xl border border-slate-200 bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-            >
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                  <span className="font-mono font-semibold text-[#080E1E]">{order.id}</span>
-                  <span>·</span>
-                  <span>{order.createdAt}</span>
-                  <span>·</span>
-                  <span>{order.paymentMethod}</span>
-                </div>
-                <p className="text-base font-display font-bold text-[#080E1E]">
-                  {order.clientName}{' '}
-                  <span className="text-xs font-mono font-normal text-slate-500">
-                    ({order.clientPhone})
-                  </span>
-                </p>
-                <p className="text-xs text-slate-600">
-                  {order.items.map((i) => `${i.quantity} × ${i.productName}`).join(' · ')}
-                </p>
-              </div>
+        {visible.length === 0 ? (
+          <div className="rounded-xl border border-[#E1E8EF] bg-white p-8 text-center">
+            <p className="text-sm font-semibold text-[#172B3A]">Aucune commande dans cette catégorie</p>
+            <p className="text-xs text-[#617282] mt-1">
+              Créez une nouvelle commande ou changez de filtre de statut.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {visible.map((order) => {
+              const meta = orderStatusMeta(order.status);
+              return (
+                <div
+                  key={order.id}
+                  className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#617282]">
+                      <span className="font-mono font-semibold text-[#17324D]">{order.id}</span>
+                      <span>·</span>
+                      <span>{order.createdAt}</span>
+                      <span>·</span>
+                      <span>{order.paymentMethod}</span>
+                      <StatusBadge tone={meta.tone} label={order.status} icon={meta.icon} />
+                    </div>
+                    <p className="text-base font-display font-bold text-[#172B3A]">
+                      {order.clientName}{' '}
+                      <span className="text-xs font-mono font-normal text-[#617282]">
+                        ({order.clientPhone})
+                      </span>
+                    </p>
+                    <p className="text-xs text-[#617282]">
+                      {order.items.map((i) => `${i.quantity} × ${i.productName}`).join(' · ')}
+                    </p>
+                  </div>
 
-              <div className="flex flex-col sm:items-end gap-2 shrink-0">
-                <span className="font-mono text-base font-bold text-blue-600 tabular-nums">
-                  {formatFCFA(order.total)}
-                </span>
-                <div className="inline-flex items-center gap-2">
-                  {isPendingKey(`order-status-${order.id}`) && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700">
-                      <ValidationSpinner size="xs" />
-                      <span>Vérification…</span>
+                  <div className="flex flex-col sm:items-end gap-2 shrink-0">
+                    <span className="font-mono text-base font-bold text-[#2864A5] tabular-nums">
+                      {formatFCFA(order.total)}
                     </span>
-                  )}
-                  <select
-                    value={order.status}
-                    disabled={isPending}
-                    onChange={(e) => {
-                      const nextStatus = e.target.value as BoutikaOrder['status'];
-                      runDelayed(`order-status-${order.id}`, () =>
-                        onUpdateOrderStatus(order.id, nextStatus),
-                      );
-                    }}
-                    aria-label="Statut de commande"
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-slate-50 text-[#080E1E] disabled:opacity-60"
-                  >
-                    <option value="En attente">En attente</option>
-                    <option value="En préparation">En préparation</option>
-                    <option value="Livrée">Livrée</option>
-                    <option value="Annulée">Annulée</option>
-                  </select>
+                    <div className="inline-flex items-center gap-2">
+                      {isPendingKey(`order-status-${order.id}`) && (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2864A5]">
+                          <ValidationSpinner size="xs" />
+                          <span>Vérification…</span>
+                        </span>
+                      )}
+                      <select
+                        value={order.status}
+                        disabled={isPending}
+                        onChange={(e) => {
+                          const nextStatus = e.target.value as BoutikaOrder['status'];
+                          runDelayed(`order-status-${order.id}`, () =>
+                            onUpdateOrderStatus(order.id, nextStatus),
+                          );
+                        }}
+                        aria-label="Statut de commande"
+                        className="px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] text-[#172B3A] disabled:opacity-60 focus:outline-none focus:border-[#2864A5]"
+                      >
+                        <option value="En attente">En attente</option>
+                        <option value="En préparation">En préparation</option>
+                        <option value="Livrée">Livrée</option>
+                        <option value="Annulée">Annulée</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          ))}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );
@@ -299,41 +344,43 @@ export const ClientsView: React.FC<{
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleAdd}
-        className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
+        className="lg:col-span-4 rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-4"
       >
-        <h2 className="text-base font-display font-bold text-[#080E1E]">Ajouter un client</h2>
+        <h2 className="text-base font-display font-bold text-[#17324D]">Ajouter un client</h2>
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Nom complet *</label>
+          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Nom complet *</label>
           <input
             type="text"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Téléphone</label>
+          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Téléphone</label>
           <input
             type="text"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Ville / Quartier</label>
+          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+            Ville / Quartier
+          </label>
           <input
             type="text"
             value={city}
             onChange={(e) => setCity(e.target.value)}
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           />
         </div>
         <button
           type="submit"
           disabled={isPendingKey('add-client')}
-          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
+          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
         >
           {isPendingKey('add-client') ? (
             <>
@@ -350,33 +397,45 @@ export const ClientsView: React.FC<{
       </form>
 
       <section className="lg:col-span-8 space-y-4">
-        {/* Résumé des dettes / crédits clients */}
+        {/* Résumé des dettes / crédits clients — bien distinct des encaissements */}
         <div
-          className="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3"
+          className="rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3"
           style={
             debtsSummary.totalDebt > 0
-              ? { backgroundColor: '#FEF2F2', borderColor: '#FECACA', color: '#991B1B' }
-              : { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', color: '#065F46' }
+              ? { backgroundColor: '#FDF7EC', borderColor: '#EDD4A2', color: '#172B3A' }
+              : { backgroundColor: '#EDF8F2', borderColor: '#BCE3CE', color: '#172B3A' }
           }
         >
-          <div>
-            <p className="text-xs font-semibold">Total crédits clients à encaisser</p>
-            <p className="text-xl font-display font-bold font-mono tabular-nums mt-0.5">
-              {formatFCFA(debtsSummary.totalDebt)}
-            </p>
+          <div className="flex items-start gap-2.5">
+            {debtsSummary.totalDebt > 0 ? (
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" style={{ color: '#B7791F' }} />
+            ) : (
+              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" style={{ color: '#218653' }} />
+            )}
+            <div>
+              <p
+                className="text-xs font-semibold"
+                style={{ color: debtsSummary.totalDebt > 0 ? '#B7791F' : '#218653' }}
+              >
+                Total crédits clients à encaisser
+              </p>
+              <p className="text-xl font-display font-bold font-mono tabular-nums mt-0.5 text-[#172B3A]">
+                {formatFCFA(debtsSummary.totalDebt)}
+              </p>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <span className="text-xs font-semibold text-[#172B3A]">
               {debtsSummary.debtors.length} client(s) débiteur(s)
             </span>
             <button
               type="button"
               onClick={() => setOnlyDebtors((v) => !v)}
-              className="px-3 py-1.5 text-xs font-semibold rounded-lg border"
+              className="px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg border transition-colors"
               style={
                 onlyDebtors
-                  ? { backgroundColor: '#080E1E', color: '#FFFFFF', borderColor: '#080E1E' }
-                  : { backgroundColor: '#FFFFFF', color: '#080E1E', borderColor: '#CBD5E1' }
+                  ? { backgroundColor: '#17324D', color: '#FFFFFF', borderColor: '#17324D' }
+                  : { backgroundColor: '#FFFFFF', color: '#17324D', borderColor: '#E1E8EF' }
               }
             >
               {onlyDebtors ? 'Voir tous les clients' : 'Filtrer avec crédit dû'}
@@ -385,53 +444,59 @@ export const ClientsView: React.FC<{
         </div>
 
         <div className="relative max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#617282] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher un client par nom, téléphone ou ville..."
-            className="w-full pl-9 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-slate-300 bg-white"
+            placeholder="Rechercher un client par nom, téléphone ou ville…"
+            className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] placeholder:text-[#617282] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           />
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
           {filtered.length === 0 ? (
-            <p className="p-6 text-center text-xs text-slate-500">
+            <p className="p-6 text-center text-xs text-[#617282]">
               {onlyDebtors
                 ? 'Aucun client avec un crédit en cours.'
                 : 'Aucun client enregistré pour le moment.'}
             </p>
           ) : (
             <>
-              <div className="sm:hidden divide-y divide-slate-100">
+              <div className="sm:hidden divide-y divide-[#E1E8EF]">
                 {filtered.map((c) => {
                   const debt = c.creditBalance ?? 0;
                   const isRepaying = repayingClientId === c.id;
                   return (
-                    <div key={c.id} className="p-4 space-y-2">
+                    <div key={c.id} className="p-4 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#080E1E] break-words">{c.name}</p>
-                          <p className="text-xs font-mono text-slate-600">{c.phone}</p>
+                          <p className="text-sm font-semibold text-[#172B3A] break-words">
+                            {c.name}
+                          </p>
+                          <p className="text-xs font-mono text-[#617282]">{c.phone}</p>
                         </div>
-                        <span className="font-mono text-sm font-bold tabular-nums text-[#080E1E] shrink-0">
+                        <span className="font-mono text-sm font-bold tabular-nums text-[#172B3A] shrink-0">
                           {formatFCFA(c.totalSpent)}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="text-slate-500">
+                        <span className="text-[#617282]">
                           {c.city} · {c.ordersCount} achat{c.ordersCount > 1 ? 's' : ''}
                         </span>
-                        <span
-                          className="font-mono font-bold"
-                          style={{ color: debt > 0 ? '#DC2626' : '#047857' }}
-                        >
-                          {debt > 0 ? `Dette : ${formatFCFA(debt)}` : 'À jour'}
-                        </span>
+                        {debt > 0 ? (
+                          <StatusBadge
+                            tone="warning"
+                            label={`Dette : ${formatFCFA(debt)}`}
+                            icon={<AlertTriangle className="w-3 h-3 shrink-0" />}
+                          />
+                        ) : (
+                          <StatusBadge tone="success" label="À jour" />
+                        )}
                       </div>
-                      {debt > 0 && onRecordCreditRepayment && (
-                        isRepaying ? (
+                      {debt > 0 &&
+                        onRecordCreditRepayment &&
+                        (isRepaying ? (
                           <div className="flex items-center gap-2 pt-1">
                             <input
                               type="number"
@@ -439,14 +504,14 @@ export const ClientsView: React.FC<{
                               max={debt}
                               value={repayAmount}
                               onChange={(e) => setRepayAmount(e.target.value)}
-                              className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-mono rounded-lg border border-slate-300"
+                              className="flex-1 min-w-0 px-3 py-2 min-h-[44px] text-xs font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
                             />
                             <button
                               type="button"
                               disabled={isPending}
                               onClick={() => confirmRepayment(c.id)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg disabled:opacity-75"
-                              style={{ backgroundColor: '#15803D', color: '#FFFFFF' }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-lg disabled:opacity-75"
+                              style={{ backgroundColor: '#218653', color: '#FFFFFF' }}
                             >
                               {isPendingKey(`repay-${c.id}`) ? (
                                 <>
@@ -461,7 +526,7 @@ export const ClientsView: React.FC<{
                               type="button"
                               disabled={isPending}
                               onClick={() => setRepayingClientId(null)}
-                              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 disabled:opacity-40"
+                              className="px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg border border-[#E1E8EF] text-[#172B3A] bg-white disabled:opacity-40"
                             >
                               Annuler
                             </button>
@@ -470,13 +535,16 @@ export const ClientsView: React.FC<{
                           <button
                             type="button"
                             onClick={() => startRepayment(c)}
-                            className="w-full py-1.5 text-xs font-semibold rounded-lg border"
-                            style={{ backgroundColor: '#ECFDF5', borderColor: '#10B981', color: '#065F46' }}
+                            className="w-full py-2 min-h-[44px] text-xs font-semibold rounded-lg border"
+                            style={{
+                              backgroundColor: '#EDF8F2',
+                              borderColor: '#BCE3CE',
+                              color: '#218653',
+                            }}
                           >
                             Encaisser un remboursement
                           </button>
-                        )
-                      )}
+                        ))}
                     </div>
                   );
                 })}
@@ -485,36 +553,36 @@ export const ClientsView: React.FC<{
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
-                    <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
-                      <th className="py-3 px-4 font-medium">Client</th>
-                      <th className="py-3 px-4 font-medium">Téléphone</th>
-                      <th className="py-3 px-4 font-medium">Localisation</th>
-                      <th className="py-3 px-4 text-right font-medium">Achats</th>
-                      <th className="py-3 px-4 text-right font-medium">Total dépensé</th>
-                      <th className="py-3 px-4 text-right font-medium">Crédit dû</th>
-                      <th className="py-3 px-4 text-right font-medium">Remboursement</th>
+                    <tr className="border-b border-[#E1E8EF] text-xs font-semibold text-[#617282] bg-[#F4F7FA]">
+                      <th className="py-3 px-4">Client</th>
+                      <th className="py-3 px-4">Téléphone</th>
+                      <th className="py-3 px-4">Localisation</th>
+                      <th className="py-3 px-4 text-right">Achats</th>
+                      <th className="py-3 px-4 text-right">Total dépensé</th>
+                      <th className="py-3 px-4 text-right">Crédit dû</th>
+                      <th className="py-3 px-4 text-right">Remboursement</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-[#E1E8EF]">
                     {filtered.map((c) => {
                       const debt = c.creditBalance ?? 0;
                       const isRepaying = repayingClientId === c.id;
                       return (
-                        <tr key={c.id} className="hover:bg-slate-50">
-                          <td className="py-3 px-4 font-semibold text-[#080E1E]">{c.name}</td>
-                          <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
+                        <tr key={c.id} className="hover:bg-[#F4F7FA]">
+                          <td className="py-3 px-4 font-semibold text-[#172B3A]">{c.name}</td>
+                          <td className="py-3 px-4 font-mono text-xs text-[#617282] whitespace-nowrap">
                             {c.phone}
                           </td>
-                          <td className="py-3 px-4 text-xs text-slate-600">{c.city}</td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                          <td className="py-3 px-4 text-xs text-[#617282]">{c.city}</td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[#172B3A]">
                             {c.ordersCount}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#080E1E] whitespace-nowrap">
+                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#172B3A] whitespace-nowrap">
                             {formatFCFA(c.totalSpent)}
                           </td>
                           <td
                             className="py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap"
-                            style={{ color: debt > 0 ? '#DC2626' : '#047857' }}
+                            style={{ color: debt > 0 ? '#C34242' : '#218653' }}
                           >
                             {debt > 0 ? formatFCFA(debt) : '0 F CFA'}
                           </td>
@@ -528,15 +596,15 @@ export const ClientsView: React.FC<{
                                     max={debt}
                                     value={repayAmount}
                                     onChange={(e) => setRepayAmount(e.target.value)}
-                                    className="w-24 px-2 py-1 text-xs font-mono rounded border border-slate-300"
+                                    className="w-24 px-2.5 py-1.5 min-h-[36px] text-xs font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
                                   />
                                   <button
                                     type="button"
                                     disabled={isPending}
                                     onClick={() => confirmRepayment(c.id)}
                                     aria-label="Confirmer l'encaissement"
-                                    className="p-1.5 rounded inline-flex items-center justify-center disabled:opacity-75"
-                                    style={{ backgroundColor: '#15803D', color: '#FFFFFF' }}
+                                    className="p-2 min-w-[36px] min-h-[36px] rounded-lg inline-flex items-center justify-center disabled:opacity-75"
+                                    style={{ backgroundColor: '#218653', color: '#FFFFFF' }}
                                   >
                                     {isPendingKey(`repay-${c.id}`) ? (
                                       <ValidationSpinner size="xs" />
@@ -549,14 +617,18 @@ export const ClientsView: React.FC<{
                                 <button
                                   type="button"
                                   onClick={() => startRepayment(c)}
-                                  className="px-2.5 py-1 text-xs font-semibold rounded-lg border"
-                                  style={{ backgroundColor: '#ECFDF5', borderColor: '#10B981', color: '#065F46' }}
+                                  className="px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg border"
+                                  style={{
+                                    backgroundColor: '#EDF8F2',
+                                    borderColor: '#BCE3CE',
+                                    color: '#218653',
+                                  }}
                                 >
                                   Encaisser
                                 </button>
                               )
                             ) : (
-                              <span className="text-xs text-slate-400">À jour</span>
+                              <StatusBadge tone="success" label="À jour" />
                             )}
                           </td>
                         </tr>
@@ -604,26 +676,28 @@ export const ExpensesView: React.FC<{
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
+        className="lg:col-span-4 rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-4"
       >
-        <h2 className="text-base font-display font-bold text-[#080E1E]">Enregistrer une dépense</h2>
+        <h2 className="text-base font-display font-bold text-[#17324D]">
+          Enregistrer une dépense
+        </h2>
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Libellé *</label>
+          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Libellé *</label>
           <input
             type="text"
             required
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="Ex : Facture SONABEL, transport..."
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+            placeholder="Ex : Facture SONABEL, transport…"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Catégorie</label>
+          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Catégorie</label>
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           >
             <option value="Transport & Livraison">Transport &amp; Livraison</option>
             <option value="Loyer & Charges">Loyer &amp; Charges</option>
@@ -633,20 +707,22 @@ export const ExpensesView: React.FC<{
           </select>
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-700 mb-1">Montant (F CFA)</label>
+          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+            Montant (F CFA)
+          </label>
           <input
             type="number"
             min={0}
             step={500}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           />
         </div>
         <button
           type="submit"
           disabled={isPendingKey('add-expense')}
-          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
+          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
         >
           {isPendingKey('add-expense') ? (
             <>
@@ -662,56 +738,66 @@ export const ExpensesView: React.FC<{
         </button>
       </form>
 
-      <section className="lg:col-span-8 rounded-2xl border border-slate-200 bg-white overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-base font-display font-bold text-[#080E1E]">Journal des dépenses</h2>
-          <span className="font-mono text-sm font-bold text-[#080E1E] tabular-nums">
+      <section className="lg:col-span-8 rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E1E8EF] flex items-center justify-between gap-2">
+          <h2 className="text-base font-display font-bold text-[#17324D]">
+            Journal des dépenses
+          </h2>
+          <span className="font-mono text-sm font-bold text-[#C34242] tabular-nums">
             Total : {formatFCFA(totalExpenses)}
           </span>
         </div>
 
-        <div className="sm:hidden divide-y divide-slate-100">
-          {expenses.map((exp) => (
-            <div key={exp.id} className="p-4 flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-sm font-medium text-[#080E1E] break-words">{exp.label}</p>
-                <p className="text-xs text-slate-500">
-                  {exp.date} · {exp.category}
-                </p>
-              </div>
-              <span className="font-mono text-sm font-semibold tabular-nums text-red-600 shrink-0">
-                -{formatFCFA(exp.amount)}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs text-slate-500 bg-slate-50">
-                <th className="py-3 px-4 font-medium">Date</th>
-                <th className="py-3 px-4 font-medium">Libellé</th>
-                <th className="py-3 px-4 font-medium">Catégorie</th>
-                <th className="py-3 px-4 text-right font-medium">Montant</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
+        {expenses.length === 0 ? (
+          <p className="p-6 text-center text-xs text-[#617282]">
+            Aucune dépense enregistrée pour le moment.
+          </p>
+        ) : (
+          <>
+            <div className="sm:hidden divide-y divide-[#E1E8EF]">
               {expenses.map((exp) => (
-                <tr key={exp.id} className="hover:bg-slate-50">
-                  <td className="py-3 px-4 font-mono text-xs text-slate-500 whitespace-nowrap">
-                    {exp.date}
-                  </td>
-                  <td className="py-3 px-4 font-medium text-[#080E1E]">{exp.label}</td>
-                  <td className="py-3 px-4 text-xs text-slate-600">{exp.category}</td>
-                  <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums text-red-600 whitespace-nowrap">
+                <div key={exp.id} className="p-4 flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-sm font-semibold text-[#172B3A] break-words">{exp.label}</p>
+                    <p className="text-xs text-[#617282]">
+                      {exp.date} · {exp.category}
+                    </p>
+                  </div>
+                  <span className="font-mono text-sm font-bold tabular-nums text-[#C34242] shrink-0">
                     -{formatFCFA(exp.amount)}
-                  </td>
-                </tr>
+                  </span>
+                </div>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </div>
+
+            <div className="hidden sm:block overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead>
+                  <tr className="border-b border-[#E1E8EF] text-xs font-semibold text-[#617282] bg-[#F4F7FA]">
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Libellé</th>
+                    <th className="py-3 px-4">Catégorie</th>
+                    <th className="py-3 px-4 text-right">Montant</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E1E8EF]">
+                  {expenses.map((exp) => (
+                    <tr key={exp.id} className="hover:bg-[#F4F7FA]">
+                      <td className="py-3 px-4 font-mono text-xs text-[#617282] whitespace-nowrap">
+                        {exp.date}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-[#172B3A]">{exp.label}</td>
+                      <td className="py-3 px-4 text-xs text-[#617282]">{exp.category}</td>
+                      <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#C34242] whitespace-nowrap">
+                        -{formatFCFA(exp.amount)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </section>
     </div>
   );

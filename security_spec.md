@@ -26,3 +26,14 @@
 11. **Tableau géant / Denial of Wallet (`create`)** : vente envoyée avec `items` de 500 lignes ou tableau non typé → refusé (`items.size() >= 1 && items.size() <= 50 && items[0] is map`).
 12. **Écrasement des tarifs Admin (`write`)** : commerçant tente d'écrire `/platformConfig/settings` → refusé (`isAdmin()` uniquement).
 
+## 3. Console d'Administration Privée & Mode Sans Modification IAM
+
+1. **Isolation PII Clients** : dans `firestore.rules`, `/boutiques/{boutiqueId}/clients/{clientId}` et `/boutiques/{boutiqueId}/orders/{orderId}` n'accordent ni `get` ni `list` à `isAdmin()`. Le détail boutique côté Admin (`fetchAdminBoutiqueDetail`) n'interroge ni `clients` ni `orders` et masque `clientName`.
+2. **Entrée masquée & refus d'accès explicite** : aucun lien d'administration sur la page d'accueil ni dans la navigation commerçant/employé ; l'entrée est affichée uniquement dans **Paramètres** après confirmation serveur (`GET /api/admin/auth/role-status`) + 2ᵉ facteur (`ADMIN_MASTER_PASSCODE`). L'accès direct à `/admin` par un compte non propriétaire affiche un écran `Accès refusé` sans chargement de données Admin.
+3. **Journaux d'audit & événements immuables** : `/platformEvents`, `/adminAlerts`, `/adminAuditLogs` et `/boutiqueAdminMeta` sont protégés par `isAdmin()` (avec écriture contrôlée pour les événements marchands de leur propre boutique), et `/adminAuditLogs` + `/platformEvents` interdisent toute modification ou suppression (`allow update, delete: if false`).
+4. **Limites documentées en mode sans IAM** :
+   - `verifyIdToken(token)` vérifie la signature RSA et l'expiration localement sans `verifyIdToken(token, true)` (pas de révocation Firebase temps réel côté Auth tant que `roles/firebaseauth.viewer` n'est pas activé). Les sessions Admin HMAC `X-Admin-Session` sont toutefois révocables immédiatement côté serveur (`revokedJtis`).
+   - L'écriture automatique de Custom Claims (`setCustomUserClaims`) requiert `roles/firebaseauth.admin`.
+   - Les lectures/écritures Firestore côté serveur utilisent le Bearer ID Token du propriétaire via Firestore REST (soumis aux `firestore.rules`) tant que `roles/datastore.user` n'est pas activé.
+
+

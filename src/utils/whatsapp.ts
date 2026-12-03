@@ -1,4 +1,4 @@
-import { assertNever, BilanPeriod, BilanReport, formatFCFA } from './bilan';
+import { assertNever, type BilanPeriod, type BilanReport, formatFCFA } from './bilan.ts';
 
 export const WHATSAPP_MAX_CHARS = 1500;
 

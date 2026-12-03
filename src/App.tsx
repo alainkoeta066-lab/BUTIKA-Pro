@@ -26,7 +26,6 @@ import {
   formatAuthErrorFr,
   importLocalShopToCloud,
   isPendingPromiseAssertionError,
-  isSuperAdminEmail,
   type MerchantCloudState,
   recordCloudCreditRepayment,
   recordCloudUnsupportedQuestion,
@@ -38,18 +37,45 @@ import {
   subscribeAdminCloudData,
   subscribeAppRelease,
   subscribeMerchantCloudData,
+  subscribePublicPlatformConfig,
   toggleCloudMerchantStatus,
   updateCloudBoutiqueProfile,
   updateCloudMemory,
   updateCloudOrderStatus,
   upsertCloudProduct,
+  verifyGoogleAccountForShopLock,
 } from './services/boutikaCloud';
+import {
+  changeShopStatusServer,
+  isAdminSessionInvalidCode,
+  logoutAdminSession,
+  postPlatformEvent,
+  recordAdminAuditLog,
+  verifyServerAdminRole,
+} from './services/adminSecurityApi';
+import {
+  checkDigestNotificationPermission,
+  listenDigestNotificationTaps,
+  type NormalizedPermissionState,
+  notifyDailyPdfFailed,
+  notifyDailyPdfReady,
+  prepareLiveDailyDigestBundle,
+  requestDigestNotificationPermission,
+  sendTestDigestNotification,
+  syncNativeDigestSchedule,
+  type SyncScheduleOutcome,
+} from './services/localDigestNotifications';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { AdminAccessDeniedView } from './components/boutika/AdminAccessDeniedView';
 import { AdminConsoleView } from './components/boutika/AdminConsoleView';
+import { AdminSecurityGate } from './components/boutika/AdminSecurityGate';
 import { AppUpdateModal } from './components/boutika/AppUpdateModal';
 import { AuthAndBillingFlow } from './components/boutika/AuthAndBillingFlow';
 import { ExitLockModal } from './components/boutika/ExitLockModal';
-import { MerchantShell } from './components/boutika/MerchantShell';
+import {
+  type DigestReadyBannerData,
+  MerchantShell,
+} from './components/boutika/MerchantShell';
 import { PublicLanding } from './components/boutika/PublicLanding';
 import { ShopLockScreen } from './components/boutika/ShopLockScreen';
 import { useDailyDigestScheduler } from './hooks/useDailyDigestScheduler';
@@ -77,7 +103,14 @@ import {
   calculateCreditSaleAmounts,
   reverseClientCreditOnSaleCancel,
 } from './utils/credits';
-import { DailyDigestSettings, digestPeriods, todayKey } from './utils/digestSchedule';
+import {
+  DailyDigestSettings,
+  digestPeriods,
+  digestSlotKey,
+  syncDailyDigestWithServiceWorker,
+  todayKey,
+} from './utils/digestSchedule';
+import { downloadPdfBytes, sharePreparedDailyPdf } from './utils/pdfDownloadShare';
 import { safeLoad, safeRemove, safeSave } from './utils/safeStorage';
 import {
   createDefaultShopLockConfig,
@@ -92,19 +125,19 @@ import {
   dispatchSubscriptionNotification,
   evaluateSubscriptionReminderState,
   isSubscriptionReminderPrefs,
-  requestSystemNotificationPermission,
   SUBSCRIPTION_REMINDER_PREFS_KEY,
   syncReminderWithServiceWorker,
   type SubscriptionReminderPrefs,
 } from './utils/subscriptionReminders';
 import { clampTrialExpirationDate, evaluateTrialAccess } from './utils/trialLimits';
-import { buildWhatsAppLink, formatBilanMessage } from './utils/whatsapp';
+import { buildWhatsAppLink, formatBilanMessage, normalizeBfPhone } from './utils/whatsapp';
 import {
   IMG_PAGNE_WAX,
   INITIAL_AI_PLATFORM_SETTINGS,
   INITIAL_PLANS,
 } from './data/boutikaSeed';
 import {
+  AdminIamCapabilities,
   AdminMerchantRecord,
   AiConversationThread,
   AiMessage,
@@ -128,6 +161,7 @@ import {
   PaymentMethodBF,
   PlanId,
   PlatformPaymentRecord,
+  PlatformUserRole,
   SaleLineItem,
   SessionRecord,
   StockMovement,
@@ -213,7 +247,10 @@ function defaultDigestSettings(): DailyDigestSettings {
     recipientPhone: '',
     appendMonthEnd: true,
     appendYearEnd: true,
+    includePdf: true,
     lastTriggeredDate: null,
+    lastTriggeredSlot: null,
+    lastTriggeredBoutiqueId: null,
   };
 }
 
@@ -232,13 +269,25 @@ function isEntryPrefValue(u: unknown): u is EntryPref {
 
 function isDigestSettingsValue(u: unknown): u is DailyDigestSettings {
   if (!isPlainObj(u)) return false;
+  const validIncludePdf = u.includePdf === undefined || typeof u.includePdf === 'boolean';
+  const validSlot =
+    u.lastTriggeredSlot === undefined ||
+    u.lastTriggeredSlot === null ||
+    typeof u.lastTriggeredSlot === 'string';
+  const validBoutiqueId =
+    u.lastTriggeredBoutiqueId === undefined ||
+    u.lastTriggeredBoutiqueId === null ||
+    typeof u.lastTriggeredBoutiqueId === 'string';
   return (
     typeof u.enabled === 'boolean' &&
     typeof u.time === 'string' &&
     typeof u.recipientPhone === 'string' &&
     typeof u.appendMonthEnd === 'boolean' &&
     typeof u.appendYearEnd === 'boolean' &&
-    (u.lastTriggeredDate === null || typeof u.lastTriggeredDate === 'string')
+    (u.lastTriggeredDate === null || typeof u.lastTriggeredDate === 'string') &&
+    validIncludePdf &&
+    validSlot &&
+    validBoutiqueId
   );
 }
 
@@ -354,14 +403,49 @@ function emptyAdminCloudState(): AdminCloudState {
   };
 }
 
+function isAdminUrlRequested(): boolean {
+  if (typeof window === 'undefined') return false;
+  const normalizedPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  return (
+    normalizedPath === '/admin' ||
+    params.get('admin') === '1' ||
+    window.location.hash.toLowerCase() === '#/admin'
+  );
+}
+
 export default function App() {
   const initialEntryPref = useMemo(() => safeLoad(ENTRY_PREF_KEY, isEntryPrefValue), []);
-  const [surface, setSurface] = useState<AppSurface>(() =>
-    initialEntryPref?.surface === 'merchant' &&
-    (initialEntryPref.mode === 'cloud' || initialEntryPref.hasOnboardedLocal === true)
+  const [surface, setSurface] = useState<AppSurface>(() => {
+    if (isAdminUrlRequested()) {
+      return 'admin';
+    }
+    return initialEntryPref?.surface === 'merchant' &&
+      (initialEntryPref.mode === 'cloud' || initialEntryPref.hasOnboardedLocal === true)
       ? 'merchant'
-      : 'public',
+      : 'public';
+  });
+  const [adminEntryMode, setAdminEntryMode] = useState<'direct_url' | 'shield' | 'settings'>(() =>
+    isAdminUrlRequested() ? 'direct_url' : 'shield',
   );
+  const [adminSession, setAdminSession] = useState<{ token: string; expiresAt: number } | null>(
+    null,
+  );
+  const [adminGateNotice, setAdminGateNotice] = useState<string | null>(null);
+  const [serverAdminAuth, setServerAdminAuth] = useState<{
+    status: 'idle' | 'checking' | 'authorized' | 'denied' | 'error';
+    role: PlatformUserRole;
+    iamCapabilities?: AdminIamCapabilities;
+    errorCode?: string;
+    errorMessage?: string;
+  }>({
+    status: 'idle',
+    role: 'unauthenticated',
+  });
+  const [adminRoleCheckNonce, setAdminRoleCheckNonce] = useState(0);
+  const retryServerAdminRoleCheck = useCallback(() => {
+    setAdminRoleCheckNonce((n) => n + 1);
+  }, []);
   const [merchantSection, setMerchantSection] = useState<MerchantSection>(() => {
     if (typeof window !== 'undefined') {
       const requested = new URLSearchParams(window.location.search).get('section');
@@ -409,7 +493,44 @@ export default function App() {
       mode: prev?.mode ?? 'local',
       hasOnboardedLocal: prev?.hasOnboardedLocal ?? false,
     });
+    if (typeof window !== 'undefined' && isAdminUrlRequested()) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('admin');
+      if (url.hash.toLowerCase() === '#/admin') {
+        url.hash = '';
+      }
+      if (url.pathname.replace(/\/+$/, '').toLowerCase() === '/admin') {
+        url.pathname = '/';
+      }
+      window.history.replaceState(null, '', url.toString());
+    }
+    setAdminEntryMode('direct_url');
     setSurface('public');
+  }, []);
+
+  const openAdminPortal = useCallback(() => {
+    setAdminEntryMode('settings');
+    setSurface('admin');
+  }, []);
+
+  const openAdminPortalFromShield = useCallback(() => {
+    setAdminEntryMode('shield');
+    setSurface('admin');
+  }, []);
+
+  useEffect(() => {
+    const syncAdminFromUrl = () => {
+      if (isAdminUrlRequested()) {
+        setAdminEntryMode('direct_url');
+        setSurface('admin');
+      }
+    };
+    window.addEventListener('hashchange', syncAdminFromUrl);
+    window.addEventListener('popstate', syncAdminFromUrl);
+    return () => {
+      window.removeEventListener('hashchange', syncAdminFromUrl);
+      window.removeEventListener('popstate', syncAdminFromUrl);
+    };
   }, []);
 
   // Configuration native Capacitor (barre d'état, écran de démarrage, bouton Retour Android)
@@ -419,7 +540,7 @@ export default function App() {
     void (async () => {
       try {
         await StatusBar.setOverlaysWebView({ overlay: false });
-        await StatusBar.setBackgroundColor({ color: '#080E1E' });
+        await StatusBar.setBackgroundColor({ color: '#17324D' });
         await StatusBar.setStyle({ style: Style.Dark });
       } catch {
         // Ignoré sur WebView non supporté
@@ -516,10 +637,11 @@ export default function App() {
   const [digestLogs, setDigestLogs] = useState<DigestLogEntry[]>(
     () => initialDemo?.digestLogs ?? [],
   );
-  const [digestReadyBanner, setDigestReadyBanner] = useState<{
-    message: string;
-    whatsappUrl: string | null;
-  } | null>(null);
+  const lastTriggeredDigestSlotRef = useRef<string | null>(null);
+  const [digestReadyBanner, setDigestReadyBanner] = useState<DigestReadyBannerData | null>(null);
+  const [digestScheduleOutcome, setDigestScheduleOutcome] = useState<SyncScheduleOutcome | null>(
+    null,
+  );
   const [storageWarning, setStorageWarning] = useState(false);
   const [assistantPrefill, setAssistantPrefill] = useState<{ id: number; text: string } | null>(
     null,
@@ -537,6 +659,7 @@ export default function App() {
   const [cloudAuthBusy, setCloudAuthBusy] = useState(false);
   const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
   const [merchantCloud, setMerchantCloud] = useState<MerchantCloudState>(emptyMerchantCloudState);
+  const [lastCloudSyncedAt, setLastCloudSyncedAt] = useState<string | null>(null);
   const [adminCloud, setAdminCloud] = useState<AdminCloudState>(emptyAdminCloudState);
   const [cloudConversations, setCloudConversations] = useState<AiConversationThread[]>([]);
   const [cloudUsageLogs, setCloudUsageLogs] = useState<AiUsageLogEntry[]>([]);
@@ -551,12 +674,12 @@ export default function App() {
       },
   );
   const [inAppReminderVisible, setInAppReminderVisible] = useState(false);
-  const [notificationPermission, setNotificationPermission] = useState<
-    'granted' | 'denied' | 'default' | 'unsupported'
-  >(() => {
-    if (typeof window === 'undefined' || typeof Notification === 'undefined') return 'unsupported';
-    return Notification.permission;
-  });
+  const [notificationPermission, setNotificationPermission] = useState<NormalizedPermissionState>(
+    () => {
+      if (typeof window === 'undefined' || typeof Notification === 'undefined') return 'unsupported';
+      return Notification.permission;
+    },
+  );
 
   useEffect(() => {
     void testConnection();
@@ -583,23 +706,26 @@ export default function App() {
 
   useEffect(() => {
     let unsubMerchant: (() => void) | null = null;
-    let unsubAdmin: (() => void) | null = null;
+    let unsubPublicConfig: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       if (unsubMerchant) {
         unsubMerchant();
         unsubMerchant = null;
       }
-      if (unsubAdmin) {
-        unsubAdmin();
-        unsubAdmin = null;
+      if (unsubPublicConfig) {
+        unsubPublicConfig();
+        unsubPublicConfig = null;
       }
 
       setFirebaseUser(user);
       setAuthReady(true);
       if (!user) {
         setMerchantCloud(emptyMerchantCloudState());
+        setLastCloudSyncedAt(null);
         setAdminCloud(emptyAdminCloudState());
+        setAdminSession(null);
+        setServerAdminAuth({ status: 'denied', role: 'unauthenticated' });
         setCloudConversations([]);
         setCloudUsageLogs([]);
         return;
@@ -608,29 +734,144 @@ export default function App() {
       setMerchantCloud((prev) => ({ ...prev, loading: true }));
       unsubMerchant = subscribeMerchantCloudData(user.uid, (next) => {
         setMerchantCloud(next);
+        if (!next.loading && next.boutique !== null) {
+          const now = new Date();
+          setLastCloudSyncedAt(
+            `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+          );
+        }
       });
 
-      if (isSuperAdminEmail(user.email)) {
-        setAdminCloud((prev) => ({ ...prev, loading: true }));
-        unsubAdmin = subscribeAdminCloudData((next) => {
-          setAdminCloud(next);
+      if (user.emailVerified) {
+        unsubPublicConfig = subscribePublicPlatformConfig((cfg) => {
+          if (cfg.plans && cfg.plans.length > 0) {
+            setPlans(cfg.plans);
+          }
+          if (cfg.platformSettings) {
+            setPlatformSettings(cfg.platformSettings);
+          }
         });
-      } else {
-        setAdminCloud(emptyAdminCloudState());
       }
     });
 
     return () => {
       unsubAuth();
       if (unsubMerchant) unsubMerchant();
-      if (unsubAdmin) unsubAdmin();
+      if (unsubPublicConfig) unsubPublicConfig();
     };
   }, []);
 
+  // Vérification autoritaire côté serveur du rôle plateforme propriétaire (aucune décision purement frontend par e-mail)
   useEffect(() => {
     if (!authReady) return;
+    if (!firebaseUser) {
+      setServerAdminAuth({ status: 'denied', role: 'unauthenticated' });
+      setAdminSession(null);
+      return;
+    }
+
+    let cancelled = false;
+    setServerAdminAuth((prev) => ({
+      status: 'checking',
+      role: prev.role,
+      iamCapabilities: prev.iamCapabilities,
+    }));
+
+    void verifyServerAdminRole({
+      directAdminUrl: surface === 'admin' && adminEntryMode === 'direct_url',
+      forceRefresh: adminRoleCheckNonce > 0,
+    }).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.authorized && res.role === 'platform_owner') {
+        setServerAdminAuth({
+          status: 'authorized',
+          role: res.role,
+          iamCapabilities: res.iamCapabilities,
+        });
+        return;
+      }
+
+      if (res.denied) {
+        setServerAdminAuth({
+          status: 'denied',
+          role: res.role,
+          iamCapabilities: res.iamCapabilities,
+          errorCode: res.code,
+          errorMessage: res.error,
+        });
+        setAdminSession(null);
+        setAdminCloud(emptyAdminCloudState());
+        if (surface === 'admin') {
+          void postPlatformEvent({
+            boutiqueId: merchantCloud.boutique?.id || 'platform',
+            boutiqueName: merchantCloud.boutique?.name || 'Console Admin',
+            type: 'unauthorized_admin_attempt',
+            severity: 'critical',
+            message: 'Tentative d’accès direct à /admin refusée (compte non propriétaire)',
+          });
+        }
+        return;
+      }
+
+      setServerAdminAuth({
+        status: 'error',
+        role: res.role,
+        iamCapabilities: res.iamCapabilities,
+        errorCode: res.code,
+        errorMessage:
+          res.error ||
+          'Impossible de vérifier vos droits administrateur auprès du serveur. Réessayez.',
+      });
+      setAdminSession(null);
+      setAdminCloud(emptyAdminCloudState());
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    authReady,
+    firebaseUser?.uid,
+    firebaseUser?.emailVerified,
+    surface,
+    adminEntryMode,
+    adminRoleCheckNonce,
+  ]);
+
+  const isCloudAdmin = serverAdminAuth.status === 'authorized';
+  const isCloudMerchantActive = Boolean(
+    firebaseUser && merchantCloud.boutique && merchantCloud.subscription,
+  );
+
+  // Chargement des données globales Admin UNIQUEMENT après confirmation serveur + 2FA déverrouillé
+  useEffect(() => {
+    if (
+      !firebaseUser ||
+      !isCloudAdmin ||
+      surface !== 'admin' ||
+      !adminSession ||
+      adminSession.expiresAt <= Date.now()
+    ) {
+      setAdminCloud(emptyAdminCloudState());
+      return;
+    }
+
+    setAdminCloud((prev) => ({ ...prev, loading: true }));
+    const unsubAdmin = subscribeAdminCloudData((next) => {
+      setAdminCloud(next);
+    });
+    return () => {
+      unsubAdmin();
+    };
+  }, [firebaseUser, isCloudAdmin, surface, adminSession]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (surface === 'merchant' && isShopLockActive(shopLockRef.current)) {
+      return;
+    }
     if (firebaseUser !== null && !merchantCloud.loading && merchantCloud.boutique !== null) {
-      if (surface === 'auth' || surface === 'onboarding') {
+      if (surface === 'onboarding' || surface === 'auth') {
         enterMerchantSurface('cloud');
       }
       return;
@@ -656,10 +897,22 @@ export default function App() {
     }
   }, [adminCloud.platformSettings]);
 
-  const isCloudAdmin = isSuperAdminEmail(firebaseUser?.email);
-  const isCloudMerchantActive = Boolean(
-    firebaseUser && merchantCloud.boutique && merchantCloud.subscription,
-  );
+  useEffect(() => {
+    if (!isCloudAdmin || surface !== 'admin') {
+      if (adminSession !== null) setAdminSession(null);
+      return;
+    }
+    if (!adminSession) return;
+    const msLeft = adminSession.expiresAt - Date.now();
+    if (msLeft <= 0) {
+      setAdminSession(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAdminSession(null);
+    }, msLeft);
+    return () => window.clearTimeout(timer);
+  }, [isCloudAdmin, surface, adminSession]);
 
   useEffect(() => {
     const b = merchantCloud.boutique;
@@ -740,9 +993,13 @@ export default function App() {
       }
     : ownerProfile;
 
+  const fallbackDigestPhone =
+    digestSettings.recipientPhone.trim() ||
+    ownerProfile.whatsappPhone.trim() ||
+    activeBoutique.phone.trim();
   const activeDigestSettings: DailyDigestSettings =
-    isCloudMerchantActive && !digestSettings.recipientPhone
-      ? { ...digestSettings, recipientPhone: activeBoutique.phone }
+    fallbackDigestPhone && !digestSettings.recipientPhone.trim()
+      ? { ...digestSettings, recipientPhone: fallbackDigestPhone }
       : digestSettings;
 
   const currentToday = todayKey(new Date());
@@ -761,15 +1018,125 @@ export default function App() {
     [activeSubscription, activeSales, currentToday, currentPlan.maxDailySales],
   );
 
+  const liveDigestCtxRef = useRef({
+    boutique: activeBoutique,
+    ownerName: activeOwnerProfile.fullName || activeBoutique.ownerName,
+    sales: activeSales,
+    expenses: activeExpenses,
+    products: activeProducts,
+    orders: activeOrders,
+    movements: activeMovements,
+    clients: activeClients,
+    today: currentToday,
+    settings: activeDigestSettings,
+    isCloudMode: isCloudMerchantActive,
+    isOnline,
+    dataLoading: isCloudMerchantActive && merchantCloud.loading,
+  });
+  liveDigestCtxRef.current = {
+    boutique: activeBoutique,
+    ownerName: activeOwnerProfile.fullName || activeBoutique.ownerName,
+    sales: activeSales,
+    expenses: activeExpenses,
+    products: activeProducts,
+    orders: activeOrders,
+    movements: activeMovements,
+    clients: activeClients,
+    today: currentToday,
+    settings: activeDigestSettings,
+    isCloudMode: isCloudMerchantActive,
+    isOnline,
+    dataLoading: isCloudMerchantActive && merchantCloud.loading,
+  };
+
+  // Vérification initiale et au retour au premier plan des permissions de notification (Android + Web)
+  useEffect(() => {
+    let cancelled = false;
+    const refreshPermission = () => {
+      void checkDigestNotificationPermission().then((perm) => {
+        if (!cancelled) setNotificationPermission(perm);
+      });
+    };
+    refreshPermission();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refreshPermission();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) refreshPermission();
+      }).then((h) => {
+        if (cancelled) {
+          void h.remove();
+        } else {
+          appStateHandle = h;
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (appStateHandle) void appStateHandle.remove();
+    };
+  }, []);
+
   // Persistance des préférences de rappel abonnement + écoute du Service Worker
   useEffect(() => {
     safeSave(SUBSCRIPTION_REMINDER_PREFS_KEY, reminderPrefs);
   }, [reminderPrefs]);
 
+  const openPreparedDigestFromNotification = useCallback(async (requestedDateKey?: string) => {
+    const ctx = liveDigestCtxRef.current;
+    const effectiveDateKey = requestedDateKey || ctx.today;
+    setSurface('merchant');
+    setMerchantSection('reports');
+
+    const prepared = await prepareLiveDailyDigestBundle({
+      boutique: ctx.boutique,
+      ownerName: ctx.ownerName,
+      sales: ctx.sales,
+      expenses: ctx.expenses,
+      products: ctx.products,
+      orders: ctx.orders,
+      movements: ctx.movements,
+      clients: ctx.clients,
+      today: effectiveDateKey,
+      generatedAtStamp: nowTimestamp(),
+      settings: ctx.settings,
+      isCloudMode: ctx.isCloudMode,
+      isOnline: ctx.isOnline,
+      dataLoading: ctx.dataLoading,
+      includePdf: ctx.settings.includePdf !== false,
+    });
+
+    setDigestReadyBanner({
+      prepared,
+      triggeredTime: ctx.settings.time,
+      statusDetail: prepared.pdfOk
+        ? `Bilan actualisé à partir des dernières données (${prepared.dayBilan.salesCount} vente(s)). Touchez « Partager PDF sur WhatsApp » puis confirmez l’envoi dans WhatsApp.`
+        : `Bilan calculé (${prepared.dayBilan.salesCount} vente(s)). ${prepared.pdfError || 'Touchez « Ouvrir WhatsApp » pour envoyer le message texte.'}`,
+      errorDetail:
+        ctx.settings.includePdf !== false && !prepared.pdfOk
+          ? prepared.pdfError || 'Échec de préparation du PDF.'
+          : undefined,
+    });
+  }, []);
+
+  // Écoute des clics sur notification locale Android (Capacitor)
+  useEffect(() => {
+    return listenDigestNotificationTaps((payload) => {
+      void openPreparedDigestFromNotification(payload.dateKey);
+    });
+  }, [openPreparedDigestFromNotification]);
+
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; sentAt?: number } | null;
+      const data = event.data as { type?: string; sentAt?: number; dateKey?: string } | null;
       if (!data || typeof data !== 'object') return;
       if (data.type === 'BOUTIKA_REMINDER_OPTED_OUT') {
         setReminderPrefs((prev) => ({
@@ -783,11 +1150,13 @@ export default function App() {
       } else if (data.type === 'BOUTIKA_OPEN_SUBSCRIPTION') {
         setSurface('merchant');
         setMerchantSection('subscription');
+      } else if (data.type === 'BOUTIKA_DIGEST_OPENED_FROM_NOTIFICATION') {
+        void openPreparedDigestFromNotification(data.dateKey);
       }
     };
     navigator.serviceWorker.addEventListener('message', onSwMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
-  }, []);
+  }, [openPreparedDigestFromNotification]);
 
   useEffect(() => {
     const evalState = evaluateSubscriptionReminderState({
@@ -875,8 +1244,8 @@ export default function App() {
     }));
   };
 
-  const handleRequestNotificationPermission = async () => {
-    const result = await requestSystemNotificationPermission();
+  const handleRequestNotificationPermission = useCallback(async () => {
+    const result = await requestDigestNotificationPermission();
     setNotificationPermission(result);
     if (result === 'granted') {
       const evalState = evaluateSubscriptionReminderState({
@@ -895,7 +1264,7 @@ export default function App() {
         lastSentAt: reminderPrefs.lastSentAt,
       });
     }
-  };
+  }, [activeSubscription, trialStatus, currentToday, reminderPrefs, activeBoutique.name, currentPlan.name]);
 
   // Sauvegarde locale différée (500 ms) sans bloquer l'application en cas d'échec
   useEffect(() => {
@@ -959,53 +1328,241 @@ export default function App() {
     [],
   );
 
-  const handleDigestDue = useCallback(
-    (dueDateKey: DateKey) => {
-      const scopedSales = activeSales.filter((s) => s.boutiqueId === activeBoutique.id);
-      const scopedExpenses = activeExpenses.filter((e) => e.boutiqueId === activeBoutique.id);
-      const scopedProducts = activeProducts.filter((p) => p.boutiqueId === activeBoutique.id);
-      const periods = digestPeriods(dueDateKey, activeDigestSettings);
-      const reports = periods.map((p) =>
-        computeBilan(p, {
-          sales: scopedSales,
-          expenses: scopedExpenses,
-          products: scopedProducts,
-        }),
-      );
-      const message = formatBilanMessage(reports, {
-        boutiqueName: activeBoutique.name,
-        isDemo: !isCloudMerchantActive,
-      });
-      const whatsappUrl = buildWhatsAppLink(activeDigestSettings.recipientPhone, message);
-      const periodsLabel = periods
-        .map((p) => (p.kind === 'day' ? 'Jour' : p.kind === 'month' ? 'Mois' : 'Année'))
-        .join(' + ');
+  // Synchronisation automatique des notifications locales Android avec l'heure & boutique actives
+  useEffect(() => {
+    let cancelled = false;
+    void syncNativeDigestSchedule({
+      boutiqueId: activeBoutique.id,
+      boutiqueName: activeBoutique.name,
+      settings: activeDigestSettings,
+      requestPermissionIfNeeded: false,
+    }).then((outcome) => {
+      if (cancelled) return;
+      setDigestScheduleOutcome(outcome);
+      setNotificationPermission(outcome.permission);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeBoutique.id,
+    activeBoutique.name,
+    activeDigestSettings.enabled,
+    activeDigestSettings.time,
+    activeDigestSettings.recipientPhone,
+    notificationPermission,
+  ]);
 
-      setDigestSettings((prev) => ({ ...prev, lastTriggeredDate: dueDateKey }));
-      handleRecordDigestAction({
-        dateKey: dueDateKey,
-        recipientPhone: activeDigestSettings.recipientPhone,
-        periodsLabel,
-        message,
-        status: isCloudMerchantActive
-          ? 'Aperçu'
-          : 'Envoi automatique (simulation en démo)',
+  const handleSyncDigestSchedule = useCallback(
+    async (nextSettings?: DailyDigestSettings): Promise<SyncScheduleOutcome> => {
+      const effectiveSettings = nextSettings ?? activeDigestSettings;
+      const outcome = await syncNativeDigestSchedule({
+        boutiqueId: activeBoutique.id,
+        boutiqueName: activeBoutique.name,
+        settings: effectiveSettings,
+        requestPermissionIfNeeded: effectiveSettings.enabled,
       });
-      setDigestReadyBanner({ message, whatsappUrl });
+      setDigestScheduleOutcome(outcome);
+      setNotificationPermission(outcome.permission);
+      if (outcome.scheduled && outcome.mode === 'android_native') {
+        handleRecordDigestAction({
+          dateKey: currentToday,
+          recipientPhone: effectiveSettings.recipientPhone,
+          periodsLabel: `Rappel ${effectiveSettings.time}`,
+          message: outcome.detail,
+          status: 'Notification programmée (Android)',
+        });
+      }
+      return outcome;
     },
     [
-      activeSales,
-      activeExpenses,
-      activeProducts,
       activeBoutique.id,
       activeBoutique.name,
-      isCloudMerchantActive,
       activeDigestSettings,
+      currentToday,
       handleRecordDigestAction,
     ],
   );
 
+  const handleTestDigestNotification = useCallback(async (): Promise<{
+    ok: boolean;
+    permission: NormalizedPermissionState;
+    message: string;
+  }> => {
+    const res = await sendTestDigestNotification({
+      boutiqueId: activeBoutique.id,
+      boutiqueName: activeBoutique.name,
+      time: activeDigestSettings.time,
+      recipientPhone: activeDigestSettings.recipientPhone,
+    });
+    setNotificationPermission(res.permission);
+    if (res.ok) {
+      handleRecordDigestAction({
+        dateKey: currentToday,
+        recipientPhone: activeDigestSettings.recipientPhone,
+        periodsLabel: `Test ${activeDigestSettings.time}`,
+        message: 'Notification de test du bilan quotidien',
+        status: 'Notification test envoyée',
+      });
+    }
+    return res;
+  }, [
+    activeBoutique.id,
+    activeBoutique.name,
+    activeDigestSettings.time,
+    activeDigestSettings.recipientPhone,
+    currentToday,
+    handleRecordDigestAction,
+  ]);
+
+  const handleDigestDue = useCallback(
+    (dueDateKey: DateKey) => {
+      const ctx = liveDigestCtxRef.current;
+      const slotKey = digestSlotKey(dueDateKey, ctx.settings.time);
+      const boutiqueSlotKey = `${ctx.boutique.id}::${slotKey}`;
+      if (lastTriggeredDigestSlotRef.current === boutiqueSlotKey) {
+        return;
+      }
+      if (
+        ctx.settings.lastTriggeredBoutiqueId === ctx.boutique.id &&
+        ctx.settings.lastTriggeredDate === dueDateKey &&
+        ctx.settings.lastTriggeredSlot === slotKey
+      ) {
+        return;
+      }
+      lastTriggeredDigestSlotRef.current = boutiqueSlotKey;
+
+      setDigestSettings((prev) => ({
+        ...prev,
+        recipientPhone: prev.recipientPhone || ctx.settings.recipientPhone,
+        lastTriggeredDate: dueDateKey,
+        lastTriggeredSlot: slotKey,
+        lastTriggeredBoutiqueId: ctx.boutique.id,
+      }));
+
+      void (async () => {
+        const includePdf = ctx.settings.includePdf !== false;
+        const prepared = await prepareLiveDailyDigestBundle({
+          boutique: ctx.boutique,
+          ownerName: ctx.ownerName,
+          sales: ctx.sales,
+          expenses: ctx.expenses,
+          products: ctx.products,
+          orders: ctx.orders,
+          movements: ctx.movements,
+          clients: ctx.clients,
+          today: dueDateKey,
+          generatedAtStamp: nowTimestamp(),
+          settings: ctx.settings,
+          isCloudMode: ctx.isCloudMode,
+          isOnline: ctx.isOnline,
+          dataLoading: ctx.dataLoading,
+          includePdf,
+        });
+
+        if (includePdf && !prepared.pdfOk) {
+          const reason =
+            prepared.pdfError || 'Impossible de générer ou enregistrer le PDF quotidien.';
+          await notifyDailyPdfFailed({
+            boutiqueId: ctx.boutique.id,
+            boutiqueName: ctx.boutique.name,
+            dateKey: dueDateKey,
+            time: ctx.settings.time,
+            errorReason: reason,
+          });
+          handleRecordDigestAction({
+            dateKey: dueDateKey,
+            recipientPhone: ctx.settings.recipientPhone,
+            periodsLabel: prepared.periodsLabel,
+            message: prepared.fullMessage,
+            status: 'Échec génération PDF',
+          });
+          setDigestReadyBanner({
+            prepared,
+            triggeredTime: ctx.settings.time,
+            statusDetail: reason,
+            errorDetail: reason,
+          });
+          return;
+        }
+
+        await notifyDailyPdfReady({
+          boutiqueId: ctx.boutique.id,
+          boutiqueName: ctx.boutique.name,
+          dateKey: dueDateKey,
+          time: ctx.settings.time,
+          fileName: prepared.pdfFileName,
+          nativeUri: prepared.pdfNativeUri,
+          whatsappUrl: prepared.whatsappUrl,
+          summaryPreview: prepared.shortWhatsAppText,
+          recipientPhone: ctx.settings.recipientPhone,
+        });
+
+        handleRecordDigestAction({
+          dateKey: dueDateKey,
+          recipientPhone: ctx.settings.recipientPhone,
+          periodsLabel: prepared.periodsLabel,
+          message: prepared.fullMessage,
+          status: includePdf
+            ? 'PDF généré — prêt à partager'
+            : 'Notification envoyée (en attente WhatsApp)',
+        });
+
+        setDigestReadyBanner({
+          prepared,
+          triggeredTime: ctx.settings.time,
+          statusDetail: includePdf
+            ? `PDF généré (${prepared.pdfFileName}) à partir de vos données actuelles. Touchez « Partager PDF sur WhatsApp » pour choisir le destinataire et confirmer l’envoi.`
+            : 'Bilan prêt à être ouvert dans WhatsApp. Confirmez vous-même l’envoi.',
+        });
+      })();
+    },
+    [handleRecordDigestAction],
+  );
+
+  // Synchronisation de la programmation WhatsApp avec le Service Worker (Web / PWA)
+  useEffect(() => {
+    const scopedSales = activeSales.filter((s) => s.boutiqueId === activeBoutique.id);
+    const scopedExpenses = activeExpenses.filter((e) => e.boutiqueId === activeBoutique.id);
+    const scopedProducts = activeProducts.filter((p) => p.boutiqueId === activeBoutique.id);
+    const periods = digestPeriods(currentToday, activeDigestSettings);
+    const reports = periods.map((p) =>
+      computeBilan(p, {
+        sales: scopedSales,
+        expenses: scopedExpenses,
+        products: scopedProducts,
+      }),
+    );
+    const msg = formatBilanMessage(reports, {
+      boutiqueName: activeBoutique.name,
+      isDemo: !isCloudMerchantActive,
+    });
+    const waUrl = normalizeBfPhone(activeDigestSettings.recipientPhone)
+      ? buildWhatsAppLink(activeDigestSettings.recipientPhone, msg)
+      : null;
+
+    void syncDailyDigestWithServiceWorker({
+      enabled: activeDigestSettings.enabled,
+      time: activeDigestSettings.time,
+      recipientPhone: activeDigestSettings.recipientPhone,
+      boutiqueName: activeBoutique.name,
+      whatsappUrl: waUrl,
+      summaryText: msg,
+      lastTriggeredDate: activeDigestSettings.lastTriggeredDate,
+    });
+  }, [
+    activeDigestSettings,
+    activeBoutique.id,
+    activeBoutique.name,
+    activeSales,
+    activeExpenses,
+    activeProducts,
+    currentToday,
+    isCloudMerchantActive,
+  ]);
+
   useDailyDigestScheduler({
+    boutiqueId: activeBoutique.id,
     settings: activeDigestSettings,
     onDue: handleDigestDue,
   });
@@ -1235,18 +1792,40 @@ export default function App() {
     setCloudAuthBusy(true);
     setCloudAuthError(null);
     try {
+      if (adminSession?.token) {
+        await logoutAdminSession(adminSession.token);
+        setAdminSession(null);
+      }
       await signOutCloud();
-      safeSave(ENTRY_PREF_KEY, {
-        surface: 'public',
-        mode: 'local',
-        hasOnboardedLocal: false,
-      });
-      setSurface('public');
+      if (surface !== 'admin') {
+        safeSave(ENTRY_PREF_KEY, {
+          surface: 'public',
+          mode: 'local',
+          hasOnboardedLocal: false,
+        });
+        setSurface('public');
+      }
     } catch (err) {
       setCloudAuthError(formatAuthErrorFr(err));
     } finally {
       setCloudAuthBusy(false);
     }
+  }, [adminSession, surface]);
+
+  const handleLockAdminConsole = useCallback(async (): Promise<void> => {
+    if (adminSession?.token) {
+      await logoutAdminSession(adminSession.token);
+    }
+    setAdminGateNotice('Console Admin verrouillée manuellement.');
+    setAdminSession(null);
+  }, [adminSession]);
+
+  const handleAdminSessionInvalidated = useCallback((reason?: string) => {
+    setAdminSession(null);
+    setAdminGateNotice(
+      reason ||
+        'Votre session Admin a expiré ou a été révoquée. Ressaisissez votre Code Maître pour continuer.',
+    );
   }, []);
 
   const handleCompleteOnboarding = async (params: {
@@ -1268,7 +1847,7 @@ export default function App() {
             computeBoutiqueMetrics(activeSales, activeProducts),
           );
         } else {
-          await createCloudBoutique({
+          const createdId = await createCloudBoutique({
             user: firebaseUser,
             boutiqueInput: {
               name: params.boutique.name,
@@ -1286,6 +1865,13 @@ export default function App() {
             provider: params.provider,
             startDate: start,
             expirationDate: exp,
+          });
+          void postPlatformEvent({
+            boutiqueId: createdId,
+            boutiqueName: params.boutique.name,
+            type: 'shop_created',
+            severity: 'info',
+            message: `Nouvelle boutique créée (${plan.name})`,
           });
         }
         safeRemove(DEMO_STORAGE_KEY);
@@ -1429,6 +2015,13 @@ export default function App() {
   const handleUpdateBoutique = (next: BoutiqueProfile) => {
     if (isCloudMerchantActive) {
       void updateCloudBoutiqueProfile(next, computeBoutiqueMetrics(activeSales, activeProducts));
+      void postPlatformEvent({
+        boutiqueId: next.id,
+        boutiqueName: next.name,
+        type: 'settings_changed',
+        severity: 'info',
+        message: 'Paramètres de la boutique mis à jour',
+      });
       return;
     }
     setBoutique(next);
@@ -2352,8 +2945,8 @@ export default function App() {
   };
 
   const handleApproveAdminPayment = async (tx: PlatformPaymentRecord): Promise<void> => {
-    if (!firebaseUser || !isCloudAdmin) {
-      throw new Error('Action réservée au compte Google Admin connecté.');
+    if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+      throw new Error('Action réservée au propriétaire authentifié avec session Admin active.');
     }
     const matchedPlan =
       (tx.planId ? plans.find((p) => p.id === tx.planId) : undefined) ||
@@ -2368,25 +2961,54 @@ export default function App() {
       today: start,
       expirationDate: exp,
     });
+    void recordAdminAuditLog({
+      adminSessionToken: adminSession.token,
+      action: 'admin_payment_reviewed',
+      targetBoutiqueId: tx.boutiqueId,
+      detail: `Paiement ${tx.reference} (${tx.planName}) validé pour ${tx.boutiqueName}.`,
+    });
   };
 
   const handleRejectAdminPayment = async (tx: PlatformPaymentRecord): Promise<void> => {
-    if (!firebaseUser || !isCloudAdmin) {
-      throw new Error('Action réservée au compte Google Admin connecté.');
+    if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+      throw new Error('Action réservée au propriétaire authentifié avec session Admin active.');
     }
     await rejectCloudAdminPayment(tx);
+    void recordAdminAuditLog({
+      adminSessionToken: adminSession.token,
+      action: 'admin_payment_reviewed',
+      targetBoutiqueId: tx.boutiqueId,
+      detail: `Paiement ${tx.reference} refusé pour ${tx.boutiqueName}.`,
+    });
   };
 
   const handleUpdatePlan = (planId: PlanId, patch: Partial<SubscriptionPlan>) => {
     setPlans((prev) => prev.map((p) => (p.id === planId ? { ...p, ...patch } : p)));
   };
 
-  const handleToggleMerchantStatus = (merchantId: string) => {
-    if (isCloudAdmin) {
+  const handleToggleMerchantStatus = async (merchantId: string, reason?: string) => {
+    if (isCloudAdmin && adminSession?.token) {
       const target = adminCloud.merchants.find((m) => m.id === merchantId);
       if (!target) return;
-      const nextStatus: SubscriptionStatus = target.status === 'Suspendu' ? 'Actif' : 'Suspendu';
-      void toggleCloudMerchantStatus(target.boutiqueId, nextStatus);
+      const nextStatus: 'Actif' | 'Suspendu' = target.status === 'Suspendu' ? 'Actif' : 'Suspendu';
+      const cleanReason = (reason ?? '').trim();
+      if (cleanReason.length < 5) {
+        throw new Error('Un motif administratif d’au moins 5 caractères est obligatoire.');
+      }
+      const res = await changeShopStatusServer({
+        adminSessionToken: adminSession.token,
+        boutiqueId: target.boutiqueId,
+        boutiqueName: target.boutiqueName,
+        nextStatus,
+        reason: cleanReason,
+        confirmed: true,
+      });
+      if (!res.ok) {
+        if (isAdminSessionInvalidCode(res.code)) {
+          handleAdminSessionInvalidated(res.error);
+        }
+        throw new Error(res.error || 'Échec de la mise à jour serveur du statut.');
+      }
       return;
     }
     setMerchants((prev) =>
@@ -2405,9 +3027,9 @@ export default function App() {
     nextPlans?: SubscriptionPlan[],
     nextSettings?: AiPlatformSettings,
   ) => {
-    if (!firebaseUser || !isCloudAdmin) {
+    if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
       throw new Error(
-        'Connectez-vous d’abord avec votre compte Google Admin (alainkoeta066@gmail.com) pour diffuser vers tous les téléphones.',
+        'Connectez-vous avec votre session propriétaire vérifiée et déverrouillez la Console Admin.',
       );
     }
     const plansToSave = nextPlans ?? plans;
@@ -2416,6 +3038,11 @@ export default function App() {
       setPlatformSettings(nextSettings);
     }
     await saveCloudPlatformConfig(firebaseUser.uid, plansToSave, settingsToSave);
+    void recordAdminAuditLog({
+      adminSessionToken: adminSession.token,
+      action: 'admin_platform_config_updated',
+      detail: 'Configuration globale des tarifs / paramètres IA / mise à jour APK enregistrée.',
+    });
   };
 
   const requestExit = useCallback(
@@ -2510,6 +3137,7 @@ export default function App() {
         <PublicLanding
           plans={plans}
           onStartAuth={handleStartAuth}
+          onSecurityBadgeClick={openAdminPortalFromShield}
           onEnterMerchantDemo={() => {
             if (firebaseUser && merchantCloud.boutique) {
               enterMerchantSurface('cloud');
@@ -2517,13 +3145,13 @@ export default function App() {
               handleStartAuth('register', 'decouverte');
             }
           }}
-          onEnterAdminDemo={() => setSurface('admin')}
         />
       )}
 
       {(surface === 'auth' ||
         surface === 'onboarding' ||
         (surface === 'merchant' &&
+          !isShopLockActive(shopLock) &&
           authReady &&
           firebaseUser !== null &&
           !merchantCloud.loading &&
@@ -2538,12 +3166,10 @@ export default function App() {
           cloudUserName={firebaseUser?.displayName ?? null}
           hasCloudBoutique={Boolean(merchantCloud.boutique)}
           cloudBoutiqueLoading={firebaseUser !== null && merchantCloud.loading}
-          isCloudAdmin={isCloudAdmin}
           cloudAuthBusy={cloudAuthBusy}
           cloudAuthError={cloudAuthError}
           onGoogleSignIn={handleGoogleSignIn}
           onGoogleSignOut={handleGoogleSignOut}
-          onOpenCloudAdmin={() => setSurface('admin')}
           onBackToPublic={exitToPublicSurface}
           onCompleteOnboarding={handleCompleteOnboarding}
           onLoginExisting={() =>
@@ -2553,31 +3179,62 @@ export default function App() {
       )}
 
       {surface === 'merchant' &&
+        !isShopLockActive(shopLock) &&
         (!authReady || (firebaseUser !== null && merchantCloud.loading)) && (
-          <div className="min-h-screen bg-[#080E1E] text-white flex items-center justify-center p-6">
-            <div className="max-w-sm w-full rounded-2xl border border-[#1E293B] bg-[#0F172A] p-6 text-center space-y-2">
-              <p className="text-sm font-semibold text-white">
-                Chargement de votre espace boutique…
-              </p>
-              <p className="text-xs text-[#94A3B8]">
-                {firebaseUser
-                  ? `Synchronisation avec Firebase (${firebaseUser.email})`
-                  : 'Restauration de votre session BOUTIKA AI…'}
-              </p>
+          <div className="min-h-screen bg-[#F4F7FA] text-[#172B3A] flex items-center justify-center p-6">
+            <div className="max-w-sm w-full rounded-xl border border-[#E1E8EF] bg-white p-6 text-center space-y-3 shadow-xs">
+              <div className="w-10 h-10 rounded-xl bg-[#17324D] text-white flex items-center justify-center mx-auto">
+                <div className="w-4 h-4 rounded-full border-2 border-white border-t-[#087E83] animate-spin" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-display font-bold text-[#17324D]">
+                  Chargement de votre espace boutique…
+                </p>
+                <p className="text-xs text-[#617282]">
+                  {firebaseUser
+                    ? `Synchronisation sécurisée (${firebaseUser.email})`
+                    : 'Restauration de votre session BOUTIKA AI…'}
+                </p>
+              </div>
             </div>
           </div>
         )}
 
+      {surface === 'merchant' && isShopLockActive(shopLock) && (
+        <ShopLockScreen
+          boutiqueName={activeBoutique.name}
+          lockConfig={shopLock}
+          recoveryReference={{
+            boutiqueName: activeBoutique.name,
+            ownerName: activeBoutique.ownerName,
+            ownerProfileName: activeOwnerProfile.fullName,
+            phone: activeBoutique.phone,
+            ownerProfilePhone: activeOwnerProfile.whatsappPhone,
+            city: activeBoutique.city,
+          }}
+          isOnline={isOnline}
+          onUnlock={() => setShopLock((prev) => ({ ...prev, locked: false }))}
+          onVerifyGoogleAccount={() =>
+            verifyGoogleAccountForShopLock({
+              expectedUid: activeBoutique.ownerUid || firebaseUser?.uid || null,
+              expectedEmail: firebaseUser?.email || activeOwnerProfile.email || null,
+            })
+          }
+          onResetClosingPin={async (newPin) => {
+            const next = await createShopLockConfig(newPin, {
+              today: todayDate(),
+              locked: false,
+              askOnExit: shopLock.askOnExit,
+            });
+            setShopLock(next);
+          }}
+        />
+      )}
+
       {surface === 'merchant' &&
+        !isShopLockActive(shopLock) &&
         authReady &&
-        (firebaseUser === null || (!merchantCloud.loading && merchantCloud.boutique !== null)) &&
-        (isShopLockActive(shopLock) ? (
-          <ShopLockScreen
-            boutiqueName={activeBoutique.name}
-            lockConfig={shopLock}
-            onUnlock={() => setShopLock((prev) => ({ ...prev, locked: false }))}
-          />
-        ) : (
+        (firebaseUser === null || (!merchantCloud.loading && merchantCloud.boutique !== null)) && (
           <MerchantShell
             boutique={activeBoutique}
             plans={plans}
@@ -2586,6 +3243,8 @@ export default function App() {
             isOnline={isOnline}
             isSimulatedOffline={isSimulatedOffline}
             onToggleSimulatedOffline={() => setIsSimulatedOffline((v) => !v)}
+            cloudSyncing={isCloudMerchantActive && merchantCloud.loading}
+            lastSyncedLabel={lastCloudSyncedAt}
             products={activeProducts}
             movements={activeMovements}
             sales={activeSales}
@@ -2627,17 +3286,80 @@ export default function App() {
             digestSettings={activeDigestSettings}
             digestLogs={digestLogs}
             digestReadyBanner={digestReadyBanner}
+            digestScheduleOutcome={digestScheduleOutcome}
+            onSyncDigestSchedule={handleSyncDigestSchedule}
+            onTestDigestNotification={handleTestDigestNotification}
             onDismissDigestBanner={() => setDigestReadyBanner(null)}
             onMarkDigestOpened={() => {
               if (!digestReadyBanner) return;
               handleRecordDigestAction({
-                dateKey: currentToday,
+                dateKey: digestReadyBanner.prepared.dateKey,
                 recipientPhone: activeDigestSettings.recipientPhone,
-                periodsLabel: 'Bilan du jour',
-                message: digestReadyBanner.message,
+                periodsLabel: digestReadyBanner.prepared.periodsLabel,
+                message: digestReadyBanner.prepared.fullMessage,
                 status: 'Ouvert dans WhatsApp (envoi manuel)',
               });
-              setDigestReadyBanner(null);
+            }}
+            onDownloadDigestPdf={() => {
+              if (!digestReadyBanner) return { ok: false, message: 'Aucun bilan prêt.' };
+              const { prepared } = digestReadyBanner;
+              if (!prepared.pdfBytes) {
+                return {
+                  ok: false,
+                  message:
+                    prepared.pdfError ||
+                    'Le PDF n’a pas encore été généré (cochez la case PDF puis réessayez).',
+                };
+              }
+              return downloadPdfBytes(prepared.pdfFileName, prepared.pdfBytes);
+            }}
+            onShareDigestPdf={async () => {
+              if (!digestReadyBanner) return { message: 'Aucun bilan prêt.' };
+              let bundle = digestReadyBanner.prepared;
+              if (!bundle.pdfOk || !bundle.pdfBytes) {
+                const ctx = liveDigestCtxRef.current;
+                bundle = await prepareLiveDailyDigestBundle({
+                  boutique: ctx.boutique,
+                  ownerName: ctx.ownerName,
+                  sales: ctx.sales,
+                  expenses: ctx.expenses,
+                  products: ctx.products,
+                  orders: ctx.orders,
+                  movements: ctx.movements,
+                  clients: ctx.clients,
+                  today: bundle.dateKey,
+                  generatedAtStamp: nowTimestamp(),
+                  settings: ctx.settings,
+                  isCloudMode: ctx.isCloudMode,
+                  isOnline: ctx.isOnline,
+                  dataLoading: ctx.dataLoading,
+                  includePdf: true,
+                });
+              }
+              if (!bundle.pdfOk || !bundle.pdfBytes) {
+                return {
+                  message:
+                    bundle.pdfError ||
+                    'Impossible de préparer le fichier PDF pour le partage WhatsApp.',
+                };
+              }
+              const res = await sharePreparedDailyPdf({
+                fileName: bundle.pdfFileName,
+                bytes: bundle.pdfBytes,
+                nativeUri: bundle.pdfNativeUri,
+                title: `BOUTIKA AI — Bilan du ${bundle.dateKey}`,
+                summaryText: bundle.shortWhatsAppText,
+              });
+              if (res.status === 'shared') {
+                handleRecordDigestAction({
+                  dateKey: bundle.dateKey,
+                  recipientPhone: activeDigestSettings.recipientPhone,
+                  periodsLabel: 'PDF + Bilan du jour',
+                  message: bundle.fullMessage,
+                  status: 'PDF partagé sur WhatsApp (confirmation manuelle)',
+                });
+              }
+              return { message: res.message };
             }}
             onChangeDigestSettings={setDigestSettings}
             onRecordDigestAction={handleRecordDigestAction}
@@ -2668,8 +3390,10 @@ export default function App() {
             onEnableReminders={handleEnableReminders}
             onRequestNotificationPermission={() => void handleRequestNotificationPermission()}
             onDismissInAppReminder={() => setInAppReminderVisible(false)}
+            canAccessAdminConsole={isCloudAdmin}
+            onOpenAdminConsole={isCloudAdmin ? openAdminPortal : undefined}
           />
-        ))}
+        )}
 
       <ExitLockModal
         open={exitModalTarget !== null}
@@ -2707,32 +3431,95 @@ export default function App() {
         }}
       />
 
-      {surface === 'admin' && (
-        <AdminConsoleView
-          plans={plans}
-          merchants={isCloudAdmin ? adminCloud.merchants : merchants}
-          platformPayments={isCloudAdmin ? adminCloud.platformPayments : platformPayments}
-          platformSettings={platformSettings}
-          unsupportedQuestions={
-            isCloudAdmin ? adminCloud.unsupportedQuestions : unsupportedQuestions
-          }
-          cloudUserEmail={firebaseUser?.email ?? null}
-          isCloudAdmin={isCloudAdmin}
-          cloudLoading={adminCloud.loading}
-          cloudAuthBusy={cloudAuthBusy}
-          cloudAuthError={cloudAuthError}
-          onGoogleSignIn={handleGoogleSignIn}
-          onGoogleSignOut={handleGoogleSignOut}
-          onSaveCloudConfig={handleSaveCloudConfig}
-          liveAppRelease={appRelease}
-          onUpdatePlan={handleUpdatePlan}
-          onUpdatePlatformSettings={setPlatformSettings}
-          onToggleMerchantStatus={handleToggleMerchantStatus}
-          onApprovePayment={handleApproveAdminPayment}
-          onRejectPayment={handleRejectAdminPayment}
-          onBackToPublic={() => setSurface('public')}
-        />
-      )}
+      {surface === 'admin' &&
+        (!authReady ||
+        (firebaseUser !== null &&
+          (serverAdminAuth.status === 'checking' || serverAdminAuth.status === 'idle')) ? (
+          <div className="min-h-screen bg-[#17324D] text-white flex items-center justify-center p-6">
+            <div className="max-w-sm w-full rounded-xl border border-[#25476B] bg-[#102438] p-6 text-center space-y-3 shadow-2xl">
+              <div className="w-10 h-10 rounded-xl bg-[#17324D] text-white flex items-center justify-center mx-auto border border-[#25476B]">
+                <div className="w-4 h-4 rounded-full border-2 border-white border-t-[#087E83] animate-spin" />
+              </div>
+              <p className="text-sm font-display font-bold text-white">
+                Vérification des droits serveur…
+              </p>
+              <p className="text-xs text-[#C6DAEE]">
+                Aucune donnée d’administration n’est chargée avant validation serveur.
+              </p>
+            </div>
+          </div>
+        ) : adminEntryMode === 'direct_url' &&
+          (!firebaseUser || serverAdminAuth.status === 'denied') ? (
+          <AdminAccessDeniedView
+            reason={
+              !firebaseUser
+                ? 'unauthenticated'
+                : !firebaseUser.emailVerified
+                  ? 'unverified'
+                  : serverAdminAuth.role === 'employee'
+                    ? 'employee'
+                    : 'merchant'
+            }
+            onBackToHome={exitToPublicSurface}
+            onGoToMerchant={
+              firebaseUser && merchantCloud.boutique
+                ? () => enterMerchantSurface('cloud')
+                : undefined
+            }
+          />
+        ) : firebaseUser &&
+          serverAdminAuth.status === 'authorized' &&
+          adminSession !== null &&
+          adminSession.expiresAt > Date.now() ? (
+          <AdminConsoleView
+            plans={plans}
+            merchants={adminCloud.merchants}
+            platformPayments={adminCloud.platformPayments}
+            platformSettings={platformSettings}
+            unsupportedQuestions={adminCloud.unsupportedQuestions}
+            cloudUserEmail={firebaseUser?.email ?? null}
+            isCloudAdmin={isCloudAdmin}
+            cloudLoading={adminCloud.loading}
+            adminSessionToken={adminSession.token}
+            adminSessionExpiresAt={adminSession.expiresAt}
+            iamCapabilities={serverAdminAuth.iamCapabilities}
+            onLockAdmin={handleLockAdminConsole}
+            onSessionInvalidated={handleAdminSessionInvalidated}
+            onSaveCloudConfig={handleSaveCloudConfig}
+            liveAppRelease={appRelease}
+            onUpdatePlan={handleUpdatePlan}
+            onUpdatePlatformSettings={setPlatformSettings}
+            onToggleMerchantStatus={handleToggleMerchantStatus}
+            onApprovePayment={handleApproveAdminPayment}
+            onRejectPayment={handleRejectAdminPayment}
+            onBackToPublic={exitToPublicSurface}
+          />
+        ) : (
+          <AdminSecurityGate
+            firebaseUserEmail={firebaseUser?.email ?? null}
+            firebaseEmailVerified={Boolean(firebaseUser?.emailVerified)}
+            isOwnerGoogleAuthorized={isCloudAdmin}
+            serverRoleStatus={serverAdminAuth.status}
+            serverRoleErrorCode={serverAdminAuth.errorCode ?? null}
+            serverRoleError={
+              serverAdminAuth.status === 'error'
+                ? serverAdminAuth.errorMessage ??
+                  'Serveur de vérification momentanément indisponible.'
+                : null
+            }
+            sessionNotice={adminGateNotice}
+            cloudAuthBusy={cloudAuthBusy}
+            cloudAuthError={cloudAuthError}
+            onGoogleSignIn={() => handleGoogleSignIn()}
+            onGoogleSignOut={handleGoogleSignOut}
+            onRetryServerRoleCheck={retryServerAdminRoleCheck}
+            onVerified={(session) => {
+              setAdminGateNotice(null);
+              setAdminSession(session);
+            }}
+            onBackToPublic={exitToPublicSurface}
+          />
+        ))}
 
       {surface !== 'admin' &&
         !(surface === 'merchant' && isShopLockActive(shopLock)) &&

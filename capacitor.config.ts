@@ -20,6 +20,9 @@ const config: CapacitorConfig = {
       insetsHandling: 'native',
       style: 'DARK',
     },
+    LocalNotifications: {
+      iconColor: '#17324D',
+    },
   },
 };
 

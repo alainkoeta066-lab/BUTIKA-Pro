@@ -2,7 +2,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
@@ -14,7 +14,21 @@ import {
   isActiveSubscriptionStatus,
   isOriginAllowedExact,
   verifyBoutiqueFromFirestoreRest,
+  type VerifiedFirebaseUser,
 } from './src/utils/assistantSecurity.ts';
+import {
+  createWhatsAppReportPostHandler,
+  getWhatsAppCloudConfigFromEnv,
+  WHATSAPP_REPORT_MAX_BODY_BYTES,
+} from './src/utils/whatsappCloudServer.ts';
+import {
+  createAdminSecurityManager,
+  type AdminSecurityManagerOptions,
+} from './src/utils/adminSecurityServer.ts';
+import {
+  createAdminPlatformService,
+  createFirestoreRestAdapter,
+} from './src/utils/adminPlatformServer.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -24,7 +38,7 @@ interface FirebaseAppletConfig {
   firestoreDatabaseId?: string;
 }
 
-function loadFirebaseAppletConfig(): { projectId: string; firestoreDatabaseId: string } | null {
+export function loadFirebaseAppletConfig(): { projectId: string; firestoreDatabaseId: string } | null {
   try {
     const configPath = path.resolve(import.meta.dirname, 'firebase-applet-config.json');
     const raw = fs.readFileSync(configPath, 'utf8');
@@ -69,13 +83,27 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+function getWhatsAppCloudConfig() {
+  return getWhatsAppCloudConfigFromEnv(process.env);
+}
+
 function createApiCorsMiddleware(allowedOrigins: Set<string>) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const origin = req.headers.origin;
     if (typeof origin === 'string') {
-      if (!isOriginAllowedExact(origin, allowedOrigins, req.headers.host)) {
+      const forwardedHostRaw = req.headers['x-forwarded-host'];
+      const forwardedHost = Array.isArray(forwardedHostRaw)
+        ? forwardedHostRaw[0]
+        : typeof forwardedHostRaw === 'string'
+          ? forwardedHostRaw.split(',')[0]?.trim()
+          : undefined;
+      const originAllowed =
+        isOriginAllowedExact(origin, allowedOrigins, req.headers.host) ||
+        (forwardedHost ? isOriginAllowedExact(origin, allowedOrigins, forwardedHost) : false);
+      if (!originAllowed) {
         res.status(403).json({
           ok: false,
+          code: 'ORIGIN_NOT_ALLOWED',
           error: 'Origine non autorisée.',
         });
         return;
@@ -84,7 +112,10 @@ function createApiCorsMiddleware(allowedOrigins: Set<string>) {
       res.setHeader('Vary', 'Origin');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization, X-Admin-Session, X-Admin-Surface',
+    );
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
@@ -93,7 +124,16 @@ function createApiCorsMiddleware(allowedOrigins: Set<string>) {
   };
 }
 
-async function startServer(): Promise<void> {
+export interface CreateBoutikaApiAppOptions {
+  verifyIdToken?: (token: string) => Promise<VerifiedFirebaseUser>;
+  adminSecurityOptions?: Partial<AdminSecurityManagerOptions>;
+  disableFirestoreRest?: boolean;
+}
+
+export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions): {
+  app: Express;
+  adminSecurity: ReturnType<typeof createAdminSecurityManager>;
+} {
   const app = express();
   app.disable('x-powered-by');
 
@@ -104,7 +144,7 @@ async function startServer(): Promise<void> {
   });
 
   app.use('/api', createApiCorsMiddleware(allowedOrigins));
-  app.use('/api', express.json({ limit: DEFAULT_MAX_BODY_BYTES }));
+  app.use('/api', express.json({ limit: WHATSAPP_REPORT_MAX_BODY_BYTES }));
   app.use('/api', (err: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (
       typeof err === 'object' &&
@@ -115,7 +155,7 @@ async function startServer(): Promise<void> {
       res.status(413).json({
         ok: false,
         code: 'PAYLOAD_TOO_LARGE',
-        error: 'Requête trop volumineuse pour l’assistant IA en ligne.',
+        error: 'Requête trop volumineuse pour l’API BOUTIKA AI.',
       });
       return;
     }
@@ -126,52 +166,123 @@ async function startServer(): Promise<void> {
     maxRequests: 15,
     windowMs: 60 * 1000,
   });
+  const whatsappRateLimiter = createUidRateLimiter({
+    maxRequests: 10,
+    windowMs: 60 * 1000,
+  });
+
+  let revocationCheckOperational = false;
+
+  const defaultVerifyIdToken = async (token: string): Promise<VerifiedFirebaseUser> => {
+    const adminAuth = getFirebaseAdminAuth();
+    if (!adminAuth) {
+      const cfgErr = new Error(
+        'Configuration Firebase Auth absente côté serveur.',
+      ) as Error & { code?: string };
+      cfgErr.code = 'FIREBASE_CONFIG_MISSING';
+      throw cfgErr;
+    }
+
+    let decoded;
+    try {
+      decoded = await adminAuth.verifyIdToken(token, true);
+      revocationCheckOperational = true;
+    } catch (err) {
+      const errCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      const errMsg = err instanceof Error ? err.message : String(err);
+
+      if (errCode === 'auth/id-token-revoked' || errCode === 'auth/user-disabled') {
+        const revErr = new Error('Jeton Google révoqué ou désactivé.') as Error & {
+          code?: string;
+        };
+        revErr.code = 'TOKEN_REVOKED';
+        throw revErr;
+      }
+
+      const isNoIamOrCredError =
+        errCode.startsWith('app/') ||
+        errCode === 'auth/insufficient-permission' ||
+        /credential|metadata|permission|iam|access token|could not load the default credentials/i.test(
+          errMsg,
+        );
+
+      if (!isNoIamOrCredError) {
+        throw err;
+      }
+
+      revocationCheckOperational = false;
+      decoded = await adminAuth.verifyIdToken(token, false);
+    }
+
+    const claims = decoded as Record<string, unknown>;
+    return {
+      uid: decoded.uid,
+      email: typeof decoded.email === 'string' ? decoded.email : undefined,
+      emailVerified: decoded.email_verified === true,
+      role: typeof claims.role === 'string' ? claims.role : undefined,
+      platformOwner: claims.platformOwner === true,
+      boutiqueId: typeof claims.boutiqueId === 'string' ? claims.boutiqueId : undefined,
+    };
+  };
+
+  const verifyIdToken = customOptions?.verifyIdToken ?? defaultVerifyIdToken;
+
+  const checkSubscription = async ({
+    uid,
+    email,
+    boutiqueId,
+    idToken,
+  }: {
+    uid: string;
+    email?: string;
+    boutiqueId: string;
+    idToken: string;
+    clientOwnerUid?: string;
+  }) => {
+    const cfg = loadFirebaseAppletConfig();
+    if (!cfg) {
+      return {
+        allowed: false,
+        statusCode: 503 as const,
+        code: 'FIREBASE_CONFIG_MISSING',
+        error: 'Configuration Firebase absente côté serveur.',
+      };
+    }
+    return verifyBoutiqueFromFirestoreRest({
+      projectId: cfg.projectId,
+      firestoreDatabaseId: cfg.firestoreDatabaseId,
+      boutiqueId,
+      idToken,
+      uid,
+      email,
+    });
+  };
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    const aiConfigured = Boolean(getGeminiClient());
+    const firebaseConfigLoaded = Boolean(loadFirebaseAppletConfig());
     const authConfigured = Boolean(getFirebaseAdminAuth());
+    const aiConfigured = Boolean(getGeminiClient());
+    const whatsappConfigured = Boolean(getWhatsAppCloudConfig());
     res.json({
       ok: true,
       aiConfigured,
       authConfigured,
+      firebaseConfigLoaded,
+      firebaseAdminInitialized: authConfigured,
+      whatsappConfigured,
       model: MODEL_NAME,
     });
   });
 
   const assistantHandler = createAssistantPostHandler({
-    verifyIdToken: async (token: string) => {
-      const adminAuth = getFirebaseAdminAuth();
-      if (!adminAuth) {
-        throw new Error('Firebase Auth non configuré côté serveur.');
-      }
-      const decoded = await adminAuth.verifyIdToken(token);
-      return {
-        uid: decoded.uid,
-        email: typeof decoded.email === 'string' ? decoded.email : undefined,
-        emailVerified: decoded.email_verified === true,
-      };
-    },
-    checkSubscription: async ({ uid, email, boutiqueId, idToken }) => {
-      const cfg = loadFirebaseAppletConfig();
-      if (!cfg) {
-        return {
-          allowed: false,
-          statusCode: 503,
-          code: 'FIREBASE_CONFIG_MISSING',
-          error: 'Configuration Firebase absente côté serveur.',
-        };
-      }
-      return verifyBoutiqueFromFirestoreRest({
-        projectId: cfg.projectId,
-        firestoreDatabaseId: cfg.firestoreDatabaseId,
-        boutiqueId,
-        idToken,
-        uid,
-        email,
-      });
-    },
+    verifyIdToken,
+    checkSubscription,
     rateLimiter,
     isAiConfigured: () => Boolean(getGeminiClient()),
+    maxBodyBytes: DEFAULT_MAX_BODY_BYTES,
     generateReply: async ({ query, systemInstruction, history, snapshot }) => {
       if (!isActiveSubscriptionStatus(snapshot.subscription.status)) {
         throw new Error(
@@ -229,7 +340,17 @@ async function startServer(): Promise<void> {
     },
   });
 
-  app.post('/api/assistant', async (req: Request, res: Response) => {
+  const whatsappReportHandler = createWhatsAppReportPostHandler({
+    verifyIdToken,
+    checkSubscription,
+    rateLimiter: whatsappRateLimiter,
+    getWhatsAppConfig: getWhatsAppCloudConfig,
+    onReportSent: ({ boutiqueId, pdfSent }) => {
+      console.info(`[whatsapp-cloud] boutique=${boutiqueId} pdfSent=${String(pdfSent)}`);
+    },
+  });
+
+  const makeExpressAdapter = (res: Response) => {
     const adapterRes = {
       statusCode: 200,
       headers: {} as Record<string, string>,
@@ -244,16 +365,229 @@ async function startServer(): Promise<void> {
         res.json(payload);
       },
     };
+    return adapterRes;
+  };
 
+  const firebaseCfg = loadFirebaseAppletConfig();
+  const firestoreAdapter =
+    firebaseCfg && !customOptions?.disableFirestoreRest
+      ? createFirestoreRestAdapter({
+          projectId: firebaseCfg.projectId,
+          firestoreDatabaseId: firebaseCfg.firestoreDatabaseId,
+        })
+      : null;
+
+  let adminPlatformService: ReturnType<typeof createAdminPlatformService> | null = null;
+
+  const adminSecurity = createAdminSecurityManager({
+    verifyIdToken,
+    ownerEmail: process.env.ADMIN_OWNER_EMAIL,
+    ownerUid: process.env.ADMIN_OWNER_UID,
+    envPasscode: process.env.ADMIN_MASTER_PASSCODE,
+    sessionSecret: process.env.ADMIN_SESSION_SECRET,
+    stateFilePath: path.resolve(import.meta.dirname, '.boutika-admin-security.json'),
+    getRuntimeDiagnostics: () => ({
+      firebaseConfigLoaded: Boolean(loadFirebaseAppletConfig()),
+      firebaseAdminInitialized: Boolean(getFirebaseAdminAuth()) || Boolean(customOptions?.verifyIdToken),
+      verifyIdTokenOperational: Boolean(getFirebaseAdminAuth()) || Boolean(customOptions?.verifyIdToken),
+      revocationCheckOperational,
+      adminFirestoreRestConfigured: Boolean(firestoreAdapter),
+    }),
+    checkFirestoreAdminDoc: async (uid, idToken) => {
+      if (!firestoreAdapter) return false;
+      const res = await firestoreAdapter.getDocument('admins', uid, idToken);
+      if (!res.ok || !res.data) return false;
+      if (res.data.active === false) return false;
+      return res.data.role === 'platform_owner' || typeof res.data.uid === 'string';
+    },
+    onSecurityEvent: (evt) => {
+      adminPlatformService?.recordSecurityMirror(evt);
+    },
+    ...(customOptions?.adminSecurityOptions ?? {}),
+  });
+
+  adminPlatformService = createAdminPlatformService({
+    authenticateSignedInUser: adminSecurity.authenticateSignedInUser,
+    authenticateOwnerSession: adminSecurity.authenticateOwnerSession,
+    resolveUserOwnerStatus: adminSecurity.resolveUserOwnerStatus,
+    getSecurityEvents: adminSecurity.getSecurityEvents,
+    firestoreAdapter,
+  });
+
+  app.post('/api/assistant', async (req: Request, res: Response) => {
     await assistantHandler(
       {
         headers: req.headers,
         body: req.body,
       },
-      adapterRes,
+      makeExpressAdapter(res),
     );
   });
 
+  app.post('/api/whatsapp/send-report', async (req: Request, res: Response) => {
+    await whatsappReportHandler(
+      {
+        headers: req.headers,
+        body: req.body,
+      },
+      makeExpressAdapter(res),
+    );
+  });
+
+  // Route POST canonique et dédiée de vérification du compte propriétaire
+  app.post('/api/admin/auth/verify-owner', async (req: Request, res: Response) => {
+    await adminSecurity.handleVerifyOwner(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  // Compatibilité contrôlée GET/POST role-status (retourne toujours 401/403 si refusé, jamais 200)
+  app.get('/api/admin/auth/role-status', async (req: Request, res: Response) => {
+    await adminSecurity.handleRoleStatus({ headers: req.headers, body: {} }, makeExpressAdapter(res));
+  });
+
+  app.post('/api/admin/auth/role-status', async (req: Request, res: Response) => {
+    await adminSecurity.handleRoleStatus(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.get('/api/admin/auth/status', async (req: Request, res: Response) => {
+    await adminSecurity.handleStatus({ headers: req.headers, body: {} }, makeExpressAdapter(res));
+  });
+
+  app.post('/api/admin/auth/setup-passcode', async (req: Request, res: Response) => {
+    await adminSecurity.handleSetupPasscode(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/admin/auth/verify', async (req: Request, res: Response) => {
+    await adminSecurity.handleVerify(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/admin/auth/change-passcode', async (req: Request, res: Response) => {
+    await adminSecurity.handleChangePasscode(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/admin/auth/logout', async (req: Request, res: Response) => {
+    await adminSecurity.handleLogout(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.get('/api/admin/security-events', async (req: Request, res: Response) => {
+    await adminSecurity.handleSecurityEvents(
+      { headers: req.headers, body: {} },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/platform-events', async (req: Request, res: Response) => {
+    await adminPlatformService!.handlePostPlatformEvent(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.get('/api/admin/platform-events', async (req: Request, res: Response) => {
+    await adminPlatformService!.handleGetPlatformEvents(
+      { headers: req.headers, body: {}, query: req.query as Record<string, unknown> },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.get('/api/admin/audit-logs', async (req: Request, res: Response) => {
+    await adminPlatformService!.handleGetAuditLogs(
+      { headers: req.headers, body: {} },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/admin/audit-logs', async (req: Request, res: Response) => {
+    await adminPlatformService!.handlePostAuditLog(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/admin/shops/:boutiqueId/status', async (req: Request, res: Response) => {
+    await adminPlatformService!.handleChangeShopStatus(
+      { headers: req.headers, body: req.body, params: req.params as Record<string, unknown> },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/admin/shops/:boutiqueId/notes', async (req: Request, res: Response) => {
+    await adminPlatformService!.handleSaveShopNote(
+      { headers: req.headers, body: req.body, params: req.params as Record<string, unknown> },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.get('/api/admin/alerts', async (req: Request, res: Response) => {
+    await adminPlatformService!.handleGetAlerts(
+      { headers: req.headers, body: {} },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/admin/alerts/decision', async (req: Request, res: Response) => {
+    await adminPlatformService!.handleAlertDecision(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  // Toute route /api/admin/* inconnue doit impérativement retourner JSON 404 (jamais index.html HTTP 200)
+  app.use('/api/admin', (req: Request, res: Response) => {
+    res.status(404).json({
+      ok: false,
+      authorized: false,
+      code: 'ADMIN_API_ROUTE_NOT_FOUND',
+      method: req.method,
+      path: req.originalUrl,
+      error: `Route d’administration introuvable côté serveur (${req.method} ${req.path}).`,
+    });
+  });
+
+  // Toute autre route /api/* inconnue doit retourner JSON 404
+  app.use('/api', (req: Request, res: Response) => {
+    res.status(404).json({
+      ok: false,
+      code: 'API_ROUTE_NOT_FOUND',
+      method: req.method,
+      path: req.originalUrl,
+      error: `Route API introuvable côté serveur (${req.method} ${req.path}).`,
+    });
+  });
+
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[api-error]', err);
+    if (res.headersSent) return;
+    res.status(500).json({
+      ok: false,
+      authorized: false,
+      code: 'SERVER_ERROR',
+      error: 'Erreur interne du serveur lors de la vérification.',
+    });
+  });
+
+  return { app, adminSecurity };
+}
+
+export async function startServer(): Promise<void> {
+  const { app } = createBoutikaApiApp();
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
@@ -275,7 +609,16 @@ async function startServer(): Promise<void> {
     const distDir = path.resolve(import.meta.dirname, 'dist');
     const indexPath = path.resolve(distDir, 'index.html');
     app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
+    app.get('*', (req: Request, res: Response) => {
+      if (req.path.startsWith('/api')) {
+        res.status(404).json({
+          ok: false,
+          authorized: false,
+          code: 'API_ROUTE_NOT_FOUND',
+          error: 'Route API introuvable.',
+        });
+        return;
+      }
       if (fs.existsSync(indexPath)) {
         res.sendFile(indexPath);
       } else {
@@ -289,4 +632,6 @@ async function startServer(): Promise<void> {
   });
 }
 
-void startServer();
+if (!process.env.VITEST) {
+  void startServer();
+}

@@ -3,13 +3,21 @@ import { DateKey } from '../utils/bilan';
 import { DailyDigestSettings, isDigestDue, todayKey } from '../utils/digestSchedule';
 
 interface UseDailyDigestSchedulerParams {
+  boutiqueId?: string;
   settings: DailyDigestSettings;
   onDue: (today: DateKey) => void;
 }
 
-export function useDailyDigestScheduler({ settings, onDue }: UseDailyDigestSchedulerParams): void {
+export function useDailyDigestScheduler({
+  boutiqueId,
+  settings,
+  onDue,
+}: UseDailyDigestSchedulerParams): void {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+
+  const boutiqueIdRef = useRef(boutiqueId);
+  boutiqueIdRef.current = boutiqueId;
 
   const onDueRef = useRef(onDue);
   onDueRef.current = onDue;
@@ -18,7 +26,7 @@ export function useDailyDigestScheduler({ settings, onDue }: UseDailyDigestSched
     const check = () => {
       try {
         const now = new Date();
-        if (isDigestDue(now, settingsRef.current)) {
+        if (isDigestDue(now, settingsRef.current, boutiqueIdRef.current)) {
           onDueRef.current(todayKey(now));
         }
       } catch {
@@ -28,18 +36,40 @@ export function useDailyDigestScheduler({ settings, onDue }: UseDailyDigestSched
 
     check();
 
-    const timerId = window.setInterval(check, 30_000);
+    // Vérification toutes les 5 secondes pour déclencher dès la minute programmée
+    const timerId = globalThis.setInterval(check, 5_000);
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         check();
       }
     };
+    const handleFocus = () => {
+      check();
+    };
 
-    document.addEventListener('visibilitychange', handleVisibility);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleFocus);
+    }
 
     return () => {
-      window.clearInterval(timerId);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      globalThis.clearInterval(timerId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocus);
+      }
     };
-  }, [settings.enabled, settings.time, settings.lastTriggeredDate]);
+  }, [
+    boutiqueId,
+    settings.enabled,
+    settings.time,
+    settings.recipientPhone,
+    settings.lastTriggeredDate,
+    settings.lastTriggeredSlot,
+    settings.lastTriggeredBoutiqueId,
+  ]);
 }

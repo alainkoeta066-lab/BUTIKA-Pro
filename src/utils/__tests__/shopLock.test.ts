@@ -6,6 +6,7 @@ import {
   shouldPromptLockOnExit,
   validateClosingPin,
   verifyClosingPin,
+  verifyShopRecoveryFields,
 } from '../shopLock';
 
 describe('shopLock (code de fermeture de la boutique à la sortie)', () => {
@@ -40,4 +41,53 @@ describe('shopLock (code de fermeture de la boutique à la sortie)', () => {
     });
     expect(shouldPromptLockOnExit(noPrompt)).toBe(false);
   });
+
+  it('valide les champs obligatoires de récupération sans exposer les valeurs attendues', () => {
+    const reference = {
+      boutiqueName: 'Épicerie Wend-Panga',
+      ownerName: 'Oumarou Ouédraogo',
+      ownerProfileName: 'Oumarou Ouedraogo',
+      phone: '+226 70 12 34 56',
+      ownerProfilePhone: '70123456',
+      city: 'Ouagadougou',
+    };
+
+    expect(
+      verifyShopRecoveryFields(
+        {
+          boutiqueName: 'epicerie wend-panga',
+          ownerName: 'OUMAROU OUEDRAOGO',
+          phone: '70 12 34 56',
+          city: 'ouagadougou',
+        },
+        reference,
+      ),
+    ).toEqual({ ok: true });
+
+    const missing = verifyShopRecoveryFields(
+      {
+        boutiqueName: 'Épicerie Wend-Panga',
+        ownerName: '',
+        phone: '70123456',
+        city: 'Ouagadougou',
+      },
+      reference,
+    );
+    expect(missing.ok).toBe(false);
+
+    const mismatch = verifyShopRecoveryFields(
+      {
+        boutiqueName: 'Épicerie Wend-Panga',
+        ownerName: 'Oumarou Ouedraogo',
+        phone: '70999999',
+        city: 'Ouagadougou',
+      },
+      reference,
+    );
+    expect(mismatch.ok).toBe(false);
+    if (!mismatch.ok) {
+      expect(mismatch.error).not.toContain('70 12 34 56');
+    }
+  });
 });
+

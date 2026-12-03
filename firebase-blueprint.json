@@ -8,6 +8,8 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["platform_owner"] },
+        "active": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "createdAt"]
@@ -272,6 +274,67 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "boutiqueId", "boutiqueName", "ownerUid", "text", "createdAtLabel", "closestSamples", "createdAt"]
+    },
+    "PlatformEvent": {
+      "title": "PlatformEvent",
+      "description": "Journal immuable des événements opérationnels et tentatives de sécurité (sans PII client)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "boutiqueId": { "type": "string" },
+        "boutiqueName": { "type": "string" },
+        "type": { "type": "string" },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "actorRole": { "type": "string" },
+        "actorMasked": { "type": "string" },
+        "message": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "boutiqueName", "type", "severity", "actorRole", "actorMasked", "message", "createdAt"]
+    },
+    "AdminAlert": {
+      "title": "AdminAlert",
+      "description": "Alerte de conformité ou d'usage avec suivi interne du propriétaire",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "boutiqueId": { "type": "string" },
+        "code": { "type": "string" },
+        "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+        "status": { "type": "string", "enum": ["nouvelle", "en_examen", "resolue", "classee"] },
+        "internalNote": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "boutiqueId", "code", "severity", "status", "internalNote", "updatedAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Journal d'audit strictement immuable des actions d'administration propriétaire",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "action": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorEmailMasked": { "type": "string" },
+        "targetBoutiqueId": { "type": "string" },
+        "reason": { "type": "string" },
+        "detail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "action", "actorUid", "actorEmailMasked", "detail", "createdAt"]
+    },
+    "BoutiqueAdminMeta": {
+      "title": "BoutiqueAdminMeta",
+      "description": "Métadonnées internes de supervision d'une boutique (notes privées, motif de statut)",
+      "type": "object",
+      "properties": {
+        "boutiqueId": { "type": "string" },
+        "internalNote": { "type": "string" },
+        "lastStatusReason": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string" }
+      },
+      "required": ["boutiqueId", "internalNote", "updatedAt", "updatedByUid"]
     }
   },
   "firestore": {
@@ -282,12 +345,16 @@
     "/boutiques/{boutiqueId}/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Produits d'une boutique" },
     "/boutiques/{boutiqueId}/movements/{movementId}": { "schema": { "$ref": "#/entities/StockMovement" }, "description": "Mouvements de stock d'une boutique" },
     "/boutiques/{boutiqueId}/sales/{saleId}": { "schema": { "$ref": "#/entities/Sale" }, "description": "Ventes d'une boutique" },
-    "/boutiques/{boutiqueId}/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Commandes clients d'une boutique" },
-    "/boutiques/{boutiqueId}/clients/{clientId}": { "schema": { "$ref": "#/entities/Client" }, "description": "Clients d'une boutique" },
+    "/boutiques/{boutiqueId}/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Commandes clients d'une boutique (lecture réservée au commerçant propriétaire, hors Admin)" },
+    "/boutiques/{boutiqueId}/clients/{clientId}": { "schema": { "$ref": "#/entities/Client" }, "description": "Clients d'une boutique (lecture réservée au commerçant propriétaire, hors Admin)" },
     "/boutiques/{boutiqueId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Dépenses d'une boutique" },
     "/boutiques/{boutiqueId}/memories/{memoryId}": { "schema": { "$ref": "#/entities/Memory" }, "description": "Règles et documents mémorisés d'une boutique" },
     "/boutiques/{boutiqueId}/subscriptionPayments/{paymentId}": { "schema": { "$ref": "#/entities/SubscriptionPayment" }, "description": "Paiements d'abonnement de la boutique" },
     "/adminPayments/{txId}": { "schema": { "$ref": "#/entities/AdminPayment" }, "description": "Journal centralisé des paiements visibles dans l'Admin" },
-    "/unsupportedQuestions/{entryId}": { "schema": { "$ref": "#/entities/UnsupportedQuestion" }, "description": "Journal centralisé des questions sans réponse remontées vers l'Admin" }
+    "/unsupportedQuestions/{entryId}": { "schema": { "$ref": "#/entities/UnsupportedQuestion" }, "description": "Journal centralisé des questions sans réponse remontées vers l'Admin" },
+    "/platformEvents/{eventId}": { "schema": { "$ref": "#/entities/PlatformEvent" }, "description": "Journal des événements opérationnels et sécurité plateforme" },
+    "/adminAlerts/{alertId}": { "schema": { "$ref": "#/entities/AdminAlert" }, "description": "Alertes et suivi interne réservés au propriétaire de plateforme" },
+    "/adminAuditLogs/{logId}": { "schema": { "$ref": "#/entities/AdminAuditLog" }, "description": "Audit immuable des actions d'administration propriétaire" },
+    "/boutiqueAdminMeta/{boutiqueId}": { "schema": { "$ref": "#/entities/BoutiqueAdminMeta" }, "description": "Notes et métadonnées de supervision privées par boutique" }
   }
 }

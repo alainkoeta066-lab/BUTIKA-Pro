@@ -20,7 +20,11 @@ import {
   SubscriptionRecord,
 } from '../../types/boutika';
 import { DateKey } from '../../utils/bilan';
-import { DailyDigestSettings, isValidTime } from '../../utils/digestSchedule';
+import {
+  DailyDigestSettings,
+  isValidTime,
+  shouldResetTriggerForTimeChange,
+} from '../../utils/digestSchedule';
 import {
   generateSalt,
   hashOwnerPassword,
@@ -31,6 +35,7 @@ import {
 import { normalizeBfPhone } from '../../utils/whatsapp';
 import { useDelayedValidation } from '../../hooks/useDelayedValidation';
 import { ValidationSpinner } from './ValidationSpinner';
+import { StatusBadge, TrustCallout } from './ui/TrustPrimitives';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -266,22 +271,22 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
   return (
     <section
       aria-label="Espace Propriétaire sécurisé"
-      className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 space-y-5"
+      className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 sm:p-6 space-y-5"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-[#080E1E] text-amber-400 flex items-center justify-center shrink-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E1E8EF] pb-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#17324D] text-[#FFFFFF] flex items-center justify-center shrink-0">
             {hasPasswordConfigured && !isUnlocked ? (
-              <Lock className="w-4 h-4" />
+              <Lock className="w-4 h-4 text-[#9EB7D0]" />
             ) : (
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 text-[#087E83]" />
             )}
           </div>
           <div>
-            <h2 className="text-base font-display font-bold text-[#080E1E]">
+            <h2 className="text-base font-display font-bold text-[#17324D]">
               Espace Propriétaire (sécurisé par mot de passe)
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[#617282]">
               Informations personnelles, suivi d’abonnement et numéro WhatsApp pour l’assistant en fin de journée.
             </p>
           </div>
@@ -294,9 +299,9 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
               setIsUnlocked(false);
               setFeedback(null);
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#080E1E] hover:bg-slate-800 rounded-lg self-start sm:self-auto"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-lg self-start sm:self-auto"
           >
-            <Lock className="w-3.5 h-3.5 text-amber-400" />
+            <Lock className="w-3.5 h-3.5 text-[#9EB7D0]" />
             <span>Verrouiller l’espace</span>
           </button>
         )}
@@ -304,13 +309,18 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
 
       {!hasPasswordConfigured && (
         <form onSubmit={handleSetupInitialOwner} className="space-y-4">
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
-            Première configuration : remplissez les informations du propriétaire, son numéro WhatsApp pour recevoir les bilans de fin de journée, et définissez un mot de passe d’accès.
-          </div>
+          <TrustCallout tone="warning">
+            <p className="text-xs">
+              Première configuration : remplissez les informations du propriétaire, son numéro WhatsApp pour recevoir les bilans de fin de journée, et définissez un mot de passe d’accès.
+            </p>
+          </TrustCallout>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="owner-init-name" className="block text-xs font-medium text-slate-700 mb-1">
+              <label
+                htmlFor="owner-init-name"
+                className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+              >
                 Nom complet du propriétaire
               </label>
               <input
@@ -319,12 +329,15 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
               />
             </div>
 
             <div>
-              <label htmlFor="owner-init-wa" className="block text-xs font-medium text-slate-700 mb-1">
+              <label
+                htmlFor="owner-init-wa"
+                className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+              >
                 Numéro WhatsApp (envois fin de journée)
               </label>
               <input
@@ -334,14 +347,19 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 value={whatsappPhone}
                 onChange={(e) => setWhatsappPhone(e.target.value)}
                 placeholder="+226 70 12 34 56"
-                className={`w-full px-3 py-2 text-sm font-mono rounded-lg border ${
-                  waValid ? 'border-slate-300' : 'border-red-400 bg-red-50/40'
+                className={`w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border bg-white text-[#172B3A] focus:outline-none focus:ring-2 ${
+                  waValid
+                    ? 'border-[#E1E8EF] focus:border-[#2864A5] focus:ring-[#2864A5]'
+                    : 'border-[#C34242] bg-[#FDF1F1] focus:ring-[#C34242]'
                 }`}
               />
             </div>
 
             <div>
-              <label htmlFor="owner-init-sec" className="block text-xs font-medium text-slate-700 mb-1">
+              <label
+                htmlFor="owner-init-sec"
+                className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+              >
                 Téléphone secondaire (optionnel)
               </label>
               <input
@@ -350,12 +368,15 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 value={secondaryPhone}
                 onChange={(e) => setSecondaryPhone(e.target.value)}
                 placeholder="+226 76 00 00 00"
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
               />
             </div>
 
             <div>
-              <label htmlFor="owner-init-email" className="block text-xs font-medium text-slate-700 mb-1">
+              <label
+                htmlFor="owner-init-email"
+                className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+              >
                 Email propriétaire (optionnel)
               </label>
               <input
@@ -364,12 +385,15 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="nom@exemple.com"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
               />
             </div>
 
             <div>
-              <label htmlFor="owner-init-pwd" className="block text-xs font-medium text-slate-700 mb-1">
+              <label
+                htmlFor="owner-init-pwd"
+                className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+              >
                 Créer un mot de passe (min. 4 caractères)
               </label>
               <div className="relative">
@@ -379,13 +403,13 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full pl-3 pr-10 py-2 text-sm rounded-lg border border-slate-300"
+                  className="w-full pl-3.5 pr-10 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowSetupPwd((v) => !v)}
                   aria-label="Afficher le mot de passe"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#617282] hover:text-[#172B3A]"
                 >
                   {showSetupPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -393,7 +417,10 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
             </div>
 
             <div>
-              <label htmlFor="owner-init-pwd2" className="block text-xs font-medium text-slate-700 mb-1">
+              <label
+                htmlFor="owner-init-pwd2"
+                className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+              >
                 Confirmer le mot de passe
               </label>
               <input
@@ -402,29 +429,24 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 required
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
               />
             </div>
           </div>
 
           {feedback && (
-            <p
-              role="alert"
-              className={`text-xs rounded-lg px-3 py-2 border ${
-                feedback.type === 'ok'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-red-50 border-red-200 text-red-700'
-              }`}
-            >
-              {feedback.text}
-            </p>
+            <TrustCallout tone={feedback.type === 'ok' ? 'success' : 'danger'}>
+              <p role="alert" className="text-xs font-medium">
+                {feedback.text}
+              </p>
+            </TrustCallout>
           )}
 
           <div className="flex justify-end">
             <button
               type="submit"
               disabled={isPendingKey('setup-owner')}
-              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-xl"
+              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl transition-colors"
             >
               {isPendingKey('setup-owner') ? (
                 <>
@@ -444,8 +466,8 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
 
       {hasPasswordConfigured && !isUnlocked && (
         <form onSubmit={handleUnlock} className="max-w-md space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs text-slate-700">
-            <p className="font-semibold text-[#080E1E]">
+          <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-4 space-y-1.5 text-xs text-[#617282]">
+            <p className="font-semibold text-[#17324D]">
               Accès protégé · Propriétaire : {ownerProfile.fullName || boutique.ownerName}
             </p>
             <p>
@@ -454,7 +476,10 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
           </div>
 
           <div>
-            <label htmlFor="owner-unlock-pwd" className="block text-xs font-medium text-slate-700 mb-1">
+            <label
+              htmlFor="owner-unlock-pwd"
+              className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+            >
               Mot de passe propriétaire
             </label>
             <div className="relative">
@@ -465,13 +490,13 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 value={unlockPassword}
                 onChange={(e) => setUnlockPassword(e.target.value)}
                 placeholder="Saisissez votre mot de passe"
-                className="w-full pl-3 pr-10 py-2.5 text-sm rounded-lg border border-slate-300"
+                className="w-full pl-3.5 pr-10 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
               />
               <button
                 type="button"
                 onClick={() => setShowUnlockPwd((v) => !v)}
                 aria-label="Afficher le mot de passe"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#617282] hover:text-[#172B3A]"
               >
                 {showUnlockPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -479,15 +504,17 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
           </div>
 
           {unlockError && (
-            <p role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
-              {unlockError}
-            </p>
+            <TrustCallout tone="danger">
+              <p role="alert" className="text-xs font-medium">
+                {unlockError}
+              </p>
+            </TrustCallout>
           )}
 
           <button
             type="submit"
             disabled={isPendingKey('unlock-owner')}
-            className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#080E1E] hover:bg-slate-800 disabled:opacity-75 rounded-xl"
+            className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl transition-colors"
           >
             {isPendingKey('unlock-owner') ? (
               <>
@@ -496,7 +523,7 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
               </>
             ) : (
               <>
-                <Unlock className="w-4 h-4 text-amber-400" />
+                <Unlock className="w-4 h-4 text-[#087E83]" />
                 <span>Déverrouiller l’espace propriétaire</span>
               </>
             )}
@@ -507,30 +534,31 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
       {hasPasswordConfigured && isUnlocked && (
         <div className="space-y-6">
           {feedback && (
-            <p
-              role="status"
-              className={`text-xs rounded-lg px-3.5 py-2.5 border flex items-center gap-2 ${
-                feedback.type === 'ok'
-                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : 'bg-red-50 border-red-200 text-red-700'
-              }`}
-            >
-              {feedback.type === 'ok' && <Check className="w-4 h-4 shrink-0" />}
-              <span>{feedback.text}</span>
-            </p>
+            <TrustCallout tone={feedback.type === 'ok' ? 'success' : 'danger'}>
+              <p role="status" className="text-xs font-medium flex items-center gap-2">
+                {feedback.type === 'ok' && <Check className="w-4 h-4 shrink-0" />}
+                <span>{feedback.text}</span>
+              </p>
+            </TrustCallout>
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Colonne 1 : Infos propriétaire & WhatsApp fin de journée */}
-            <form onSubmit={handleSaveDetails} className="lg:col-span-7 space-y-4 rounded-xl border border-slate-200 p-4 sm:p-5">
-              <div className="flex items-center gap-2 text-sm font-display font-bold text-[#080E1E]">
-                <UserCheck className="w-4 h-4 text-blue-600" />
+            <form
+              onSubmit={handleSaveDetails}
+              className="lg:col-span-7 space-y-4 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-4 sm:p-5"
+            >
+              <div className="flex items-center gap-2 text-sm font-display font-bold text-[#17324D]">
+                <UserCheck className="w-4 h-4 text-[#2864A5]" />
                 <span>Informations du propriétaire &amp; WhatsApp</span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label htmlFor="owner-edit-name" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label
+                    htmlFor="owner-edit-name"
+                    className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+                  >
                     Nom complet
                   </label>
                   <input
@@ -539,12 +567,15 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="owner-edit-wa" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label
+                    htmlFor="owner-edit-wa"
+                    className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+                  >
                     Numéro WhatsApp fin de journée
                   </label>
                   <input
@@ -554,19 +585,24 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                     value={whatsappPhone}
                     onChange={(e) => setWhatsappPhone(e.target.value)}
                     placeholder="+226 70 12 34 56"
-                    className={`w-full px-3 py-2 text-sm font-mono rounded-lg border ${
-                      waValid ? 'border-slate-300' : 'border-red-400 bg-red-50/40'
+                    className={`w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border bg-white text-[#172B3A] focus:outline-none focus:ring-2 ${
+                      waValid
+                        ? 'border-[#E1E8EF] focus:border-[#2864A5] focus:ring-[#2864A5]'
+                        : 'border-[#C34242] bg-[#FDF1F1] focus:ring-[#C34242]'
                     }`}
                   />
                   {!waValid && (
-                    <p className="text-[11px] text-red-600 mt-1">
+                    <p className="text-xs text-[#C34242] mt-1">
                       Utilisez 8 chiffres burkinabè (ex. +226 70 12 34 56).
                     </p>
                   )}
                 </div>
 
                 <div>
-                  <label htmlFor="owner-edit-sec" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label
+                    htmlFor="owner-edit-sec"
+                    className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+                  >
                     Téléphone secondaire
                   </label>
                   <input
@@ -574,12 +610,15 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                     type="text"
                     value={secondaryPhone}
                     onChange={(e) => setSecondaryPhone(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
 
                 <div>
-                  <label htmlFor="owner-edit-email" className="block text-xs font-medium text-slate-700 mb-1">
+                  <label
+                    htmlFor="owner-edit-email"
+                    className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+                  >
                     Email
                   </label>
                   <input
@@ -587,13 +626,16 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="owner-edit-notes" className="block text-xs font-medium text-slate-700 mb-1">
+                <label
+                  htmlFor="owner-edit-notes"
+                  className="block text-xs font-semibold text-[#172B3A] mb-1.5"
+                >
                   Note personnelle du propriétaire (optionnel)
                 </label>
                 <input
@@ -602,15 +644,15 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder="Ex. : Gérant principal — réception bilans à 19h00"
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                 />
               </div>
 
               {/* Rappel & interrupteur rapide fin de journée */}
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+              <div className="rounded-lg border border-[#E1E8EF] bg-white p-3.5 space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#080E1E]">
-                    <BellRing className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#17324D]">
+                    <BellRing className="w-4 h-4 text-[#087E83]" />
                     Envoi fin de journée vers ce WhatsApp
                   </span>
                   <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -624,28 +666,36 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                           recipientPhone: whatsappPhone.trim() || digestSettings.recipientPhone,
                         })
                       }
-                      className="w-4 h-4 accent-emerald-600"
+                      className="w-4 h-4 accent-[#087E83]"
                     />
-                    <span className="font-semibold">
+                    <span className="font-semibold text-[#172B3A]">
                       {digestSettings.enabled ? 'Activé' : 'Désactivé'}
                     </span>
                   </label>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-slate-600">Heure prévue :</span>
+                  <span className="text-[#617282]">Heure prévue :</span>
                   <input
                     type="time"
                     value={digestSettings.time}
-                    onChange={(e) =>
-                      onChangeDigestSettings({ ...digestSettings, time: e.target.value })
-                    }
-                    className="px-2 py-1 text-xs font-mono rounded border border-slate-300 bg-white"
+                    onChange={(e) => {
+                      const nextTime = e.target.value;
+                      const resetTrigger = shouldResetTriggerForTimeChange(new Date(), nextTime);
+                      onChangeDigestSettings({
+                        ...digestSettings,
+                        time: nextTime,
+                        ...(resetTrigger
+                          ? { lastTriggeredDate: null, lastTriggeredSlot: null }
+                          : {}),
+                      });
+                    }}
+                    className="px-2.5 py-1.5 text-xs font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
                   />
                   {!isValidTime(digestSettings.time) && (
-                    <span className="text-red-600">Heure invalide</span>
+                    <span className="text-[#C34242] font-semibold">Heure invalide</span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-[#617282]">
                   Ce numéro est utilisé directement par l’assistant IA pour vos bilans et rapports de fin de journée (ouverture WhatsApp manuelle en démo).
                 </p>
               </div>
@@ -654,7 +704,7 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-xl"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl transition-colors"
                 >
                   {isPendingKey('save-owner-details') ? (
                     <>
@@ -669,46 +719,43 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
             </form>
 
             {/* Colonne 2 : Suivi de l'abonnement & changement mot de passe */}
-            <div className="lg:col-span-5 space-y-4">
-              <div className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3">
+            <div className="lg:col-span-5 space-y-5">
+              <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-display font-bold text-[#080E1E]">
-                    <CreditCard className="w-4 h-4 text-blue-600" />
+                  <div className="flex items-center gap-2 text-sm font-display font-bold text-[#17324D]">
+                    <CreditCard className="w-4 h-4 text-[#2864A5]" />
                     <span>Suivi de mon abonnement</span>
                   </div>
-                  <span
-                    className={`text-xs font-semibold ${
-                      subscription.status === 'Actif' ? 'text-emerald-700' : 'text-red-600'
-                    }`}
-                  >
-                    {subscription.status}
-                  </span>
+                  <StatusBadge
+                    tone={subscription.status === 'Actif' ? 'success' : 'danger'}
+                    label={subscription.status}
+                  />
                 </div>
 
-                <div className="rounded-xl bg-[#080E1E] text-white p-3.5 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
+                <div className="rounded-xl bg-[#17324D] text-white p-4 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-sm">{currentPlan.name}</span>
-                    <span className="font-mono font-bold text-amber-400">
+                    <span className="font-mono font-bold text-[#9EB7D0] tabular-nums">
                       {formatFCFA(currentPlan.priceFCFA)} / mois
                     </span>
                   </div>
-                  <p className="text-slate-300 font-mono">
+                  <p className="text-[#C4D9EE] font-mono">
                     Début : {subscription.startDate} · Expiration : {subscription.expirationDate}
                   </p>
-                  <p className="text-slate-300">
+                  <p className="text-[#E1E8EF]">
                     {daysLeft === null
                       ? 'Échéance non calculable'
                       : daysLeft >= 0
                         ? `Jours restants : ${daysLeft} jour(s)`
                         : `Expiré depuis ${Math.abs(daysLeft)} jour(s)`}
                   </p>
-                  <p className="text-slate-300 font-mono">
+                  <p className="text-[#C4D9EE] font-mono">
                     Quota IA ce mois : {creditsUsedThisMonth} / {quotaLimit}
                   </p>
                 </div>
 
                 {subscriptionPayments[0] && (
-                  <p className="text-[11px] text-slate-600">
+                  <p className="text-xs text-[#617282]">
                     Dernier paiement : {subscriptionPayments[0].date} ·{' '}
                     {subscriptionPayments[0].provider} (
                     {formatFCFA(subscriptionPayments[0].amountFCFA)})
@@ -718,15 +765,18 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={onGoToSubscription}
-                  className="w-full py-2.5 min-h-[42px] text-xs font-semibold text-[#080E1E] bg-slate-100 hover:bg-slate-200 rounded-lg"
+                  className="w-full py-2.5 min-h-[44px] text-xs font-semibold text-[#17324D] bg-white hover:bg-[#E1E8EF] border border-[#E1E8EF] rounded-lg transition-colors"
                 >
                   Gérer ou renouveler mon abonnement
                 </button>
               </div>
 
-              <form onSubmit={handleChangePassword} className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3">
-                <div className="flex items-center gap-2 text-sm font-display font-bold text-[#080E1E]">
-                  <KeyRound className="w-4 h-4 text-slate-700" />
+              <form
+                onSubmit={handleChangePassword}
+                className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-4 sm:p-5 space-y-3"
+              >
+                <div className="flex items-center gap-2 text-sm font-display font-bold text-[#17324D]">
+                  <KeyRound className="w-4 h-4 text-[#2864A5]" />
                   <span>Changer le mot de passe</span>
                 </div>
                 <input
@@ -734,26 +784,26 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                   value={currentPasswordForChange}
                   onChange={(e) => setCurrentPasswordForChange(e.target.value)}
                   placeholder="Mot de passe actuel"
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] text-xs rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
                 />
                 <input
                   type="password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Nouveau mot de passe (min. 4 car.)"
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] text-xs rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
                 />
                 <input
                   type="password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Confirmer le nouveau mot de passe"
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] text-xs rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
                 />
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="w-full py-2 min-h-[40px] text-xs font-semibold text-white bg-[#080E1E] hover:bg-slate-800 disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2"
+                  className="w-full py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   {isPendingKey('change-owner-pwd') ? (
                     <>

@@ -14,6 +14,9 @@ export interface VerifiedFirebaseUser {
   uid: string;
   email?: string;
   emailVerified: boolean;
+  role?: string;
+  platformOwner?: boolean;
+  boutiqueId?: string;
 }
 
 export interface SubscriptionCheckResult {
@@ -47,6 +50,8 @@ export interface UidRateLimiter {
 export interface HttpRequestLike {
   headers: Record<string, string | string[] | undefined>;
   body: unknown;
+  query?: Record<string, unknown>;
+  params?: Record<string, unknown>;
 }
 
 export interface HttpResponseLike {
@@ -158,23 +163,13 @@ export async function verifyBoutiqueFromFirestoreRest(params: {
       typeof params.email === 'string' && params.email.trim().toLowerCase() === superAdminEmail;
 
     if (cloudOwnerUid !== params.uid && !isSuperAdmin) {
-      const adminUrl = `${baseDocUrl}/admins/${encodeURIComponent(params.uid)}`;
-      const adminRes = await fetcher(adminUrl, {
-        method: 'GET',
-        headers: {
-          Authorization: `Bearer ${params.idToken}`,
-        },
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!adminRes.ok) {
-        return {
-          allowed: false,
-          code: 'BOUTIQUE_OWNERSHIP_DENIED',
-          status: 'Accès refusé',
-          statusCode: 403,
-          error: 'Accès refusé : seul le propriétaire authentifié de cette boutique peut interroger son assistant.',
-        };
-      }
+      return {
+        allowed: false,
+        code: 'BOUTIQUE_OWNERSHIP_DENIED',
+        status: 'Accès refusé',
+        statusCode: 403,
+        error: 'Accès refusé : seul le propriétaire authentifié de cette boutique peut interroger son assistant.',
+      };
     }
 
     if (!isActiveSubscriptionStatus(cloudSubscriptionStatus)) {

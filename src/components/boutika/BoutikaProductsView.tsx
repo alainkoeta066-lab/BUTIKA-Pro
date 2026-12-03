@@ -9,6 +9,7 @@ import {
 import { BoutikaProduct, BoutiqueProfile } from '../../types/boutika';
 import { useDelayedValidation } from '../../hooks/useDelayedValidation';
 import { ValidationSpinner } from './ValidationSpinner';
+import { StatusBadge } from './ui/TrustPrimitives';
 
 interface Props {
   boutique: BoutiqueProfile;
@@ -131,36 +132,36 @@ export const BoutikaProductsView: React.FC<Props> = ({
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#617282] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher un produit par nom ou identifiant..."
-            className="w-full pl-9 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+            placeholder="Rechercher un produit par nom ou identifiant…"
+            className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] placeholder:text-[#617282] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
           />
         </div>
 
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl shadow-xs whitespace-nowrap transition-colors"
         >
           <Plus className="w-4 h-4" />
           <span>Ajouter un produit</span>
         </button>
       </div>
 
-      <div className="flex items-center gap-1 p-1 bg-slate-100 border border-slate-200 rounded-xl overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 bg-white border border-[#E1E8EF] rounded-xl overflow-x-auto">
         {categories.map((cat) => (
           <button
             key={cat}
             type="button"
             onClick={() => setCategoryFilter(cat)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap shrink-0 ${
+            className={`px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
               categoryFilter === cat
-                ? 'bg-white text-[#080E1E] shadow-sm'
-                : 'text-slate-600 hover:text-[#080E1E]'
+                ? 'bg-[#17324D] text-white shadow-xs'
+                : 'text-[#617282] hover:text-[#17324D] hover:bg-[#F4F7FA]'
             }`}
           >
             {cat}
@@ -168,146 +169,176 @@ export const BoutikaProductsView: React.FC<Props> = ({
         ))}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {filtered.map((p) => {
-          const isLow = p.quantity <= p.alertThreshold;
-          const margin = p.sellingPrice - p.costPrice;
-          return (
-            <div
-              key={p.id}
-              className="rounded-2xl border border-slate-200 bg-white overflow-hidden flex flex-col justify-between"
-            >
-              <div>
-                <div className="aspect-[16/10] bg-slate-100 relative overflow-hidden">
-                  {p.imageUrl ? (
-                    <img
-                      src={p.imageUrl}
-                      alt={p.name}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-slate-400">
-                      <Package className="w-8 h-8" />
-                    </div>
-                  )}
-                </div>
-
-                <div className="p-4 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs text-slate-500 font-mono">
-                        {p.id} · {p.category}
-                      </p>
-                      <h3 className="text-base font-display font-bold text-[#080E1E] truncate">
-                        {p.name}
-                      </h3>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="font-mono text-sm font-bold text-blue-600 tabular-nums block">
-                        {formatFCFA(p.sellingPrice)}
-                      </span>
-                      {typeof p.wholesalePrice === 'number' && p.wholesalePrice > 0 && (
-                        <span className="text-[11px] font-mono font-semibold text-emerald-700 tabular-nums block">
-                          Gros : {formatFCFA(p.wholesalePrice)}
-                          {typeof p.wholesaleMinQty === 'number' && p.wholesaleMinQty > 0
-                            ? ` (≥${p.wholesaleMinQty})`
-                            : ''}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-slate-600 line-clamp-2">{p.description}</p>
-
-                  <div className="pt-2 border-t border-slate-100 grid grid-cols-3 gap-2 text-xs">
-                    <div>
-                      <p className="text-slate-400">Achat</p>
-                      <p className="font-mono font-medium tabular-nums text-slate-700">
-                        {formatFCFA(p.costPrice)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-400">Marge</p>
-                      <p className="font-mono font-medium tabular-nums text-emerald-700">
-                        +{formatFCFA(margin)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-400">Stock</p>
-                      <p
-                        className={`font-mono font-semibold tabular-nums ${
-                          isLow ? 'text-amber-600' : 'text-[#080E1E]'
-                        }`}
-                      >
-                        {p.quantity} u (seuil {p.alertThreshold})
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="px-4 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
-                <span className="text-slate-500 font-mono">Ajouté le {p.createdAt}</span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(p)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Modifier</span>
-                  </button>
-                  {confirmDeleteId === p.id ? (
-                    <button
-                      type="button"
-                      disabled={isPending}
-                      onClick={() =>
-                        runDelayed(`delete-${p.id}`, () => {
-                          onDeleteProduct(p.id);
-                          setConfirmDeleteId(null);
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-600 text-white font-semibold disabled:opacity-75"
-                    >
-                      {isPendingKey(`delete-${p.id}`) ? (
-                        <>
-                          <ValidationSpinner size="xs" />
-                          <span>Suppression…</span>
-                        </>
+      {filtered.length === 0 ? (
+        <div className="rounded-xl border border-[#E1E8EF] bg-white p-8 text-center space-y-2">
+          <Package className="w-8 h-8 text-[#617282] mx-auto" />
+          <p className="text-sm font-semibold text-[#172B3A]">Aucun article trouvé</p>
+          <p className="text-xs text-[#617282]">
+            Essayez un autre mot-clé ou ajoutez un nouveau produit au catalogue.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {filtered.map((p) => {
+            const isOut = p.quantity <= 0;
+            const isLow = p.quantity > 0 && p.quantity <= p.alertThreshold;
+            const margin = p.sellingPrice - p.costPrice;
+            return (
+              <div
+                key={p.id}
+                className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden flex flex-col justify-between"
+              >
+                <div>
+                  <div className="aspect-[16/10] bg-[#F4F7FA] relative overflow-hidden border-b border-[#E1E8EF]">
+                    {p.imageUrl ? (
+                      <img
+                        src={p.imageUrl}
+                        alt={p.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[#617282]">
+                        <Package className="w-8 h-8" />
+                      </div>
+                    )}
+                    <div className="absolute top-2.5 right-2.5">
+                      {isOut ? (
+                        <StatusBadge tone="danger" label="Rupture" />
+                      ) : isLow ? (
+                        <StatusBadge tone="warning" label="Stock bas" />
                       ) : (
-                        <span>Confirmer</span>
+                        <StatusBadge tone="success" label="En stock" />
                       )}
-                    </button>
-                  ) : (
+                    </div>
+                  </div>
+
+                  <div className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs text-[#617282] font-mono">
+                          {p.id} · {p.category}
+                        </p>
+                        <h3 className="text-base font-display font-bold text-[#172B3A] truncate">
+                          {p.name}
+                        </h3>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-mono text-sm font-bold text-[#2864A5] tabular-nums block">
+                          {formatFCFA(p.sellingPrice)}
+                        </span>
+                        {typeof p.wholesalePrice === 'number' && p.wholesalePrice > 0 && (
+                          <span className="text-xs font-mono font-semibold text-[#087E83] tabular-nums block">
+                            Gros : {formatFCFA(p.wholesalePrice)}
+                            {typeof p.wholesaleMinQty === 'number' && p.wholesaleMinQty > 0
+                              ? ` (≥${p.wholesaleMinQty})`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {p.description && (
+                      <p className="text-xs text-[#617282] line-clamp-2">{p.description}</p>
+                    )}
+
+                    <div className="pt-2.5 border-t border-[#E1E8EF] grid grid-cols-3 gap-2 text-xs">
+                      <div>
+                        <p className="text-[#617282]">Achat</p>
+                        <p className="font-mono font-semibold tabular-nums text-[#172B3A]">
+                          {formatFCFA(p.costPrice)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[#617282]">Marge</p>
+                        <p
+                          className="font-mono font-semibold tabular-nums"
+                          style={{ color: margin >= 0 ? '#218653' : '#C34242' }}
+                        >
+                          {margin >= 0 ? `+${formatFCFA(margin)}` : formatFCFA(margin)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[#617282]">Stock</p>
+                        <p
+                          className="font-mono font-semibold tabular-nums"
+                          style={{
+                            color: isOut ? '#C34242' : isLow ? '#B7791F' : '#172B3A',
+                          }}
+                        >
+                          {p.quantity} u (seuil {p.alertThreshold})
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="px-4 py-3 bg-[#F4F7FA] border-t border-[#E1E8EF] flex items-center justify-between gap-2 text-xs">
+                  <span className="text-[#617282] font-mono">Ajouté le {p.createdAt}</span>
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteId(p.id)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-red-600"
-                      aria-label="Supprimer le produit"
+                      onClick={() => openEdit(p)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] font-medium hover:border-[#2864A5] hover:text-[#2864A5] transition-colors"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Modifier</span>
                     </button>
-                  )}
+                    {confirmDeleteId === p.id ? (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() =>
+                          runDelayed(`delete-${p.id}`, () => {
+                            onDeleteProduct(p.id);
+                            setConfirmDeleteId(null);
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-[#C34242] text-white font-semibold disabled:opacity-75"
+                      >
+                        {isPendingKey(`delete-${p.id}`) ? (
+                          <>
+                            <ValidationSpinner size="xs" />
+                            <span>Suppression…</span>
+                          </>
+                        ) : (
+                          <span>Confirmer</span>
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(p.id)}
+                        className="p-2 min-w-[36px] min-h-[36px] rounded-lg text-[#617282] hover:text-[#C34242] hover:bg-[#FDF1F1] transition-colors inline-flex items-center justify-center"
+                        aria-label="Supprimer le produit"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-display font-bold text-[#080E1E]">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(23, 50, 77, 0.58)' }}
+        >
+          <div className="w-full max-w-lg rounded-xl bg-white border border-[#E1E8EF] shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E1E8EF] pb-3">
+              <h2 className="text-lg font-display font-bold text-[#17324D]">
                 {editing ? 'Modifier le produit' : `Nouveau produit · ${boutique.name}`}
               </h2>
               <button
                 type="button"
                 disabled={isPendingKey('save-product')}
                 onClick={() => setModalOpen(false)}
-                className="p-2 text-slate-400 hover:text-slate-700 disabled:opacity-40"
+                aria-label="Fermer"
+                className="p-2 min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[#617282] hover:text-[#172B3A] hover:bg-[#F4F7FA] disabled:opacity-40"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -315,42 +346,50 @@ export const BoutikaProductsView: React.FC<Props> = ({
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Nom du produit *</label>
+                <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  Nom du produit *
+                </label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Description</label>
+                <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  Description
+                </label>
                 <textarea
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Catégorie</label>
+                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    Catégorie
+                  </label>
                   <input
                     type="text"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Photo (présélections)</label>
+                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    Photo (présélections)
+                  </label>
                   <select
                     value={imageUrl}
                     onChange={(e) => setImageUrl(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 bg-white"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   >
                     <option value={IMG_PAGNE_WAX}>Pagne Wax</option>
                     <option value={IMG_SAC_ELEGANCE}>Sac Élégance</option>
@@ -362,7 +401,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
                     Prix d’achat ({boutique.currency})
                   </label>
                   <input
@@ -370,11 +409,11 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     min={0}
                     value={costPrice}
                     onChange={(e) => setCostPrice(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
                     Prix détail ({boutique.currency})
                   </label>
                   <input
@@ -382,14 +421,14 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     min={0}
                     value={sellingPrice}
                     onChange={(e) => setSellingPrice(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
                     Prix en gros (optionnel)
                   </label>
                   <input
@@ -398,11 +437,11 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     value={wholesalePrice}
                     onChange={(e) => setWholesalePrice(e.target.value)}
                     placeholder="Ex. 10500"
-                    className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
                     Qté min. gros auto
                   </label>
                   <input
@@ -411,47 +450,51 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     value={wholesaleMinQty}
                     onChange={(e) => setWholesaleMinQty(e.target.value)}
                     placeholder="Ex. 5"
-                    className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Quantité disponible</label>
+                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    Quantité disponible
+                  </label>
                   <input
                     type="number"
                     min={0}
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Seuil d’alerte</label>
+                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    Seuil d’alerte
+                  </label>
                   <input
                     type="number"
                     min={0}
                     value={alertThreshold}
                     onChange={(e) => setAlertThreshold(e.target.value)}
-                    className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-slate-300"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E1E8EF]">
                 <button
                   type="button"
                   disabled={isPendingKey('save-product')}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium border border-slate-300 rounded-lg disabled:opacity-50"
+                  className="px-4 py-2.5 min-h-[44px] text-sm font-semibold border border-[#E1E8EF] text-[#172B3A] bg-white hover:bg-[#F4F7FA] rounded-lg disabled:opacity-50"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={isPendingKey('save-product')}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-75 rounded-lg"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg"
                 >
                   {isPendingKey('save-product') ? (
                     <>

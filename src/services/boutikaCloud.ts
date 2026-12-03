@@ -1,6 +1,7 @@
 import {
   browserPopupRedirectResolver,
   GoogleAuthProvider,
+  reauthenticateWithPopup,
   signInWithPopup,
   signOut,
   type User,
@@ -117,6 +118,99 @@ export async function signOutCloud(): Promise<void> {
   await signOut(auth);
 }
 
+export async function verifyGoogleAccountForShopLock(params: {
+  expectedUid?: string | null;
+  expectedEmail?: string | null;
+}): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
+  const cleanExpectedUid =
+    typeof params.expectedUid === 'string' && params.expectedUid.trim().length > 0
+      ? params.expectedUid.trim()
+      : null;
+  const cleanExpectedEmail =
+    typeof params.expectedEmail === 'string' && params.expectedEmail.trim().includes('@')
+      ? params.expectedEmail.trim().toLowerCase()
+      : null;
+
+  const currentUser = auth.currentUser;
+
+  if (currentUser) {
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters(
+        cleanExpectedEmail
+          ? { prompt: 'select_account', login_hint: cleanExpectedEmail }
+          : { prompt: 'select_account' },
+      );
+      const cred = browserPopupRedirectResolver
+        ? await reauthenticateWithPopup(currentUser, provider, browserPopupRedirectResolver)
+        : await reauthenticateWithPopup(currentUser, provider);
+
+      if (!cred.user.emailVerified) {
+        return {
+          ok: false,
+          error: 'Votre adresse Google n’est pas vérifiée. Utilisez un compte Google vérifié.',
+        };
+      }
+      if (cleanExpectedUid && cred.user.uid !== cleanExpectedUid) {
+        return {
+          ok: false,
+          error: 'Ce compte Google ne correspond pas au propriétaire de cette boutique.',
+        };
+      }
+      const verifiedEmail = (cred.user.email || '').trim();
+      if (cleanExpectedEmail && verifiedEmail.toLowerCase() !== cleanExpectedEmail) {
+        return {
+          ok: false,
+          error: 'Le compte Google choisi ne correspond pas à l’e-mail du propriétaire.',
+        };
+      }
+      return { ok: true, email: verifiedEmail || 'Compte Google vérifié' };
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code.includes('user-mismatch')) {
+        return {
+          ok: false,
+          error: 'Ce compte Google ne correspond pas au propriétaire connecté sur cette boutique.',
+        };
+      }
+      return { ok: false, error: formatAuthErrorFr(err) };
+    }
+  }
+
+  try {
+    const signedInUser = await signInWithGoogleCloud(cleanExpectedEmail ?? undefined);
+    const verifiedEmail = (signedInUser.email || '').trim();
+    const verifiedOk =
+      signedInUser.emailVerified === true &&
+      (!cleanExpectedUid || signedInUser.uid === cleanExpectedUid) &&
+      (!cleanExpectedEmail || verifiedEmail.toLowerCase() === cleanExpectedEmail);
+
+    await signOutCloud().catch(() => {});
+
+    if (!signedInUser.emailVerified) {
+      return {
+        ok: false,
+        error: 'Votre adresse Google n’est pas vérifiée. Utilisez un compte Google vérifié.',
+      };
+    }
+    if (!verifiedOk) {
+      return {
+        ok: false,
+        error:
+          'Le compte Google choisi ne correspond pas aux coordonnées enregistrées sur cette boutique.',
+      };
+    }
+
+    return { ok: true, email: verifiedEmail || 'Compte Google vérifié' };
+  } catch (err) {
+    await signOutCloud().catch(() => {});
+    return { ok: false, error: formatAuthErrorFr(err) };
+  }
+}
+
 export function formatAuthErrorFr(error: unknown): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
@@ -142,7 +236,17 @@ export function formatAuthErrorFr(error: unknown): string {
     return 'Réseau indisponible : vérifiez la connexion Internet avant de vous connecter au cloud.';
   }
   if (code.includes('unauthorized-domain')) {
-    return 'Domaine non autorisé dans Firebase Auth pour cette URL.';
+    const host =
+      typeof window !== 'undefined' && window.location?.hostname ? window.location.hostname : '';
+    return host
+      ? `Domaine « ${host} » non autorisé dans Firebase Auth. Ajoutez ce domaine dans Firebase Console → Authentication → Paramètres → Domaines autorisés.`
+      : 'Domaine non autorisé dans Firebase Auth pour cette URL.';
+  }
+  if (code.includes('operation-not-allowed')) {
+    return 'La connexion Google n’est pas encore activée dans Firebase Console → Authentication → Méthode de connexion.';
+  }
+  if (code.includes('user-disabled')) {
+    return 'Ce compte Google est désactivé dans Firebase Authentication.';
   }
   if (
     code.includes('permission-denied') ||
@@ -258,14 +362,26 @@ function mapDocToBoutique(data: DocumentData): {
   const merchantRecord: AdminMerchantRecord = {
     id: boutiqueId,
     boutiqueId,
+    ...(ownerUidRaw ? { ownerUid: ownerUidRaw } : {}),
+    ...(asString(data.ownerEmail, '').trim() ? { ownerEmail: asString(data.ownerEmail, '').trim() } : {}),
+    subdomainSlug: boutique.subdomainSlug,
     boutiqueName: boutique.name,
     ownerName: boutique.ownerName,
     phone: boutique.phone,
     city: boutique.city,
+    address: boutique.address,
+    openingHours: boutique.openingHours,
+    category: boutique.category,
+    acceptedPayments: boutique.acceptedPayments,
+    currency: boutique.currency,
     planId,
     status,
+    subscriptionStartDate: subscription.startDate,
     expirationDate: subscription.expirationDate,
+    autoRenew: subscription.autoRenew,
     monthlyRevenueFCFA: clampInt(data.monthlyRevenueFCFA),
+    productsCount: clampInt(data.productsCount),
+    salesCount: clampInt(data.salesCount),
   };
 
   return { boutique, subscription, merchantRecord };
@@ -951,6 +1067,28 @@ export function subscribeAppRelease(
     },
     () => {
       // Hors ligne ou non joignable : ne pas interrompre l'utilisation locale
+    },
+  );
+}
+
+export function subscribePublicPlatformConfig(
+  onUpdate: (data: { plans: SubscriptionPlan[] | null; platformSettings: AiPlatformSettings | null }) => void,
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'platformConfig', 'settings'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+      onUpdate({
+        plans: Array.isArray(data.plans) ? (data.plans as SubscriptionPlan[]) : null,
+        platformSettings:
+          typeof data.platformSettings === 'object' && data.platformSettings !== null
+            ? (data.platformSettings as AiPlatformSettings)
+            : null,
+      });
+    },
+    () => {
+      // Silencieux en mode local / hors ligne
     },
   );
 }
@@ -1971,3 +2109,78 @@ export async function importLocalShopToCloud(params: {
   return { boutiqueId, uploadedItems: operations.length };
 }
 
+export interface AdminBoutiqueDetail {
+  boutiqueId: string;
+  products: BoutikaProduct[];
+  sales: BoutikaSale[];
+  movements: StockMovement[];
+  orders: BoutikaOrder[];
+  clients: BoutikaClient[];
+  expenses: BoutikaExpense[];
+  subscriptionPayments: SubscriptionPayment[];
+  memories: BoutiqueMemoryEntry[];
+}
+
+export async function fetchAdminBoutiqueDetail(boutiqueId: string): Promise<AdminBoutiqueDetail> {
+  const safeId = sanitizeId(boutiqueId, 'btk');
+  const [
+    productsSnap,
+    salesSnap,
+    movementsSnap,
+    expensesSnap,
+    subPaySnap,
+    memoriesSnap,
+  ] = await Promise.all([
+    getDocs(query(collection(db, `boutiques/${safeId}/products`), limit(200))),
+    getDocs(query(collection(db, `boutiques/${safeId}/sales`), limit(200))),
+    getDocs(query(collection(db, `boutiques/${safeId}/movements`), limit(200))),
+    getDocs(query(collection(db, `boutiques/${safeId}/expenses`), limit(150))),
+    getDocs(query(collection(db, `boutiques/${safeId}/subscriptionPayments`), limit(100))),
+    getDocs(query(collection(db, `boutiques/${safeId}/memories`), limit(100))),
+  ]);
+
+  return {
+    boutiqueId: safeId,
+    products: productsSnap.docs.map((d) => mapDocToProduct(d.data())),
+    sales: salesSnap.docs
+      .map((d) => ({
+        ...mapDocToSale(d.data()),
+        clientName: 'Client comptoir (masqué)',
+      }))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    movements: movementsSnap.docs
+      .map((d) => mapDocToMovement(d.data()))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    orders: [],
+    clients: [],
+    expenses: expensesSnap.docs
+      .map((d) => mapDocToExpense(d.data()))
+      .sort((a, b) => b.date.localeCompare(a.date)),
+    subscriptionPayments: subPaySnap.docs
+      .map((d) => mapDocToSubPayment(d.data()))
+      .sort((a, b) => b.date.localeCompare(a.date)),
+    memories: memoriesSnap.docs.map((d) => mapDocToMemory(d.data())),
+  };
+}
+
+export async function fetchPlatformComplianceAudit(
+  merchants: AdminMerchantRecord[],
+): Promise<Record<string, AdminBoutiqueDetail>> {
+  const results: Record<string, AdminBoutiqueDetail> = {};
+  const targets = merchants.slice(0, 30);
+  const chunkSize = 4;
+
+  for (let i = 0; i < targets.length; i += chunkSize) {
+    const batchTargets = targets.slice(i, i + chunkSize);
+    const settled = await Promise.allSettled(
+      batchTargets.map((m) => fetchAdminBoutiqueDetail(m.boutiqueId)),
+    );
+    settled.forEach((res, idx) => {
+      if (res.status === 'fulfilled') {
+        results[batchTargets[idx].boutiqueId] = res.value;
+      }
+    });
+  }
+
+  return results;
+}
