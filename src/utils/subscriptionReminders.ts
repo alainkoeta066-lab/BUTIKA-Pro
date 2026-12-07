@@ -1,7 +1,16 @@
 import type { PlanId, SubscriptionRecord, SubscriptionStatus } from '../types/boutika';
 import { isDateKey, type DateKey } from './bilan';
 import { subscriptionDaysRemaining } from './ownerSecurity';
-import { clampTrialExpirationDate, type TrialAccessStatus } from './trialLimits';
+import {
+  FREE_TRIAL_MAX_MS,
+  MS_PER_DAY,
+  addExactDurationIso,
+  clampTrialExpirationDate,
+  hasTimeComponent,
+  parseSubscriptionInstantMs,
+  toSubscriptionIsoUtc,
+  type TrialAccessStatus,
+} from './trialLimits';
 
 export const SUBSCRIPTION_REMINDER_WINDOW_DAYS = 5;
 export const SUBSCRIPTION_REMINDER_INTERVAL_MS = 5 * 60 * 60 * 1000;
@@ -53,6 +62,7 @@ export function computeCumulativeExpirationDate(params: {
   newPlanId: PlanId;
   durationDays: number;
   today: DateKey;
+  nowMs?: number;
 }): string {
   const {
     currentExpirationDate,
@@ -61,9 +71,35 @@ export function computeCumulativeExpirationDate(params: {
     newPlanId,
     durationDays,
     today,
+    nowMs,
   } = params;
 
   const safeDuration = Math.max(1, Math.floor(durationDays || 30));
+  const useExactMode =
+    typeof nowMs === 'number' && Number.isFinite(nowMs) ||
+    hasTimeComponent(currentExpirationDate);
+
+  if (useExactMode) {
+    const refNowMs =
+      typeof nowMs === 'number' && Number.isFinite(nowMs)
+        ? nowMs
+        : Date.now();
+
+    if (newPlanId === 'decouverte') {
+      const requestedMs = safeDuration * MS_PER_DAY;
+      return toSubscriptionIsoUtc(refNowMs + Math.min(requestedMs, FREE_TRIAL_MAX_MS));
+    }
+
+    const currentExpMs = parseSubscriptionInstantMs(currentExpirationDate);
+    const hasCarryOver =
+      currentStatus === 'Actif' &&
+      currentPlanId !== 'decouverte' &&
+      currentExpMs !== null &&
+      currentExpMs > refNowMs;
+
+    const baseMs = hasCarryOver ? currentExpMs : refNowMs;
+    return addExactDurationIso(baseMs, safeDuration);
+  }
 
   if (newPlanId === 'decouverte') {
     const raw = addCalendarDays(today, safeDuration);
@@ -81,15 +117,19 @@ export function computeCumulativeExpirationDate(params: {
   return addCalendarDays(baseDate, safeDuration);
 }
 
-export function computeCountdownToEndOfDay(
+/**
+ * Computes exact countdown remaining until `expirationDate`.
+ * - For ISO timestamps (`YYYY-MM-DDTHH:mm:ssZ`): counts down strictly to that exact second.
+ * - For legacy date-only strings (`YYYY-MM-DD`): counts down to `00:00:00Z` on that day (no bonus extra day).
+ */
+export function computeSubscriptionCountdown(
   expirationDate: string,
   now: Date = new Date(),
 ): CountdownParts {
-  if (!isDateKey(expirationDate)) {
+  const targetMs = parseSubscriptionInstantMs(expirationDate);
+  if (targetMs === null) {
     return { expired: false, totalSeconds: 0, days: 0, hours: 0, minutes: 0, seconds: 0 };
   }
-  const [y, m, d] = expirationDate.split('-').map(Number);
-  const targetMs = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
   const diffMs = targetMs - now.getTime();
   if (diffMs <= 0) {
     return { expired: true, totalSeconds: 0, days: 0, hours: 0, minutes: 0, seconds: 0 };
@@ -100,6 +140,13 @@ export function computeCountdownToEndOfDay(
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   return { expired: false, totalSeconds, days, hours, minutes, seconds };
+}
+
+export function computeCountdownToEndOfDay(
+  expirationDate: string,
+  now: Date = new Date(),
+): CountdownParts {
+  return computeSubscriptionCountdown(expirationDate, now);
 }
 
 export function formatCountdownClock(parts: CountdownParts): string {
@@ -118,10 +165,11 @@ export function evaluateSubscriptionReminderState(params: {
   nowMs?: number;
 }): SubscriptionReminderEvaluation {
   const { subscription, trialStatus, today, prefs, nowMs = Date.now() } = params;
-  const daysRemaining = subscriptionDaysRemaining(subscription.expirationDate, today);
+  const daysRemaining = subscriptionDaysRemaining(subscription.expirationDate, today, nowMs);
 
   const inRenewalWindow =
     !trialStatus.isTrial &&
+    !trialStatus.expired &&
     subscription.status === 'Actif' &&
     daysRemaining !== null &&
     daysRemaining >= 0 &&
@@ -237,7 +285,7 @@ export async function dispatchSubscriptionNotification(params: {
   if (typeof window === 'undefined' || typeof Notification === 'undefined') return false;
   if (Notification.permission !== 'granted') return false;
 
-  const title = 'BOUTIKA AI — Renouvellement abonnement';
+  const title = 'BOUTIKA-GESTION — Renouvellement abonnement';
   const body = formatReminderNotificationBody({
     boutiqueName: params.boutiqueName,
     planName: params.planName,

@@ -1,8 +1,10 @@
 import {
   browserPopupRedirectResolver,
+  getRedirectResult,
   GoogleAuthProvider,
   reauthenticateWithPopup,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -10,6 +12,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  enableNetwork,
   getDoc,
   getDocs,
   getDocsFromServer,
@@ -34,7 +37,14 @@ import {
   sanitizeUpdateUrl,
 } from '../utils/appVersion';
 import { computeCumulativeExpirationDate } from '../utils/subscriptionReminders';
-import { clampTrialExpirationDate } from '../utils/trialLimits';
+import {
+  FREE_TRIAL_MAX_MS,
+  addExactDurationIso,
+  clampTrialExpirationDate,
+  hasTimeComponent,
+  isSubscriptionPeriodExpired,
+  toSubscriptionIsoUtc,
+} from '../utils/trialLimits';
 import {
   auth,
   db,
@@ -82,6 +92,27 @@ export function isPendingPromiseAssertionError(error: unknown): boolean {
   return message.includes('Pending promise was never set');
 }
 
+function isRunningInsideIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export async function consumeGoogleRedirectResult(): Promise<User | null> {
+  if (typeof getRedirectResult !== 'function') return null;
+  try {
+    const res = browserPopupRedirectResolver
+      ? await getRedirectResult(auth, browserPopupRedirectResolver)
+      : await getRedirectResult(auth);
+    return res?.user ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
   if (activeGoogleSignInPromise) {
     return activeGoogleSignInPromise;
@@ -95,15 +126,35 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
       : { prompt: 'select_account' },
   );
 
-  const run = (async (): Promise<User> => {
-    if (typeof auth.authStateReady === 'function') {
-      await auth.authStateReady();
-    }
-    const result = browserPopupRedirectResolver
-      ? await signInWithPopup(auth, provider, browserPopupRedirectResolver)
-      : await signInWithPopup(auth, provider);
-    return result.user;
-  })();
+  // IMPORTANT MOBILE : appeler signInWithPopup SYNCHRONEMENT dans le geste utilisateur
+  // (sans `await` préalable) pour éviter que Safari iOS / Chrome Android ne bloquent la popup.
+  const popupPromise = browserPopupRedirectResolver
+    ? signInWithPopup(auth, provider, browserPopupRedirectResolver)
+    : signInWithPopup(auth, provider);
+
+  const run = popupPromise
+    .then((result) => result.user)
+    .catch(async (err: unknown) => {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      // Sur navigateur mobile / PWA hors iframe, si la popup est bloquée, basculer sur redirect.
+      if (
+        code.includes('popup-blocked') &&
+        !isRunningInsideIframe() &&
+        typeof signInWithRedirect === 'function'
+      ) {
+        if (browserPopupRedirectResolver) {
+          await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
+        } else {
+          await signInWithRedirect(auth, provider);
+        }
+        // La page redirige vers Google ; on retourne une promesse en attente pour éviter un faux message d'erreur.
+        return new Promise<User>(() => {});
+      }
+      throw err;
+    });
 
   activeGoogleSignInPromise = run;
   try {
@@ -259,7 +310,7 @@ export function formatAuthErrorFr(error: unknown): string {
     code.includes('permission-denied') ||
     (error instanceof Error && error.message.includes('Missing or insufficient permissions'))
   ) {
-    return 'Permissions Firestore insuffisantes pour enregistrer la boutique. Vérifiez votre connexion Google et réessayez.';
+    return 'Permissions Firestore insuffisantes pour accéder à votre boutique Cloud. Vérifiez que votre adresse Google est bien vérifiée, déconnectez-vous puis reconnectez-vous.';
   }
   return error instanceof Error && error.message
     ? error.message
@@ -333,13 +384,47 @@ function mapDocToBoutique(data: DocumentData): {
       ? planIdRaw
       : 'standard';
   const statusRaw = asString(data.subscriptionStatus, 'Actif');
-  const status: SubscriptionStatus =
+  const rawStatus: SubscriptionStatus =
     statusRaw === 'En attente de paiement' ||
     statusRaw === 'Expiré' ||
     statusRaw === 'Suspendu' ||
     statusRaw === 'Annulé'
       ? statusRaw
       : 'Actif';
+
+  const createdAtRaw = data.createdAt as { toMillis?: () => number; seconds?: number } | undefined;
+  const createdAtMs =
+    typeof createdAtRaw?.toMillis === 'function'
+      ? createdAtRaw.toMillis()
+      : typeof createdAtRaw?.seconds === 'number'
+        ? createdAtRaw.seconds * 1000
+        : null;
+
+  const rawStartDate = asString(data.subscriptionStartDate, '');
+  const rawExpirationDate = asString(data.subscriptionExpirationDate, '');
+
+  // Pour les anciens essais gratuits enregistrés sans heure (YYYY-MM-DD),
+  // on s'appuie sur le timestamp serveur createdAt pour appliquer exactement 48h.
+  let startDate = rawStartDate;
+  let expirationDate = rawExpirationDate;
+  if (planId === 'decouverte') {
+    if (!hasTimeComponent(rawStartDate) && createdAtMs !== null && Number.isFinite(createdAtMs)) {
+      startDate = toSubscriptionIsoUtc(createdAtMs);
+      expirationDate = toSubscriptionIsoUtc(createdAtMs + FREE_TRIAL_MAX_MS);
+    } else if (rawStartDate) {
+      expirationDate = clampTrialExpirationDate(rawStartDate, rawExpirationDate);
+    }
+  }
+
+  const periodExpired =
+    rawStatus === 'Actif' &&
+    isSubscriptionPeriodExpired({
+      planId,
+      startDate,
+      expirationDate,
+      createdAtMs,
+    });
+  const status: SubscriptionStatus = periodExpired ? 'Expiré' : rawStatus;
 
   const ownerUidRaw = asString(data.ownerUid, '').trim();
   const boutique: BoutiqueProfile = {
@@ -361,8 +446,8 @@ function mapDocToBoutique(data: DocumentData): {
   const subscription: SubscriptionRecord = {
     planId,
     status,
-    startDate: asString(data.subscriptionStartDate, ''),
-    expirationDate: asString(data.subscriptionExpirationDate, ''),
+    startDate,
+    expirationDate,
     autoRenew: asBool(data.autoRenew, false),
   };
 
@@ -652,26 +737,54 @@ export function pickPrimaryBoutiqueDoc<T extends { data: () => DocumentData }>(
   return scored[0] ?? null;
 }
 
+function isTransientFirestoreNetworkError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code).toLowerCase()
+      : '';
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    code.includes('unavailable') ||
+    code.includes('deadline-exceeded') ||
+    msg.includes('the client is offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('network') ||
+    msg.includes('failed to get document because the client is offline')
+  );
+}
+
 export async function findExistingMerchantBoutiqueId(ownerUid: string): Promise<string | null> {
   const cleanUid = ownerUid.trim();
   if (!cleanUid) return null;
   const q = query(collection(db, 'boutiques'), where('ownerUid', '==', cleanUid));
+  const retryDelays = [0, 900];
+  for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
+    if (retryDelays[attempt] > 0) {
+      if (typeof enableNetwork === 'function') {
+        await enableNetwork(db).catch(() => {});
+      }
+      await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+    }
+    try {
+      const serverSnap = await getDocsFromServer(q);
+      const primary = pickPrimaryBoutiqueDoc(serverSnap.docs);
+      if (!primary) return null;
+      const data = primary.data();
+      return asString(data.boutiqueId, primary.id) || null;
+    } catch (err) {
+      if (!isTransientFirestoreNetworkError(err) || attempt === retryDelays.length - 1) {
+        break;
+      }
+    }
+  }
   try {
-    const serverSnap = await getDocsFromServer(q);
-    const primary = pickPrimaryBoutiqueDoc(serverSnap.docs);
+    const snap = await getDocs(q);
+    const primary = pickPrimaryBoutiqueDoc(snap.docs);
     if (!primary) return null;
     const data = primary.data();
     return asString(data.boutiqueId, primary.id) || null;
   } catch {
-    try {
-      const snap = await getDocs(q);
-      const primary = pickPrimaryBoutiqueDoc(snap.docs);
-      if (!primary) return null;
-      const data = primary.data();
-      return asString(data.boutiqueId, primary.id) || null;
-    } catch {
-      return null;
-    }
+    return null;
   }
 }
 
@@ -849,31 +962,59 @@ export function subscribeMerchantCloudData(
   const runServerBoutiqueProbe = () => {
     if (serverProbeStarted || cancelled) return;
     serverProbeStarted = true;
-    void getDocsFromServer(qBoutique)
-      .then((serverSnap) => {
-        if (cancelled) return;
-        serverConfirmed = true;
-        const primary = pickPrimaryBoutiqueDoc(serverSnap.docs);
-        if (!primary) {
-          applyEmptyConfirmed();
-          return;
+    void (async () => {
+      const retryDelays = [0, 1200, 2500];
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
+        if (cancelled || serverConfirmed) return;
+        if (retryDelays[attempt] > 0) {
+          if (typeof enableNetwork === 'function') {
+            await enableNetwork(db).catch(() => {});
+          }
+          await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+          if (cancelled || serverConfirmed) return;
         }
-        attachBoutiqueDoc(primary.data());
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        const msg = err instanceof Error ? err.message : String(err);
-        const isOffline =
-          msg.includes('the client is offline') ||
-          msg.includes('unavailable') ||
-          (typeof navigator !== 'undefined' && !navigator.onLine);
-        current.loading = false;
-        current.error = isOffline
-          ? 'Impossible de joindre le Cloud pour retrouver votre boutique. Vérifiez votre connexion internet puis appuyez sur « Réessayer ».'
-          : formatAuthErrorFr(err);
-        emit();
-      });
+        try {
+          const serverSnap = await getDocsFromServer(qBoutique);
+          if (cancelled) return;
+          serverConfirmed = true;
+          const primary = pickPrimaryBoutiqueDoc(serverSnap.docs);
+          if (!primary) {
+            applyEmptyConfirmed();
+            return;
+          }
+          attachBoutiqueDoc(primary.data());
+          return;
+        } catch (err) {
+          lastErr = err;
+          if (!isTransientFirestoreNetworkError(err)) {
+            break;
+          }
+        }
+      }
+      if (cancelled || serverConfirmed) return;
+      serverProbeStarted = false;
+      const isOffline =
+        isTransientFirestoreNetworkError(lastErr) ||
+        (typeof navigator !== 'undefined' && !navigator.onLine);
+      current.loading = false;
+      current.error = isOffline
+        ? 'Impossible de joindre le Cloud pour retrouver votre boutique. Vérifiez votre connexion internet puis appuyez sur « Réessayer ».'
+        : formatAuthErrorFr(lastErr);
+      emit();
+    })();
   };
+
+  const handleOnlineRecovery = () => {
+    if (cancelled || serverConfirmed) return;
+    current.loading = true;
+    current.error = null;
+    emit();
+    runServerBoutiqueProbe();
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', handleOnlineRecovery);
+  }
 
   const unsubBoutique = onSnapshot(
     qBoutique,
@@ -917,6 +1058,9 @@ export function subscribeMerchantCloudData(
 
   return () => {
     cancelled = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', handleOnlineRecovery);
+    }
     unsubBoutique();
     clearSubListeners();
   };
@@ -1073,10 +1217,20 @@ export async function createCloudBoutique(params: {
 
   const resolvedStatus: SubscriptionStatus =
     plan.id === 'decouverte' ? 'Actif' : 'En attente de paiement';
+  const resolvedStart = hasTimeComponent(startDate) ? startDate : toSubscriptionIsoUtc();
+  const resolvedRawExp = hasTimeComponent(expirationDate)
+    ? expirationDate
+    : addExactDurationIso(resolvedStart, plan.durationDays || (plan.id === 'decouverte' ? 2 : 30));
   const resolvedExp =
     plan.id === 'decouverte'
-      ? clampTrialExpirationDate(startDate, expirationDate)
-      : expirationDate;
+      ? clampTrialExpirationDate(resolvedStart, resolvedRawExp)
+      : resolvedRawExp;
+
+  const safeAcceptedPayments: PaymentMethodBF[] =
+    boutiqueInput.acceptedPayments.length > 0
+      ? boutiqueInput.acceptedPayments.slice(0, 6)
+      : ['Espèces'];
+  const paymentDateStr = resolvedStart.slice(0, 10);
 
   const batch = writeBatch(db);
   batch.set(doc(db, 'boutiques', boutiqueId), {
@@ -1092,12 +1246,12 @@ export async function createCloudBoutique(params: {
     address: boutiqueInput.address.trim().slice(0, 200),
     openingHours: boutiqueInput.openingHours.trim().slice(0, 80),
     category: cleanCategory,
-    acceptedPayments: boutiqueInput.acceptedPayments.slice(0, 6),
+    acceptedPayments: safeAcceptedPayments,
     currency: (boutiqueInput.currency || 'F CFA').slice(0, 24),
     planId: plan.id,
     subscriptionStatus: resolvedStatus,
-    subscriptionStartDate: startDate.slice(0, 16),
-    subscriptionExpirationDate: resolvedExp.slice(0, 16),
+    subscriptionStartDate: resolvedStart.slice(0, 32),
+    subscriptionExpirationDate: resolvedExp.slice(0, 32),
     autoRenew: false,
     monthlyRevenueFCFA: 0,
     productsCount: 0,
@@ -1110,7 +1264,7 @@ export async function createCloudBoutique(params: {
     id: paymentId,
     boutiqueId,
     ownerUid: user.uid,
-    date: startDate.slice(0, 24),
+    date: paymentDateStr,
     planId: plan.id,
     planName: plan.name.trim().slice(0, 80),
     amountFCFA: clampInt(plan.priceFCFA),
@@ -1132,7 +1286,7 @@ export async function createCloudBoutique(params: {
     amountFCFA: clampInt(plan.priceFCFA),
     provider,
     reference: ref,
-    date: startDate.slice(0, 24),
+    date: paymentDateStr,
     status: 'En attente',
     createdAt: serverTimestamp(),
   });
@@ -1189,6 +1343,21 @@ export async function toggleCloudMerchantStatus(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Transitions an expired active boutique in Firestore to `'Expiré'` (silent on error).
+ */
+export async function markCloudBoutiqueExpired(boutiqueId: string): Promise<void> {
+  if (!boutiqueId) return;
+  try {
+    await updateDoc(doc(db, 'boutiques', boutiqueId), {
+      subscriptionStatus: 'Expiré',
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Le statut effectif reste bloqué localement et côté serveur même si l'écriture échoue (hors ligne / règles).
   }
 }
 
@@ -1850,10 +2019,19 @@ export async function approveCloudAdminPayment(params: {
     plans.find((p) => p.id === 'standard') ||
     plans[0];
 
+  const activationMs = Date.now();
+  const activationIso = toSubscriptionIsoUtc(activationMs);
   let finalExpiration =
     resolvedPlan.id === 'decouverte'
-      ? clampTrialExpirationDate(today, expirationDate)
-      : expirationDate;
+      ? clampTrialExpirationDate(
+          activationIso,
+          hasTimeComponent(expirationDate)
+            ? expirationDate
+            : addExactDurationIso(activationMs, resolvedPlan.durationDays || 2),
+        )
+      : hasTimeComponent(expirationDate)
+        ? expirationDate
+        : addExactDurationIso(activationMs, resolvedPlan.durationDays || 30);
 
   try {
     if (tx.boutiqueId && resolvedPlan.id !== 'decouverte') {
@@ -1876,6 +2054,7 @@ export async function approveCloudAdminPayment(params: {
           newPlanId: resolvedPlan.id,
           durationDays: resolvedPlan.durationDays || 30,
           today,
+          nowMs: activationMs,
         });
       }
     }
@@ -1890,8 +2069,8 @@ export async function approveCloudAdminPayment(params: {
       batch.update(doc(db, 'boutiques', tx.boutiqueId), {
         planId: resolvedPlan.id,
         subscriptionStatus: 'Actif',
-        subscriptionStartDate: today.slice(0, 16),
-        subscriptionExpirationDate: finalExpiration.slice(0, 16),
+        subscriptionStartDate: activationIso.slice(0, 32),
+        subscriptionExpirationDate: finalExpiration.slice(0, 32),
         updatedAt: serverTimestamp(),
       });
     }

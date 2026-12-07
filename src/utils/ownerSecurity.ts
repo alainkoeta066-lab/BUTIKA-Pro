@@ -156,9 +156,30 @@ export async function verifyOwnerPassword(
   }
 }
 
-export function subscriptionDaysRemaining(expirationDate: string, today: DateKey): number | null {
-  if (!isDateKey(expirationDate) || !isDateKey(today)) return null;
-  const [ey, em, ed] = expirationDate.split('-').map(Number);
+export function subscriptionDaysRemaining(
+  expirationDate: string,
+  today: DateKey,
+  nowMs?: number,
+): number | null {
+  if (typeof expirationDate !== 'string' || !expirationDate.trim()) return null;
+  const trimmed = expirationDate.trim();
+  const hasTime = trimmed.includes('T') || /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(trimmed);
+
+  if (hasTime && typeof nowMs === 'number' && Number.isFinite(nowMs)) {
+    const normalized = trimmed.includes('T') ? trimmed : trimmed.replace(/\s+/, 'T');
+    const withZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized) ? normalized : `${normalized}Z`;
+    const expMs = Date.parse(withZone);
+    if (!Number.isFinite(expMs)) return null;
+    const diffMs = expMs - nowMs;
+    if (diffMs <= 0) {
+      return Math.min(-1, Math.floor(diffMs / 86_400_000));
+    }
+    return Math.floor(diffMs / 86_400_000);
+  }
+
+  const expKey = hasTime ? trimmed.slice(0, 10) : trimmed;
+  if (!isDateKey(expKey) || !isDateKey(today)) return null;
+  const [ey, em, ed] = expKey.split('-').map(Number);
   const [ty, tm, td] = today.split('-').map(Number);
   if (
     !Number.isSafeInteger(ey) ||

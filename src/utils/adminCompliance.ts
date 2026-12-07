@@ -129,27 +129,46 @@ export function analyzeBoutiqueCompliance(params: {
     });
   };
 
-  // 1. Contrôle strict de l'essai gratuit Découverte (2 jours max)
+  // 1. Contrôle strict de l'essai gratuit Découverte (48h / 2 jours max)
+  const parseExactMs = (val?: string): number | null => {
+    if (!val || typeof val !== 'string') return null;
+    const trimmed = val.trim();
+    if (/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}/.test(trimmed)) {
+      const normalized = trimmed.includes('T') ? trimmed : trimmed.replace(/\s+/, 'T');
+      const withZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized) ? normalized : `${normalized}Z`;
+      const ts = Date.parse(withZone);
+      return Number.isFinite(ts) ? ts : null;
+    }
+    return parseIsoDayMs(trimmed);
+  };
+  const nowRefMs = params.todayStr ? (parseIsoDayMs(todayStr) ?? Date.now()) : Date.now();
+
   if (merchant.planId === 'decouverte') {
-    const span = diffDays(merchant.expirationDate, merchant.subscriptionStartDate);
-    if (span !== null && span > 2) {
+    const startMs = parseExactMs(merchant.subscriptionStartDate);
+    const expMs = parseExactMs(merchant.expirationDate);
+    const spanHours =
+      startMs !== null && expMs !== null ? (expMs - startMs) / (60 * 60 * 1000) : null;
+    if (spanHours !== null && spanHours > 48.02) {
+      const spanDaysLabel =
+        spanHours >= 72 ? `${Math.round(spanHours / 24)} jours` : `${Math.round(spanHours)}h`;
       add(
         'TRIAL_DURATION_ABUSE',
         'high',
         'Abonnement',
-        `Durée d'essai Découverte dépassée (${span} jours)`,
-        `L'essai gratuit doit être strictement plafonné à 2 jours (du ${merchant.subscriptionStartDate || '?'} au ${merchant.expirationDate || '?'}).`,
+        `Durée d'essai Découverte dépassée (${spanDaysLabel})`,
+        `L'essai gratuit doit être strictement plafonné à 48h / 2 jours (du ${merchant.subscriptionStartDate || '?'} au ${merchant.expirationDate || '?'}).`,
         'Expirer ou suspendre la boutique et demander la souscription à une formule payante.',
       );
     }
-    const daysPastExp = diffDays(todayStr, merchant.expirationDate);
-    if (merchant.status === 'Actif' && daysPastExp !== null && daysPastExp > 0) {
+    if (merchant.status === 'Actif' && expMs !== null && nowRefMs >= expMs) {
+      const hoursPast = Math.max(1, Math.floor((nowRefMs - expMs) / (60 * 60 * 1000)));
+      const pastLabel = hoursPast >= 24 ? `${Math.floor(hoursPast / 24)} j` : `${hoursPast}h`;
       add(
         'EXPIRED_TRIAL_STILL_ACTIVE',
         'critical',
         'Abonnement',
-        `Essai gratuit expiré depuis ${daysPastExp} j toujours marqué « Actif »`,
-        `La date d'expiration (${merchant.expirationDate}) est dépassée mais le statut reste Actif.`,
+        `Essai gratuit expiré depuis ${pastLabel} toujours marqué « Actif »`,
+        `L'échéance exacte (${merchant.expirationDate}) est dépassée mais le statut reste Actif.`,
         'Basculer immédiatement le statut sur « Expiré » ou « Suspendu ».',
       );
     }
@@ -157,13 +176,15 @@ export function analyzeBoutiqueCompliance(params: {
 
   // 2. Abonnement payant expiré toujours Actif
   if (merchant.planId !== 'decouverte' && merchant.status === 'Actif' && merchant.expirationDate) {
-    const daysPastExp = diffDays(todayStr, merchant.expirationDate);
-    if (daysPastExp !== null && daysPastExp > 0) {
+    const expMs = parseExactMs(merchant.expirationDate);
+    if (expMs !== null && nowRefMs >= expMs) {
+      const hoursPast = Math.max(1, Math.floor((nowRefMs - expMs) / (60 * 60 * 1000)));
+      const pastLabel = hoursPast >= 24 ? `${Math.floor(hoursPast / 24)} j` : `${hoursPast}h`;
       add(
         'EXPIRED_SUB_STILL_ACTIVE',
         'critical',
         'Abonnement',
-        `Abonnement expiré depuis ${daysPastExp} j encore « Actif »`,
+        `Abonnement expiré depuis ${pastLabel} encore « Actif »`,
         `Échéance dépassée (${merchant.expirationDate}) sans renouvellement confirmé.`,
         'Vérifier les paiements en attente ou passer la boutique en statut Expiré.',
       );

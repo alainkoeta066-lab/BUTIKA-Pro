@@ -75,7 +75,7 @@ export const AppUpdateModal: React.FC<Props> = ({ release, onAcknowledge, onClos
                 className="text-base font-display font-bold"
                 style={{ color: '#17324D' }}
               >
-                BOUTIKA AI v{release.latestAppVersion}
+                BOUTIKA-GESTION v{release.latestAppVersion}
               </h2>
             </div>
           </div>

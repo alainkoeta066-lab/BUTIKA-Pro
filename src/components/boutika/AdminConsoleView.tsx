@@ -333,7 +333,7 @@ export const AdminConsoleView: React.FC<Props> = ({
       void recordAdminAuditLog({
         adminSessionToken,
         action: 'admin_console_opened',
-        detail: 'Ouverture de la Console Propriétaire BOUTIKA AI.',
+        detail: 'Ouverture de la Console Propriétaire BOUTIKA-GESTION.',
       }).then(() => loadPlatformActivityAndAudit());
     }
   }, [adminSessionToken, loadPlatformActivityAndAudit]);

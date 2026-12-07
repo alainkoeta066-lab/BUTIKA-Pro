@@ -216,7 +216,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       res.status(413).type('application/json').json({
         ok: false,
         code: 'PAYLOAD_TOO_LARGE',
-        error: 'Requête trop volumineuse pour l’API BOUTIKA AI.',
+        error: 'Requête trop volumineuse pour l’API BOUTIKA-GESTION.',
       });
       return;
     }
@@ -879,7 +879,7 @@ export async function startServer(): Promise<void> {
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`BOUTIKA AI server listening on http://0.0.0.0:${PORT}`);
+    console.log(`BOUTIKA-GESTION server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

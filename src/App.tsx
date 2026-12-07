@@ -17,6 +17,7 @@ import {
   createCloudBoutique,
   createCloudClient,
   createCloudExpense,
+  consumeGoogleRedirectResult,
   createCloudMemory,
   createCloudMovement,
   createCloudOrder,
@@ -27,6 +28,7 @@ import {
   formatAuthErrorFr,
   importLocalShopToCloud,
   isPendingPromiseAssertionError,
+  markCloudBoutiqueExpired,
   type MerchantCloudState,
   recordCloudCreditRepayment,
   recordCloudUnsupportedQuestion,
@@ -130,7 +132,13 @@ import {
   syncReminderWithServiceWorker,
   type SubscriptionReminderPrefs,
 } from './utils/subscriptionReminders';
-import { clampTrialExpirationDate, evaluateTrialAccess } from './utils/trialLimits';
+import {
+  addExactDurationIso,
+  clampTrialExpirationDate,
+  evaluateTrialAccess,
+  isSubscriptionPeriodExpired,
+  toSubscriptionIsoUtc,
+} from './utils/trialLimits';
 import { buildWhatsAppLink, formatBilanMessage, normalizeBfPhone } from './utils/whatsapp';
 import {
   IMG_PAGNE_WAX,
@@ -218,12 +226,12 @@ function createDefaultBlankBoutique(): BoutiqueProfile {
 }
 
 function createDefaultBlankSubscription(): SubscriptionRecord {
-  const start = todayDate();
+  const start = toSubscriptionIsoUtc();
   return {
     planId: 'decouverte',
     status: 'Actif',
     startDate: start,
-    expirationDate: clampTrialExpirationDate(start, addDaysIso(2)),
+    expirationDate: clampTrialExpirationDate(start, addExactDurationIso(start, 2)),
     autoRenew: false,
   };
 }
@@ -351,14 +359,8 @@ function todayDate(): string {
   return `${y}-${m}-${d}`;
 }
 
-function addDaysIso(days: number): string {
-  const now = new Date();
-  const utc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + Math.max(1, days));
-  const d = new Date(utc);
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+function addDaysIso(days: number, fromMs: number = Date.now()): string {
+  return addExactDurationIso(fromMs, Math.max(1, days));
 }
 
 function computeBoutiqueMetrics(
@@ -728,6 +730,8 @@ export default function App() {
   useEffect(() => {
     let unsubPublicConfig: (() => void) | null = null;
 
+    void consumeGoogleRedirectResult();
+
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       if (merchantUnsubRef.current) {
         merchantUnsubRef.current();
@@ -751,18 +755,26 @@ export default function App() {
         return;
       }
 
+      if (!user.emailVerified) {
+        setMerchantCloud({
+          ...emptyMerchantCloudState(),
+          loading: false,
+          error:
+            'Votre adresse Google n’est pas vérifiée. Utilisez un compte Gmail vérifié pour accéder à votre boutique Cloud.',
+        });
+        return;
+      }
+
       startMerchantCloudSubscription(user.uid);
 
-      if (user.emailVerified) {
-        unsubPublicConfig = subscribePublicPlatformConfig((cfg) => {
-          if (cfg.plans && cfg.plans.length > 0) {
-            setPlans(cfg.plans);
-          }
-          if (cfg.platformSettings) {
-            setPlatformSettings(cfg.platformSettings);
-          }
-        });
-      }
+      unsubPublicConfig = subscribePublicPlatformConfig((cfg) => {
+        if (cfg.plans && cfg.plans.length > 0) {
+          setPlans(cfg.plans);
+        }
+        if (cfg.platformSettings) {
+          setPlatformSettings(cfg.platformSettings);
+        }
+      });
     });
 
     return () => {
@@ -957,7 +969,7 @@ export default function App() {
               timestamp: stamp.slice(11, 16),
               executionMode: 'structured_function',
               sources: [`Boutique Cloud ${b.name}`],
-              text: `Bonjour ${b.ownerName}. Votre espace ${b.name} est connecté en direct au Cloud et synchronisé avec l’administration Boutika AI. Posez vos questions ou enregistrez vos produits et ventes.`,
+              text: `Bonjour ${b.ownerName}. Votre espace ${b.name} est connecté en direct au Cloud et synchronisé avec l’administration BOUTIKA-GESTION. Posez vos questions ou enregistrez vos produits et ventes.`,
             },
           ],
         },
@@ -1022,7 +1034,23 @@ export default function App() {
       ? { ...digestSettings, recipientPhone: fallbackDigestPhone }
       : digestSettings;
 
-  const currentToday = todayKey(new Date());
+  const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const refresh = () => setNowTickMs(Date.now());
+    const id = window.setInterval(refresh, 15_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  const currentToday = todayKey(new Date(nowTickMs));
   const currentPlan = useMemo(
     () => plans.find((p) => p.id === activeSubscription.planId) || plans[1],
     [plans, activeSubscription.planId],
@@ -1033,10 +1061,79 @@ export default function App() {
         subscription: activeSubscription,
         sales: activeSales,
         today: currentToday,
+        nowMs: nowTickMs,
         maxFreeDailySales: currentPlan.maxDailySales,
       }),
-    [activeSubscription, activeSales, currentToday, currentPlan.maxDailySales],
+    [activeSubscription, activeSales, currentToday, nowTickMs, currentPlan.maxDailySales],
   );
+
+  // Bascule automatiquement le statut d'abonnement sur « Expiré » dès l'heure exacte dépassée
+  const expiredSyncedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (isCloudMerchantActive) {
+      const bId = merchantCloud.boutique?.id;
+      const cloudSub = merchantCloud.subscription;
+      if (!bId || !cloudSub) return;
+      const isOver = isSubscriptionPeriodExpired({
+        planId: cloudSub.planId,
+        startDate: cloudSub.startDate,
+        expirationDate: cloudSub.expirationDate,
+        nowMs: nowTickMs,
+      });
+      if (isOver && !expiredSyncedRef.current.has(`${bId}:${cloudSub.expirationDate}`)) {
+        expiredSyncedRef.current.add(`${bId}:${cloudSub.expirationDate}`);
+        void markCloudBoutiqueExpired(bId);
+      }
+      return;
+    }
+
+    if (
+      subscription.status === 'Actif' &&
+      isSubscriptionPeriodExpired({
+        planId: subscription.planId,
+        startDate: subscription.startDate,
+        expirationDate: subscription.expirationDate,
+        nowMs: nowTickMs,
+      })
+    ) {
+      setSubscription((prev) => (prev.status === 'Actif' ? { ...prev, status: 'Expiré' } : prev));
+      setMerchants((prev) =>
+        prev.map((m) => (m.boutiqueId === boutique.id && m.status === 'Actif' ? { ...m, status: 'Expiré' } : m)),
+      );
+    }
+  }, [
+    isCloudMerchantActive,
+    merchantCloud.boutique?.id,
+    merchantCloud.subscription,
+    subscription.status,
+    subscription.planId,
+    subscription.startDate,
+    subscription.expirationDate,
+    boutique.id,
+    nowTickMs,
+  ]);
+
+  // Bascule automatiquement en base Firestore les boutiques expirées lorsqu'un admin ouvre la console
+  useEffect(() => {
+    if (!isCloudAdmin || !adminCloud.merchants.length) return;
+    for (const m of adminCloud.merchants) {
+      const key = `admin:${m.boutiqueId}:${m.expirationDate}`;
+      if (expiredSyncedRef.current.has(key)) continue;
+      if (
+        m.status === 'Expiré' &&
+        isSubscriptionPeriodExpired({
+          planId: m.planId,
+          startDate: m.subscriptionStartDate,
+          expirationDate: m.expirationDate,
+          nowMs: nowTickMs,
+        })
+      ) {
+        // Ne pas spammer si déjà synchronisé dans cette session
+        expiredSyncedRef.current.add(key);
+        void markCloudBoutiqueExpired(m.boutiqueId);
+      }
+    }
+  }, [isCloudAdmin, adminCloud.merchants, nowTickMs]);
 
   const liveDigestCtxRef = useRef({
     boutique: activeBoutique,
@@ -1786,27 +1883,43 @@ export default function App() {
 
   const googleSignInInFlightRef = useRef<Promise<boolean> | null>(null);
 
-  const handleGoogleSignIn = useCallback((emailHint?: string): Promise<boolean> => {
-    if (googleSignInInFlightRef.current) {
-      return googleSignInInFlightRef.current;
-    }
-    setCloudAuthBusy(true);
-    setCloudAuthError(null);
-    const task = (async (): Promise<boolean> => {
-      try {
-        await signInWithGoogleCloud(emailHint);
-        return true;
-      } catch (err) {
-        setCloudAuthError(formatAuthErrorFr(err));
-        return false;
-      } finally {
-        googleSignInInFlightRef.current = null;
-        setCloudAuthBusy(false);
+  const handleGoogleSignIn = useCallback(
+    (emailHint?: string): Promise<boolean> => {
+      if (googleSignInInFlightRef.current) {
+        return googleSignInInFlightRef.current;
       }
-    })();
-    googleSignInInFlightRef.current = task;
-    return task;
-  }, []);
+      setCloudAuthBusy(true);
+      setCloudAuthError(null);
+      const prevUid = auth.currentUser?.uid ?? null;
+      const signInPromise = signInWithGoogleCloud(emailHint);
+      const task = (async (): Promise<boolean> => {
+        try {
+          const signedUser = await signInPromise;
+          if (!signedUser.emailVerified) {
+            setCloudAuthError(
+              'Votre adresse Google n’est pas vérifiée. Veuillez choisir un compte Gmail vérifié.',
+            );
+            return false;
+          }
+          // Si le commerçant resélectionne le même compte Google, onAuthStateChanged ne se relance pas :
+          // on force une recherche Cloud fraîche si la boutique n'était pas encore chargée.
+          if (prevUid && signedUser.uid === prevUid) {
+            startMerchantCloudSubscription(signedUser.uid);
+          }
+          return true;
+        } catch (err) {
+          setCloudAuthError(formatAuthErrorFr(err));
+          return false;
+        } finally {
+          googleSignInInFlightRef.current = null;
+          setCloudAuthBusy(false);
+        }
+      })();
+      googleSignInInFlightRef.current = task;
+      return task;
+    },
+    [startMerchantCloudSubscription],
+  );
 
   const handleGoogleSignOut = useCallback(async (): Promise<void> => {
     setCloudAuthBusy(true);
@@ -1854,8 +1967,10 @@ export default function App() {
     boutique: BoutiqueProfile;
   }) => {
     const plan = plans.find((p) => p.id === params.planId) || plans[1];
-    const start = todayDate();
-    const rawExp = addDaysIso(plan.durationDays || 30);
+    const nowMs = Date.now();
+    const start = toSubscriptionIsoUtc(nowMs);
+    const startDay = todayDate();
+    const rawExp = addExactDurationIso(nowMs, plan.durationDays || 30);
     const exp = plan.id === 'decouverte' ? clampTrialExpirationDate(start, rawExp) : rawExp;
 
     const activeUser = firebaseUser ?? auth.currentUser;
@@ -1871,6 +1986,9 @@ export default function App() {
               { ...params.boutique, id: merchantCloud.boutique.id },
               computeBoutiqueMetrics(activeSales, activeProducts),
             );
+          } else {
+            // Passer en chargement Cloud avant d'ouvrir l'espace marchand pour éviter tout retour vers l'étape 1
+            startMerchantCloudSubscription(activeUser.uid);
           }
           safeRemove(DEMO_STORAGE_KEY);
           enterMerchantSurface('cloud');
@@ -1917,6 +2035,9 @@ export default function App() {
           ...prev,
           recipientPhone: params.boutique.phone,
         }));
+        // Force merchantCloud.loading = true immédiatement afin d'afficher le spinner
+        // tant que le snapshot serveur de la boutique nouvellement créée n'est pas arrivé.
+        startMerchantCloudSubscription(activeUser.uid);
         enterMerchantSurface('cloud');
       } catch (err) {
         setCloudAuthError(formatAuthErrorFr(err));
@@ -1937,7 +2058,7 @@ export default function App() {
       ownerName: params.boutique.ownerName,
       phone: params.boutique.phone,
       city: params.boutique.city,
-      today: start,
+      today: startDay,
     });
     const createdBoutique: BoutiqueProfile = {
       ...blank.boutique,
@@ -1997,7 +2118,7 @@ export default function App() {
 
     const newPayment: SubscriptionPayment = {
       id: `PAY-BF-${Date.now().toString().slice(-4)}`,
-      date: start,
+      date: startDay,
       planName: plan.name,
       amountFCFA: plan.priceFCFA,
       provider: params.provider,
@@ -2777,7 +2898,7 @@ export default function App() {
               productName: target.name,
               type: 'Entrée',
               quantityDelta: action.quantity,
-              reason: 'Ajout confirmé via Assistant Boutika AI',
+              reason: 'Ajout confirmé via Assistant BOUTIKA-GESTION',
               createdAt: stamp,
             });
           } else {
@@ -2790,7 +2911,7 @@ export default function App() {
                 productName: target.name,
                 type: 'Entrée',
                 quantityDelta: action.quantity,
-                reason: 'Ajout confirmé via Assistant Boutika AI',
+                reason: 'Ajout confirmé via Assistant BOUTIKA-GESTION',
                 createdAt: stamp,
               },
               nextQty,
@@ -2818,7 +2939,7 @@ export default function App() {
             productName: target.name,
             type: 'Entrée',
             quantityDelta: action.quantity,
-            reason: 'Ajout confirmé via Assistant Boutika AI',
+            reason: 'Ajout confirmé via Assistant BOUTIKA-GESTION',
             createdAt: stamp,
           },
           ...prev,
@@ -2826,7 +2947,7 @@ export default function App() {
       } else {
         handleAddProduct({
           name: action.productName,
-          description: 'Ajouté via Assistant Boutika AI',
+          description: 'Ajouté via Assistant BOUTIKA-GESTION',
           imageUrl: IMG_PAGNE_WAX,
           category: action.category || 'Divers',
           costPrice: Math.round(action.unitPrice * 0.7),
@@ -2882,14 +3003,17 @@ export default function App() {
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
   ): Promise<{ ok: boolean; text: string }> => {
     const plan = plans.find((p) => p.id === planId) || plans[2];
-    const start = todayDate();
+    const nowMs = Date.now();
+    const start = toSubscriptionIsoUtc(nowMs);
+    const startDay = todayDate();
     const exp = computeCumulativeExpirationDate({
       currentExpirationDate: activeSubscription.expirationDate,
       currentStatus: activeSubscription.status,
       currentPlanId: activeSubscription.planId,
       newPlanId: plan.id,
       durationDays: plan.durationDays || 30,
-      today: start,
+      today: startDay,
+      nowMs,
     });
 
     if (isCloudMerchantActive && firebaseUser) {
@@ -2899,7 +3023,7 @@ export default function App() {
           boutique: activeBoutique,
           plan,
           provider,
-          startDate: start,
+          startDate: startDay,
         });
         return {
           ok: true,
@@ -2928,7 +3052,7 @@ export default function App() {
     setSubscriptionPayments((prev) => [
       {
         id: `PAY-BF-${Date.now().toString().slice(-4)}`,
-        date: start,
+        date: startDay,
         planName: plan.name,
         amountFCFA: plan.priceFCFA,
         provider,
@@ -2981,8 +3105,9 @@ export default function App() {
       plans.find((p) => p.name.trim().toLowerCase() === tx.planName.trim().toLowerCase()) ||
       plans.find((p) => p.id === 'standard') ||
       plans[1];
+    const nowMs = Date.now();
     const start = todayDate();
-    const exp = addDaysIso(matchedPlan.durationDays || 30);
+    const exp = addExactDurationIso(nowMs, matchedPlan.durationDays || 30);
     await approveCloudAdminPayment({
       tx,
       plans,
@@ -3121,8 +3246,8 @@ export default function App() {
     try {
       const user = firebaseUser ?? auth.currentUser ?? (await signInWithGoogleCloud());
       const plan = plans.find((p) => p.id === activeSubscription.planId) || plans[0];
-      const start = activeSubscription.startDate || todayDate();
-      const exp = activeSubscription.expirationDate || addDaysIso(plan.durationDays || 2);
+      const start = activeSubscription.startDate || toSubscriptionIsoUtc();
+      const exp = activeSubscription.expirationDate || addExactDurationIso(start, plan.durationDays || 2);
       const existingCloudId =
         merchantCloud.boutique?.id ?? (await findExistingMerchantBoutiqueId(user.uid));
       const result = await importLocalShopToCloud({
@@ -3200,7 +3325,7 @@ export default function App() {
           hasCloudBoutique={Boolean(merchantCloud.boutique)}
           cloudBoutiqueLoading={firebaseUser !== null && merchantCloud.loading}
           cloudBoutiqueError={merchantCloud.error ?? null}
-          onRetryCloudLookup={firebaseUser ? handleRetryMerchantCloudLookup : undefined}
+          onRetryCloudLookup={handleRetryMerchantCloudLookup}
           cloudAuthBusy={cloudAuthBusy}
           cloudAuthError={cloudAuthError}
           onGoogleSignIn={handleGoogleSignIn}
@@ -3228,7 +3353,7 @@ export default function App() {
                 <p className="text-xs text-[#617282]">
                   {firebaseUser
                     ? `Synchronisation sécurisée (${firebaseUser.email})`
-                    : 'Restauration de votre session BOUTIKA AI…'}
+                    : 'Restauration de votre session BOUTIKA-GESTION…'}
                 </p>
               </div>
             </div>
@@ -3382,7 +3507,7 @@ export default function App() {
                 fileName: bundle.pdfFileName,
                 bytes: bundle.pdfBytes,
                 nativeUri: bundle.pdfNativeUri,
-                title: `BOUTIKA AI — Bilan du ${bundle.dateKey}`,
+                title: `BOUTIKA-GESTION — Bilan du ${bundle.dateKey}`,
                 summaryText: bundle.shortWhatsAppText,
               });
               if (res.status === 'shared') {

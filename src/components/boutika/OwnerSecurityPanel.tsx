@@ -32,6 +32,7 @@ import {
   validateOwnerPassword,
   verifyOwnerPassword,
 } from '../../utils/ownerSecurity';
+import { formatSubscriptionDateTime } from '../../utils/trialLimits';
 import { normalizeBfPhone } from '../../utils/whatsapp';
 import { useDelayedValidation } from '../../hooks/useDelayedValidation';
 import { ValidationSpinner } from './ValidationSpinner';
@@ -96,7 +97,7 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
 
   const normalizedWa = normalizeBfPhone(whatsappPhone);
   const waValid = normalizedWa !== null;
-  const daysLeft = subscriptionDaysRemaining(subscription.expirationDate, today);
+  const daysLeft = subscriptionDaysRemaining(subscription.expirationDate, today, Date.now());
   const quotaLimit = Math.max(1, currentPlan.aiMonthlyQuota || 150);
 
   const handleSetupInitialOwner = async (e: React.FormEvent) => {
@@ -740,7 +741,8 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                     </span>
                   </div>
                   <p className="text-[#C4D9EE] font-mono">
-                    Début : {subscription.startDate} · Expiration : {subscription.expirationDate}
+                    Début : {formatSubscriptionDateTime(subscription.startDate)} · Fin :{' '}
+                    {formatSubscriptionDateTime(subscription.expirationDate)}
                   </p>
                   <p className="text-[#E1E8EF]">
                     {daysLeft === null

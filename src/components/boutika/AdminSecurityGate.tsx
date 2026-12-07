@@ -245,7 +245,7 @@ export const AdminSecurityGate: React.FC<Props> = ({
                 Zone Haute Sécurité
               </p>
               <h1 className="text-xl font-display font-bold text-white">
-                Administration BOUTIKA AI
+                Administration BOUTIKA-GESTION
               </h1>
               <p className="text-xs text-[#C6DAEE] leading-relaxed">
                 Double vérification obligatoire : compte Google propriétaire vérifié + Code Maître serveur.

@@ -21,8 +21,8 @@ export const BoutikaLogo: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
         className="font-display font-bold tracking-tight text-base"
         style={{ color: dark ? '#FFFFFF' : '#17324D' }}
       >
-        BOUTIKA{' '}
-        <span style={{ color: dark ? '#5EC9CD' : '#087E83' }}>AI</span>
+        BOUTIKA-
+        <span style={{ color: dark ? '#5EC9CD' : '#087E83' }}>GESTION</span>
       </span>
     </span>
   );

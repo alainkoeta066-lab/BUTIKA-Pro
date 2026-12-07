@@ -147,7 +147,7 @@ export async function sendReportViaWhatsAppCloud(params: {
     return {
       ok: false,
       code: 'NETWORK_ERROR',
-      error: 'Serveur BOUTIKA AI inaccessible (hors ligne). Aucun onglet WhatsApp ouvert.',
+      error: 'Serveur BOUTIKA-GESTION inaccessible (hors ligne). Aucun onglet WhatsApp ouvert.',
     };
   }
 }

@@ -26,11 +26,15 @@ import {
 import type { DateKey } from '../../utils/bilan';
 import { subscriptionDaysRemaining } from '../../utils/ownerSecurity';
 import {
-  computeCountdownToEndOfDay,
+  computeSubscriptionCountdown,
   formatCountdownClock,
   SUBSCRIPTION_REMINDER_WINDOW_DAYS,
 } from '../../utils/subscriptionReminders';
-import { clampTrialExpirationDate, type TrialAccessStatus } from '../../utils/trialLimits';
+import {
+  clampTrialExpirationDate,
+  formatSubscriptionDateTime,
+  type TrialAccessStatus,
+} from '../../utils/trialLimits';
 import { BoutiqueTrendChart } from './BoutiqueTrendChart';
 
 interface Props {
@@ -78,10 +82,11 @@ export const MerchantDashboardView: React.FC<Props> = ({
 
   const isTrialCountdownVisible = Boolean(trialStatus?.isTrial && !trialStatus.expired);
   const subDaysRemaining = subscription
-    ? subscriptionDaysRemaining(subscription.expirationDate, today)
+    ? subscriptionDaysRemaining(subscription.expirationDate, today, now.getTime())
     : null;
   const isRenewalCountdownVisible = Boolean(
     !trialStatus?.isTrial &&
+      !trialStatus?.expired &&
       subscription &&
       subscription.status === 'Actif' &&
       subDaysRemaining !== null &&
@@ -103,7 +108,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
   const trialCountdown = useMemo(
     () =>
       isTrialCountdownVisible && trialExpirationDate
-        ? computeCountdownToEndOfDay(trialExpirationDate, now)
+        ? computeSubscriptionCountdown(trialExpirationDate, now)
         : null,
     [isTrialCountdownVisible, trialExpirationDate, now],
   );
@@ -111,7 +116,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
   const renewalCountdown = useMemo(
     () =>
       isRenewalCountdownVisible && subscription
-        ? computeCountdownToEndOfDay(subscription.expirationDate, now)
+        ? computeSubscriptionCountdown(subscription.expirationDate, now)
         : null,
     [isRenewalCountdownVisible, subscription, now],
   );
@@ -182,7 +187,11 @@ export const MerchantDashboardView: React.FC<Props> = ({
               </div>
               <div className="space-y-2 min-w-0">
                 <p className="text-xs font-semibold" style={{ color: '#A5D6E8' }}>
-                  Essai gratuit (2 jours max) ·{' '}
+                  Essai gratuit (48h max) · Fin le{' '}
+                  <span className="font-mono tabular-nums">
+                    {formatSubscriptionDateTime(trialExpirationDate)}
+                  </span>{' '}
+                  ·{' '}
                   <span className="font-mono tabular-nums">
                     {trialStatus.todaySalesCount} / {trialStatus.dailySalesLimit ?? 100} ventes aujourd&apos;hui
                   </span>
@@ -277,7 +286,9 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 <p className="text-xs font-semibold" style={{ color: '#F5C77E' }}>
                   Échéance proche ·{' '}
                   {subDaysRemaining === 0 ? "Expire aujourd'hui" : `J-${subDaysRemaining}`} · Fin le{' '}
-                  <span className="font-mono tabular-nums">{subscription.expirationDate}</span>
+                  <span className="font-mono tabular-nums">
+                    {formatSubscriptionDateTime(subscription.expirationDate)}
+                  </span>
                 </p>
 
                 <div
@@ -437,7 +448,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
             Bienvenue chez {boutique.name}
           </h1>
           <p className="text-xs text-[#C6D6E6]">
-            {boutique.openingHours} · Espace commerçant sécurisé propulsé par BOUTIKA AI
+            {boutique.openingHours} · Espace commerçant sécurisé propulsé par BOUTIKA-GESTION
           </p>
         </div>
 
@@ -448,7 +459,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#17324D] bg-white hover:bg-[#F4F7FA] rounded-lg transition-colors whitespace-nowrap"
           >
             <Bot className="w-4 h-4 text-[#087E83] shrink-0" />
-            <span>Parler à Boutika AI</span>
+            <span>Parler à BOUTIKA-GESTION</span>
           </button>
           <button
             type="button"

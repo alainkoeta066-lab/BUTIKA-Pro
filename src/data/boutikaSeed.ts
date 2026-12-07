@@ -57,7 +57,7 @@ export const INITIAL_PLANS: SubscriptionPlan[] = [
     features: [
       'Accès complet pendant 2 jours maximum',
       'Jusqu’à 100 ventes validées par jour',
-      'Assistant Boutika AI (10 requêtes en ligne/jour)',
+      'Assistant BOUTIKA-GESTION (10 requêtes en ligne/jour)',
       'Passage vers Standard (2 000 F CFA/mois) pour ventes illimitées',
     ],
   },
@@ -77,7 +77,7 @@ export const INITIAL_PLANS: SubscriptionPlan[] = [
       '1 boutique personnalisée avec espace dédié',
       'Jusqu’à 150 produits et alertes de rupture',
       'Caisse, commandes clients et suivi des dépenses',
-      'Assistant Boutika AI en ligne (15 req./jour · 150/mois)',
+      'Assistant BOUTIKA-GESTION en ligne (15 req./jour · 150/mois)',
     ],
   },
   {

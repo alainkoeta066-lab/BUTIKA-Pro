@@ -350,7 +350,7 @@ export async function shareDailyActionsPdf(
     return await sharePreparedDailyPdf({
       fileName,
       bytes,
-      title: `BOUTIKA AI — Bilan du ${report.date}`,
+      title: `BOUTIKA-GESTION — Bilan du ${report.date}`,
       summaryText,
     });
   } catch {

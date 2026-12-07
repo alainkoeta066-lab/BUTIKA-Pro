@@ -59,7 +59,7 @@ export const AdminAccessDeniedView: React.FC<Props> = ({
           <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-4 space-y-2 text-xs text-[#D5E1EC] leading-relaxed">
             <p className="flex items-center gap-2 font-semibold text-white">
               <Lock className="w-3.5 h-3.5 text-[#F28B8B] shrink-0" />
-              <span>Console réservée exclusivement au propriétaire de BOUTIKA AI</span>
+              <span>Console réservée exclusivement au propriétaire de BOUTIKA-GESTION</span>
             </p>
             <p>{detailText}</p>
           </div>

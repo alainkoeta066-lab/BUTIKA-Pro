@@ -534,7 +534,7 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
       const boutiqueName =
         typeof body.boutiqueName === 'string' && body.boutiqueName.trim()
           ? body.boutiqueName.trim()
-          : 'BOUTIKA AI';
+          : 'BOUTIKA-GESTION';
       const severity: PlatformEventSeverity =
         body.severity === 'critical' || body.severity === 'warning' || body.severity === 'info'
           ? body.severity

@@ -404,7 +404,7 @@ export function createWhatsAppReportPostHandler(deps: WhatsAppReportHandlerDepen
                   document: {
                     id: mediaId,
                     filename: payload.fileName,
-                    caption: 'Rapport quotidien BOUTIKA AI (PDF tableaux)',
+                    caption: 'Rapport quotidien BOUTIKA-GESTION (PDF tableaux)',
                   },
                 }),
                 signal: AbortSignal.timeout(12000),

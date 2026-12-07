@@ -243,7 +243,7 @@ class PdfCanvasBuilder {
       this.drawText(
         MARGIN_X,
         822,
-        'BOUTIKA AI  •  RAPPORT JOURNALIER OFFICIEL',
+        'BOUTIKA-GESTION  •  RAPPORT JOURNALIER OFFICIEL',
         'F2',
         8,
         COLOR_GOLD_BRIGHT,
@@ -299,7 +299,7 @@ class PdfCanvasBuilder {
       this.drawText(
         boxX + 10,
         boxY + 15,
-        this.ctx.isDemo ? 'MODE DÉMO (DONNÉES FICTIVES)' : 'BOUTIQUE CERTIFIÉE • BOUTIKA AI',
+        this.ctx.isDemo ? 'MODE DÉMO (DONNÉES FICTIVES)' : 'BOUTIQUE CERTIFIÉE • BOUTIKA-GESTION',
         'F2',
         7.4,
         badgeColor,
@@ -313,7 +313,7 @@ class PdfCanvasBuilder {
       this.drawText(
         MARGIN_X,
         821,
-        `BOUTIKA AI — Suite du rapport (${this.ctx.boutiqueName} • ${this.reportDate})`,
+        `BOUTIKA-GESTION — Suite du rapport (${this.ctx.boutiqueName} • ${this.reportDate})`,
         'F2',
         9.5,
         COLOR_WHITE,
@@ -680,7 +680,7 @@ class PdfCanvasBuilder {
         MARGIN_X + CONTENT_W
       } 40 l S`;
       const leftFooter = `${rgbFill(COLOR_MUTED)}\nBT /F1 7.8 Tf ${MARGIN_X} 26 Td ${pdfLiteralString(
-        `BOUTIKA AI • ${this.ctx.boutiqueName} • Rapport officiel du ${this.reportDate}`,
+        `BOUTIKA-GESTION • ${this.ctx.boutiqueName} • Rapport officiel du ${this.reportDate}`,
       )} Tj ET`;
       const pageStr = `Page ${idx + 1}/${totalPages}`;
       const pageW = estimateTextWidth(pageStr, 'F2', 8);
@@ -1056,7 +1056,7 @@ export function formatDailyActionsWhatsAppText(
   lines.push('📎 Joignez le fichier PDF téléchargé pour l’historique complet.');
 
   if (ctx.isDemo) {
-    lines.push('BOUTIKA AI (démo : données fictives)');
+    lines.push('BOUTIKA-GESTION (démo : données fictives)');
   }
 
   const joined = lines.join('\n');

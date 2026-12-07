@@ -88,12 +88,72 @@ export interface AssistantHandlerDependencies {
   }) => void;
 }
 
-interface FirestoreStringField {
+interface FirestoreField {
   stringValue?: string;
+  timestampValue?: string;
 }
 
 interface FirestoreRestDocument {
-  fields?: Record<string, FirestoreStringField | undefined>;
+  fields?: Record<string, FirestoreField | undefined>;
+}
+
+const SERVER_FREE_TRIAL_MAX_MS = 48 * 60 * 60 * 1000;
+
+function parseFirestoreSubInstantMs(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, d] = trimmed.split('-').map(Number);
+    return Date.UTC(y, m - 1, d, 0, 0, 0, 0);
+  }
+  if (/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}/.test(trimmed)) {
+    const normalized = trimmed.includes('T') ? trimmed : trimmed.replace(/\s+/, 'T');
+    const withSeconds = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(normalized)
+      ? `${normalized}:00`
+      : normalized;
+    const withZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(withSeconds)
+      ? withSeconds
+      : `${withSeconds}Z`;
+    const parsed = Date.parse(withZone);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function isFirestoreBoutiqueExpired(
+  fields: Record<string, FirestoreField | undefined> | undefined,
+  nowMs: number,
+): boolean {
+  if (!fields) return false;
+  const planId = fields.planId?.stringValue?.trim() ?? '';
+  const startRaw = fields.subscriptionStartDate?.stringValue?.trim() ?? '';
+  const expRaw = fields.subscriptionExpirationDate?.stringValue?.trim() ?? '';
+  const createdAtRaw = fields.createdAt?.timestampValue?.trim() ?? '';
+  const createdAtMs = createdAtRaw ? Date.parse(createdAtRaw) : NaN;
+
+  if (planId === 'decouverte') {
+    if (/^\d{4}-\d{2}-\d{2}[T\s]\d{2}:\d{2}/.test(startRaw)) {
+      const startMs = parseFirestoreSubInstantMs(startRaw);
+      const expMs = parseFirestoreSubInstantMs(expRaw);
+      if (startMs !== null) {
+        const cap = startMs + SERVER_FREE_TRIAL_MAX_MS;
+        return nowMs >= (expMs !== null ? Math.min(expMs, cap) : cap);
+      }
+    }
+    if (Number.isFinite(createdAtMs) && /^\d{4}-\d{2}-\d{2}$/.test(startRaw)) {
+      return nowMs >= createdAtMs + SERVER_FREE_TRIAL_MAX_MS;
+    }
+    const startMs = parseFirestoreSubInstantMs(startRaw);
+    const expMs = parseFirestoreSubInstantMs(expRaw);
+    if (startMs !== null) {
+      const cap = startMs + SERVER_FREE_TRIAL_MAX_MS;
+      return nowMs >= (expMs !== null ? Math.min(expMs, cap) : cap);
+    }
+    return expMs !== null && nowMs >= expMs;
+  }
+
+  const expMs = parseFirestoreSubInstantMs(expRaw);
+  return expMs !== null && nowMs >= expMs;
 }
 
 export async function verifyBoutiqueFromFirestoreRest(params: {
@@ -179,6 +239,16 @@ export async function verifyBoutiqueFromFirestoreRest(params: {
         status: cloudSubscriptionStatus || 'Inactif',
         statusCode: 403,
         error: formatBlockedSubscriptionMessage(cloudSubscriptionStatus),
+      };
+    }
+
+    if (isFirestoreBoutiqueExpired(doc.fields, Date.now())) {
+      return {
+        allowed: false,
+        code: 'SUBSCRIPTION_INACTIVE',
+        status: 'Expiré',
+        statusCode: 403,
+        error: formatBlockedSubscriptionMessage('Expiré'),
       };
     }
 
@@ -284,7 +354,7 @@ export function isActiveSubscriptionStatus(status: unknown): boolean {
 
 export function formatBlockedSubscriptionMessage(status: unknown): string {
   if (status === 'Suspendu') {
-    return 'Accès assistant IA refusé : votre boutique est actuellement suspendue. Contactez l’administration BOUTIKA AI.';
+    return 'Accès assistant IA refusé : votre boutique est actuellement suspendue. Contactez l’administration BOUTIKA-GESTION.';
   }
   if (status === 'Expiré') {
     return 'Accès assistant IA refusé : votre abonnement est expiré. Renouvelez votre formule pour réactiver l’IA en ligne.';
@@ -337,7 +407,7 @@ export function createUidRateLimiter(options?: {
 export function buildShopSystemInstruction(snapshot: ShopSnapshot): string {
   const shopContext = buildShopAssistantContext(snapshot);
   return [
-    `Tu es BOUTIKA AI, l'assistant commercial personnel de la boutique "${snapshot.boutique.name}" (ID ${snapshot.boutique.id}).`,
+    `Tu es BOUTIKA-GESTION, l'assistant commercial personnel de la boutique "${snapshot.boutique.name}" (ID ${snapshot.boutique.id}).`,
     `Tu es connecté aux indicateurs commerciaux temps réel de CETTE boutique uniquement (catalogue, stock, ventes, crédits clients, commandes, dépenses, fournisseurs, mémoire métier, abonnement). Les noms et téléphones personnels des clients, propriétaires et fournisseurs sont pseudonymisés (Client #1, Fournisseur #1) pour protéger leur vie privée.`,
     `RÈGLES STRICTES :`,
     `1. Réponds en français clair, direct et utile pour un commerçant (phrases courtes, listes structurées, montants en F CFA, 220 mots maximum sauf demande détaillée).`,

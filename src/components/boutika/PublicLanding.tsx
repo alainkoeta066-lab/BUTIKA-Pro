@@ -26,7 +26,7 @@ interface Props {
 
 const FAQ_ITEMS = [
   {
-    q: 'Puis-je tester Boutika AI gratuitement avant de payer ?',
+    q: 'Puis-je tester BOUTIKA-GESTION gratuitement avant de payer ?',
     a: 'Oui. L’Essai Gratuit vous donne accès à votre boutique pendant 2 jours (limité à 100 ventes par jour) pour tester en conditions réelles. Ensuite, passez à une formule mensuelle dès 2 000 F CFA/mois.',
   },
   {
@@ -193,7 +193,7 @@ export const PublicLanding: React.FC<Props> = ({
               </h1>
 
               <p className="text-base sm:text-lg text-[#D5E1EC] leading-relaxed max-w-xl">
-                Encaissez vite, maîtrisez vos stocks au franc près, suivez vos crédits clients et recevez vos bilans PDF quotidiens — accompagné par Boutika AI.
+                Encaissez vite, maîtrisez vos stocks au franc près, suivez vos crédits clients et recevez vos bilans PDF quotidiens — accompagné par BOUTIKA-GESTION.
               </p>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
@@ -233,7 +233,7 @@ export const PublicLanding: React.FC<Props> = ({
               <div className="h-full min-h-[300px] lg:min-h-[440px] rounded-xl overflow-hidden border border-[#25476B] bg-[#102438] relative">
                 <img
                   src={BOUTIKA_HERO_IMAGE}
-                  alt="Commerçante utilisant Boutika AI sur tablette dans sa boutique"
+                  alt="Commerçante utilisant BOUTIKA-GESTION sur tablette dans sa boutique"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
@@ -276,7 +276,7 @@ export const PublicLanding: React.FC<Props> = ({
                 Assistant commercial en langage naturel
               </h3>
               <p className="text-sm text-[#617282] leading-relaxed">
-                Parlez à Boutika AI comme à un gérant adjoint : « Ajoute 10 pagnes à 12 000 F », « Combien de sacs reste-t-il ? » ou « Fais-moi le bilan de la journée ». L’assistant vérifie toujours vos chiffres réels et demande confirmation avant de modifier votre stock.
+                Parlez à BOUTIKA-GESTION comme à un gérant adjoint : « Ajoute 10 pagnes à 12 000 F », « Combien de sacs reste-t-il ? » ou « Fais-moi le bilan de la journée ». L’assistant vérifie toujours vos chiffres réels et demande confirmation avant de modifier votre stock.
               </p>
               <div className="pt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-[#617282]">
                 <span>Français actif</span>
@@ -333,7 +333,7 @@ export const PublicLanding: React.FC<Props> = ({
             <div className="max-w-2xl space-y-2">
               <p className="text-xs font-semibold text-[#2864A5]">Aperçu de l’interface commerçant</p>
               <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#17324D]">
-                Exemple d’organisation d’une boutique sur BOUTIKA AI
+                Exemple d’organisation d’une boutique sur BOUTIKA-GESTION
               </h2>
               <p className="text-sm text-[#617282]">
                 À l’inscription, vous remplissez votre identité et recevez un espace vierge (0 produit, 0 vente) sauvegardé automatiquement sur votre compte Google.
@@ -441,7 +441,7 @@ export const PublicLanding: React.FC<Props> = ({
                     </div>
                   </div>
                   <div className="bg-[#F4F7FA] border border-[#E1E8EF] text-[#172B3A] text-sm px-4 py-3 rounded-xl space-y-2">
-                    <p className="font-semibold text-[#17324D]">Boutika AI (exemple de réponse sur votre boutique) :</p>
+                    <p className="font-semibold text-[#17324D]">BOUTIKA-GESTION (exemple de réponse sur votre boutique) :</p>
                     <p>
                       Aujourd’hui, vous avez réalisé 2 ventes pour un total de <strong>45 000 F CFA</strong> (30 000 F CFA via Orange Money et 15 000 F CFA via Moov Money).
                     </p>
@@ -716,7 +716,7 @@ export const PublicLanding: React.FC<Props> = ({
 
         <div className="border-t border-[#25476B]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#9DB4CA]">
-            <span>© 2026 BOUTIKA AI · Tous droits réservés</span>
+            <span>© 2026 BOUTIKA-GESTION · Tous droits réservés</span>
             <span>Ouagadougou, Burkina Faso · Paiements F CFA</span>
           </div>
         </div>

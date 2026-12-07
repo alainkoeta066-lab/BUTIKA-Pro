@@ -15,6 +15,8 @@ const BASE_TRIAL_OFF: TrialAccessStatus = {
   isTrial: false,
   expired: false,
   daysRemaining: 4,
+  hoursRemaining: 96,
+  effectiveExpiration: '2026-12-04T12:00:00Z',
   todaySalesCount: 0,
   dailySalesLimit: null,
   salesLimitReached: false,
@@ -207,22 +209,38 @@ describe('subscriptionReminders', () => {
     });
   });
 
-  it('calcule et formate le compte à rebours jusqu’à fin de journée', () => {
-    const now = new Date(2026, 10, 30, 21, 30, 15);
-    const parts = computeCountdownToEndOfDay('2026-12-01', now);
+  it('calcule et formate le compte à rebours exactement jusqu’à l’heure d’expiration', () => {
+    const now = new Date('2026-11-30T10:00:00Z');
+    const parts = computeCountdownToEndOfDay('2026-12-02T10:00:00Z', now);
     expect(parts.expired).toBe(false);
-    expect(parts.days).toBe(1);
-    expect(parts.hours).toBe(2);
-    expect(parts.minutes).toBe(29);
-    expect(parts.seconds).toBe(44);
-    expect(formatCountdownClock(parts)).toBe('1j 02h 29m 44s');
+    expect(parts.days).toBe(2);
+    expect(parts.hours).toBe(0);
+    expect(parts.minutes).toBe(0);
+    expect(parts.seconds).toBe(0);
+    expect(formatCountdownClock(parts)).toBe('2j 00h 00m 00s');
 
-    const sameDay = computeCountdownToEndOfDay('2026-11-30', now);
-    expect(sameDay.days).toBe(0);
-    expect(formatCountdownClock(sameDay)).toBe('02h 29m 44s');
+    const exactOneSecBefore = computeCountdownToEndOfDay(
+      '2026-12-02T10:00:00Z',
+      new Date('2026-12-02T07:30:16Z'),
+    );
+    expect(exactOneSecBefore.days).toBe(0);
+    expect(exactOneSecBefore.hours).toBe(2);
+    expect(exactOneSecBefore.minutes).toBe(29);
+    expect(exactOneSecBefore.seconds).toBe(44);
+    expect(formatCountdownClock(exactOneSecBefore)).toBe('02h 29m 44s');
 
-    const past = computeCountdownToEndOfDay('2026-11-29', now);
-    expect(past.expired).toBe(true);
+    const atExactExpiry = computeCountdownToEndOfDay(
+      '2026-12-02T10:00:00Z',
+      new Date('2026-12-02T10:00:00Z'),
+    );
+    expect(atExactExpiry.expired).toBe(true);
+
+    // Format date seule hérité : expire dès 00:00:00Z le jour d'échéance (aucun jour bonus)
+    const legacyExpiredSameDay = computeCountdownToEndOfDay(
+      '2026-11-30',
+      new Date('2026-11-30T00:00:01Z'),
+    );
+    expect(legacyExpiredSameDay.expired).toBe(true);
   });
 
   it('génère des messages de rappel clairs pour J-0 et J-n', () => {

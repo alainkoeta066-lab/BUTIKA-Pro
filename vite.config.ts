@@ -34,8 +34,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: '/',
-          name: 'BOUTIKA AI — Assistant commercial intelligent',
-          short_name: 'BOUTIKA AI',
+          name: 'BOUTIKA-GESTION — Assistant commercial intelligent',
+          short_name: 'BOUTIKA-GESTION',
           description: 'Plateforme SaaS intelligente de gestion commerciale pour les commerçants du Burkina Faso et d’Afrique francophone.',
           theme_color: '#080E1E',
           background_color: '#F8FAFC',

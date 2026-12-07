@@ -166,8 +166,8 @@ export async function dispatchDailyDigestNotification(params: {
 
   const shop = params.boutiqueName?.trim() || 'Ma boutique';
   const title = params.pdfFailed
-    ? `BOUTIKA AI — Échec PDF (${shop})`
-    : `BOUTIKA AI — Bilan quotidien (${params.time})`;
+    ? `BOUTIKA-GESTION — Échec PDF (${shop})`
+    : `BOUTIKA-GESTION — Bilan quotidien (${params.time})`;
   const body = params.pdfFailed
     ? params.errorReason ||
       'La génération du bilan PDF a échoué. Ouvrez BOUTIKA pour vérifier vos données.'

@@ -470,7 +470,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                 {notificationPermission === 'granted'
                   ? 'Les notifications locales peuvent s’afficher.'
                   : notificationPermission === 'denied'
-                    ? 'Activez-la dans Réglages > BOUTIKA AI > Notifications.'
+                    ? 'Activez-la dans Réglages > BOUTIKA-GESTION > Notifications.'
                     : 'Indisponible dans ce navigateur (partage manuel actif).'}
               </p>
             )}
@@ -507,7 +507,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
               </p>
             )}
             <p className="text-[#617282]">
-              Conseil Android : sur certains téléphones (Infinix, Tecno, Xiaomi, Samsung), autorisez BOUTIKA AI en arrière-plan si l’économiseur de batterie retarde les alarmes.
+              Conseil Android : sur certains téléphones (Infinix, Tecno, Xiaomi, Samsung), autorisez BOUTIKA-GESTION en arrière-plan si l’économiseur de batterie retarde les alarmes.
             </p>
           </div>
         </TrustCallout>

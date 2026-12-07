@@ -1,4 +1,4 @@
-name: BOUTIKA AI Démo — Build Android Debug APK
+name: BOUTIKA-GESTION Démo — Build Android Debug APK
 
 on:
   push:

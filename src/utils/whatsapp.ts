@@ -110,7 +110,7 @@ function renderMessageVariant(
 
   if (ctx.isDemo) {
     lines.push('');
-    lines.push('BOUTIKA AI (démo : données fictives)');
+    lines.push('BOUTIKA-GESTION (démo : données fictives)');
   }
 
   return lines.join('\n');
@@ -122,7 +122,7 @@ export function formatBilanMessage(
 ): string {
   const primary = reports[0];
   if (!primary) {
-    return ctx.isDemo ? 'Aucun bilan disponible.\n\nBOUTIKA AI (démo : données fictives)' : 'Aucun bilan disponible.';
+    return ctx.isDemo ? 'Aucun bilan disponible.\n\nBOUTIKA-GESTION (démo : données fictives)' : 'Aucun bilan disponible.';
   }
 
   const extras = reports.slice(1);

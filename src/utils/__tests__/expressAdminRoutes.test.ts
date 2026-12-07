@@ -112,7 +112,7 @@ async function startTestExpressApp(opts?: {
   return { baseUrl: `http://127.0.0.1:${port}`, adminSecurity };
 }
 
-describe('BOUTIKA AI — Tests Express réels & Contrôle Admin (HTTP 200, Sessions, Rôles)', () => {
+describe('BOUTIKA-GESTION — Tests Express réels & Contrôle Admin (HTTP 200, Sessions, Rôles)', () => {
   it('reçoit 404 JSON (jamais HTML HTTP 200) sur toute route /api/admin/* inexistante', async () => {
     const { baseUrl } = await startTestExpressApp({ envPasscode: 'PassAdmin#2026' });
 
@@ -185,7 +185,7 @@ describe('BOUTIKA AI — Tests Express réels & Contrôle Admin (HTTP 200, Sessi
 
     const originalFetch = globalThis.fetch;
     globalThis.fetch = vi.fn(async () =>
-      new Response('<!doctype html><html><title>BOUTIKA AI</title></html>', {
+      new Response('<!doctype html><html><title>BOUTIKA-GESTION</title></html>', {
         status: 200,
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
       }),

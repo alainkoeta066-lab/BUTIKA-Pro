@@ -173,7 +173,7 @@ export const ShopLockScreen: React.FC<Props> = ({
             )}
           </div>
           <p className="text-xs font-semibold" style={{ color: '#7FD4D7' }}>
-            Sécurité caisse BOUTIKA AI
+            Sécurité caisse BOUTIKA-GESTION
           </p>
           <h1 className="text-lg sm:text-xl font-display font-bold text-white">
             {recoveryStep === 'idle'

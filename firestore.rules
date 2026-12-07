@@ -154,8 +154,8 @@ service cloud.firestore {
         && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 24
         && data.planId in ['decouverte', 'standard', 'premium', 'business']
         && data.subscriptionStatus in ['En attente de paiement', 'Actif', 'Expiré', 'Suspendu', 'Annulé']
-        && data.subscriptionStartDate is string && data.subscriptionStartDate.size() <= 16
-        && data.subscriptionExpirationDate is string && data.subscriptionExpirationDate.size() <= 16
+        && data.subscriptionStartDate is string && data.subscriptionStartDate.size() <= 32
+        && data.subscriptionExpirationDate is string && data.subscriptionExpirationDate.size() <= 32
         && data.autoRenew is bool
         && data.monthlyRevenueFCFA is number && data.monthlyRevenueFCFA >= 0
         && data.productsCount is number && data.productsCount >= 0
@@ -658,6 +658,14 @@ service cloud.firestore {
               'subdomainSlug', 'name', 'logoPreset', 'ownerName', 'phone',
               'city', 'address', 'openingHours', 'category', 'acceptedPayments',
               'currency', 'autoRenew', 'monthlyRevenueFCFA', 'productsCount', 'salesCount', 'updatedAt'
+            ])
+          )
+          || (
+            existing().ownerUid == request.auth.uid
+            && existing().subscriptionStatus == 'Actif'
+            && incoming().subscriptionStatus == 'Expiré'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'subscriptionStatus', 'updatedAt'
             ])
           )
         );

@@ -149,7 +149,7 @@ export function generateContextualAssistantReply(params: AssistantBuildParams): 
       sender: 'assistant',
       timestamp: '',
       executionMode: 'structured_function',
-      sources: ['Assistant BOUTIKA AI'],
+      sources: ['Assistant BOUTIKA-GESTION'],
       text: 'Désolé, une erreur inattendue s’est produite lors de l’analyse de votre demande. Vérifiez votre message et réessayez.',
     };
   }
@@ -648,7 +648,7 @@ function generateContextualAssistantReplyInternal(params: AssistantBuildParams):
         sender: 'assistant',
         timestamp: nowTime,
         executionMode: 'structured_function',
-        sources: [`Assistant BOUTIKA AI · ${boutique.name}`],
+        sources: [`Assistant BOUTIKA-GESTION · ${boutique.name}`],
         text: answer.question,
         toolChoices: answer.choices,
       };

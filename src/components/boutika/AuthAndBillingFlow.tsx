@@ -164,15 +164,18 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       setPayerNumber(cleanPhone);
     }
 
+    if (hasCloudBoutique) {
+      onLoginExisting();
+      return;
+    }
+
+    // Déclencher signInWithGoogle directement dans le geste utilisateur (crucial sur mobile iOS/Android)
+    if (!isCloudSignedIn && onGoogleSignIn) {
+      const ok = await onGoogleSignIn(googleEmailHint);
+      if (!ok) return;
+    }
+
     await runWithMinDelay('identity-submit', async () => {
-      if (hasCloudBoutique) {
-        onLoginExisting();
-        return;
-      }
-      if (!isCloudSignedIn && onGoogleSignIn) {
-        const ok = await onGoogleSignIn(googleEmailHint);
-        if (!ok) return;
-      }
       const signedUid = auth.currentUser?.uid;
       if (signedUid) {
         const existingId = await findExistingMerchantBoutiqueId(signedUid);
@@ -220,16 +223,17 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       return;
     }
 
-    await runWithMinDelay('onboarding-submit', async () => {
-      if (!isCloudSignedIn && onGoogleSignIn) {
-        const signed = await onGoogleSignIn(googleEmailHint);
-        if (!signed) {
-          setOnboardingError(
-            'Connexion Google requise pour activer la sauvegarde Cloud automatique de votre boutique.',
-          );
-          return;
-        }
+    if (!isCloudSignedIn && onGoogleSignIn) {
+      const signed = await onGoogleSignIn(googleEmailHint);
+      if (!signed) {
+        setOnboardingError(
+          'Connexion Google requise pour activer la sauvegarde Cloud automatique de votre boutique.',
+        );
+        return;
       }
+    }
+
+    await runWithMinDelay('onboarding-submit', async () => {
 
       const localId = `BTK-${Date.now().toString(36).toUpperCase().slice(-6)}`;
       await onCompleteOnboarding({
@@ -590,7 +594,10 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                           {onGoogleSignOut && (
                             <button
                               type="button"
-                              onClick={() => void onGoogleSignOut()}
+                              onClick={() => {
+                                setGoogleEmailHint('');
+                                void onGoogleSignOut();
+                              }}
                               className="text-[#17324D] underline font-medium"
                             >
                               Changer de compte

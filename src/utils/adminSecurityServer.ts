@@ -702,7 +702,7 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
         code: !user.emailVerified ? 'EMAIL_NOT_VERIFIED' : 'OWNER_ONLY_DENIED',
         role: roleResolution.role,
         error:
-          'Accès strictement refusé : cette console est exclusivement réservée au propriétaire de BOUTIKA AI.',
+          'Accès strictement refusé : cette console est exclusivement réservée au propriétaire de BOUTIKA-GESTION.',
       });
       return null;
     }
@@ -868,7 +868,7 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
         role: resolution.role,
         code: 'ADMIN_FORBIDDEN',
         error:
-          'Accès strictement refusé : ce compte n’est pas autorisé à administrer la plateforme BOUTIKA AI.',
+          'Accès strictement refusé : ce compte n’est pas autorisé à administrer la plateforme BOUTIKA-GESTION.',
         iamCapabilities: updatedCapabilities,
       });
       return;

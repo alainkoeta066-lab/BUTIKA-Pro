@@ -49,6 +49,10 @@ import {
   type ShopLockConfig,
 } from '../../utils/shopLock';
 import { subscriptionDaysRemaining } from '../../utils/ownerSecurity';
+import {
+  formatSubscriptionDateTime,
+  isSubscriptionPeriodExpired,
+} from '../../utils/trialLimits';
 import { computeCumulativeExpirationDate } from '../../utils/subscriptionReminders';
 import type {
   NormalizedPermissionState,
@@ -901,17 +905,28 @@ export const SubscriptionView: React.FC<{
 
   const currentPlan = plans.find((p) => p.id === subscription.planId) || plans[2];
   const selectedPlanObj = plans.find((p) => p.id === selectedPlan) || currentPlan;
+  const nowMs = Date.now();
+  const isPeriodExpired =
+    subscription.status === 'Actif' &&
+    isSubscriptionPeriodExpired({
+      planId: subscription.planId,
+      startDate: subscription.startDate,
+      expirationDate: subscription.expirationDate,
+      nowMs,
+    });
+  const effectiveStatus = isPeriodExpired ? 'Expiré' : subscription.status;
   const remainingDays = today
-    ? subscriptionDaysRemaining(subscription.expirationDate, today)
+    ? subscriptionDaysRemaining(subscription.expirationDate, today, nowMs)
     : null;
   const cumulativePreviewDate = today
     ? computeCumulativeExpirationDate({
         currentExpirationDate: subscription.expirationDate,
-        currentStatus: subscription.status,
+        currentStatus: effectiveStatus,
         currentPlanId: subscription.planId,
         newPlanId: selectedPlan,
         durationDays: selectedPlanObj.durationDays || 30,
         today,
+        nowMs,
       })
     : null;
 
@@ -940,9 +955,9 @@ export const SubscriptionView: React.FC<{
   };
 
   const subStatusTone =
-    subscription.status === 'Actif'
+    effectiveStatus === 'Actif'
       ? ('success' as const)
-      : subscription.status === 'En attente de paiement'
+      : effectiveStatus === 'En attente de paiement'
         ? ('warning' as const)
         : ('danger' as const);
 
@@ -953,7 +968,7 @@ export const SubscriptionView: React.FC<{
           <p className="text-xs">
             <strong>Activation sécurisée par l’administrateur :</strong> après paiement Mobile Money,
             votre demande passe en statut « En attente » puis votre formule est activée directement
-            par l’administrateur Boutika AI.
+            par l’administrateur BOUTIKA-GESTION.
           </p>
         </TrustCallout>
       ) : (
@@ -988,13 +1003,17 @@ export const SubscriptionView: React.FC<{
           <div className="p-4 rounded-xl bg-[#17324D] text-white space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-display font-bold">{currentPlan.name}</span>
-              <StatusBadge tone={subStatusTone}>{subscription.status}</StatusBadge>
+              <StatusBadge tone={subStatusTone}>{effectiveStatus}</StatusBadge>
             </div>
             <p className="font-mono text-xl font-bold text-white tabular-nums">
-              {formatFCFA(currentPlan.priceFCFA)} / mois
+              {formatFCFA(currentPlan.priceFCFA)} /{' '}
+              {currentPlan.id === 'decouverte'
+                ? `${currentPlan.durationDays * 24}h`
+                : `${currentPlan.durationDays} jours`}
             </p>
             <p className="text-xs text-[#E1E8EF] font-mono">
-              Début : {subscription.startDate} · Expiration : {subscription.expirationDate}
+              Début : {formatSubscriptionDateTime(subscription.startDate)} · Fin :{' '}
+              {formatSubscriptionDateTime(subscription.expirationDate)}
             </p>
           </div>
 
@@ -1057,14 +1076,17 @@ export const SubscriptionView: React.FC<{
 
             {remainingDays !== null &&
               remainingDays > 0 &&
-              subscription.status === 'Actif' &&
+              effectiveStatus === 'Actif' &&
               subscription.planId !== 'decouverte' &&
               cumulativePreviewDate && (
                 <TrustCallout tone="success">
                   <p className="text-xs">
                     Renouvellement cumulatif : vos <strong>{remainingDays} jour(s) restant(s)</strong>{' '}
                     s&apos;ajouteront automatiquement (nouvelle échéance estimée :{' '}
-                    <strong className="font-mono">{cumulativePreviewDate}</strong>).
+                    <strong className="font-mono">
+                      {formatSubscriptionDateTime(cumulativePreviewDate)}
+                    </strong>
+                    ).
                   </p>
                 </TrustCallout>
               )}

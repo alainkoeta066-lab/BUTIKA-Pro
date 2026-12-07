@@ -268,7 +268,7 @@ export async function syncNativeDigestSchedule(
       mode: 'permission_denied',
       permission,
       detail:
-        'Permission de notification refusée. Activez les notifications pour BOUTIKA AI dans les réglages de votre appareil.',
+        'Permission de notification refusée. Activez les notifications pour BOUTIKA-GESTION dans les réglages de votre appareil.',
     };
   }
 
@@ -298,7 +298,7 @@ export async function syncNativeDigestSchedule(
     const id = digestNotificationId(boutiqueId, 'scheduled');
     const notification: LocalNotificationSchema = {
       id,
-      title: `BOUTIKA AI — Bilan quotidien (${settings.time})`,
+      title: `BOUTIKA-GESTION — Bilan quotidien (${settings.time})`,
       body: `${shopName} : il est ${settings.time}. Touchez pour générer le PDF et partager sur WhatsApp.`,
       channelId: DIGEST_CHANNEL_ID,
       schedule: {
@@ -356,7 +356,7 @@ export async function notifyDailyPdfReady(
   adapter: NativeNotificationsAdapter = defaultAdapter,
 ): Promise<{ notified: boolean; detail: string }> {
   const shop = params.boutiqueName.trim() || 'Ma boutique';
-  const title = `BOUTIKA AI — Bilan quotidien (${shop})`;
+  const title = `BOUTIKA-GESTION — Bilan quotidien (${shop})`;
   const body = 'Votre bilan quotidien est prêt. Touchez pour le partager.';
 
   if (adapter.isNativePlatform()) {
@@ -430,7 +430,7 @@ export async function notifyDailyPdfFailed(
   adapter: NativeNotificationsAdapter = defaultAdapter,
 ): Promise<boolean> {
   const shop = params.boutiqueName.trim() || 'Ma boutique';
-  const title = `BOUTIKA AI — Échec préparation PDF`;
+  const title = `BOUTIKA-GESTION — Échec préparation PDF`;
   const body = `Impossible de préparer le bilan PDF (${params.errorReason}). Ouvrez BOUTIKA pour réessayer.`;
 
   if (adapter.isNativePlatform()) {
@@ -518,7 +518,7 @@ export async function sendTestDigestNotification(
         notifications: [
           {
             id,
-            title: `BOUTIKA AI — Test rappel (${shop})`,
+            title: `BOUTIKA-GESTION — Test rappel (${shop})`,
             body: 'Votre bilan quotidien est prêt. Touchez pour le partager.',
             channelId: DIGEST_CHANNEL_ID,
             schedule: { at: new Date(Date.now() + 1200), allowWhileIdle: true },
@@ -750,7 +750,7 @@ export async function prepareLiveDailyDigestBundle(params: {
     dataStatusNotice ? `⚠️ ${dataStatusNotice}` : null,
     '',
     '📎 Veuillez trouver le bilan PDF complet ci-joint.',
-    !isCloudMode ? 'BOUTIKA AI (mode local / démo)' : null,
+    !isCloudMode ? 'BOUTIKA-GESTION (mode local / démo)' : null,
   ].filter((x): x is string => Boolean(x !== null));
 
   const shortWhatsAppText = shortLines.join('\n') || baseShort;

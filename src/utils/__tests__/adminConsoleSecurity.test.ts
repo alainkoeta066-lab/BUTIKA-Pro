@@ -189,7 +189,7 @@ function buildTestHarness(options?: {
   return { securityManager, platformService, patchedCalls, upsertedCalls };
 }
 
-describe('BOUTIKA AI — Suite des 12 tests de sécurité de la Console Admin Privée', () => {
+describe('BOUTIKA-GESTION — Suite des 12 tests de sécurité de la Console Admin Privée', () => {
   it('Test 1 : refuse un visiteur non authentifié ou avec jeton Firebase invalide (401)', async () => {
     const { securityManager, platformService } = buildTestHarness();
 

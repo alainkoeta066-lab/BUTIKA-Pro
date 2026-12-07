@@ -429,7 +429,7 @@ export const AssistantAiView: React.FC<Props> = ({
           sender: 'assistant',
           timestamp: replyTime,
           executionMode: 'structured_function',
-          sources: ['Serveur IA BOUTIKA AI'],
+          sources: ['Serveur IA BOUTIKA-GESTION'],
           text: res.error,
         };
         onAppendMessages(conversationId, [errMsg]);
@@ -508,7 +508,7 @@ export const AssistantAiView: React.FC<Props> = ({
             sender: 'assistant',
             timestamp: nowTime,
             executionMode: 'structured_function',
-            sources: ['Abonnement BOUTIKA AI'],
+            sources: ['Abonnement BOUTIKA-GESTION'],
             text: `Votre abonnement est actuellement en statut « ${subscription.status} ». Activez ou renouvelez votre formule dans « Mon abonnement » pour utiliser l’assistant IA en ligne.`,
           };
           onAppendMessages(activeConversation.id, [userMsg, blockedSubMsg]);
@@ -554,7 +554,7 @@ export const AssistantAiView: React.FC<Props> = ({
         sender: 'assistant',
         timestamp: nowTime,
         executionMode: 'structured_function',
-        sources: ['Assistant BOUTIKA AI'],
+        sources: ['Assistant BOUTIKA-GESTION'],
         text: 'Désolé, une erreur s’est produite lors du traitement de votre demande. Réessayez dans un instant.',
       };
       onAppendMessages(activeConversation.id, [userMsg, errMsg]);
@@ -873,7 +873,7 @@ export const AssistantAiView: React.FC<Props> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-display font-bold text-[#17324D] truncate">
-                    {activeConversation?.title || 'Assistant Commerce BOUTIKA AI'}
+                    {activeConversation?.title || 'Assistant Commerce BOUTIKA-GESTION'}
                   </p>
                   <p className="text-xs text-[#617282] truncate">
                     Conseiller commerce exclusif · {boutique.name} ({boutique.id})

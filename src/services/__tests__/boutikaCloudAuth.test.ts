@@ -26,7 +26,10 @@ vi.mock('firebase/auth', () => {
   return {
     GoogleAuthProvider: MockGoogleAuthProvider,
     browserPopupRedirectResolver: mockState.resolverSentinel,
+    getRedirectResult: vi.fn(() => Promise.resolve(null)),
+    reauthenticateWithPopup: vi.fn(),
     signInWithPopup: mockState.signInWithPopupMock,
+    signInWithRedirect: vi.fn(),
     signOut: mockState.signOutMock,
   };
 });
@@ -75,10 +78,8 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud & erreurs popup',
     const first = signInWithGoogleCloud('commercant@gmail.com');
     const second = signInWithGoogleCloud('autre@gmail.com');
 
-    await vi.waitFor(() => {
-      expect(mockState.signInWithPopupMock).toHaveBeenCalledTimes(1);
-    });
-    expect(mockState.authStateReadyMock).toHaveBeenCalledTimes(1);
+    // Doit être invoqué SYNCHRONEMENT dans le geste utilisateur (crucial sur Safari iOS / Chrome Android)
+    expect(mockState.signInWithPopupMock).toHaveBeenCalledTimes(1);
     expect(mockState.createdProviders).toHaveLength(1);
     expect(mockState.createdProviders[0].setCustomParameters).toHaveBeenCalledWith({
       prompt: 'select_account',
