@@ -68,6 +68,67 @@ function getFirebaseAdminAuth(): Auth | null {
   return cachedAuth;
 }
 
+export async function verifyFirebaseIdTokenWithSafeFallback(
+  adminAuth: Pick<Auth, 'verifyIdToken'>,
+  token: string,
+  options?: {
+    shouldProbeRevocation?: boolean;
+    onRevocationStatus?: (operational: boolean) => void;
+  },
+): Promise<VerifiedFirebaseUser> {
+  // 1. Validation cryptographique locale (signature RSA Google, aud, iss, exp, iat) — sans appel IAM requis
+  const decoded = await adminAuth.verifyIdToken(token, false);
+
+  // 2. Sonde optionnelle de révocation temps réel : rejette si explicitement révoqué/désactivé,
+  //    mais se replie proprement sur la validation RSA en environnement sans IAM / sans API Identity Toolkit.
+  if (options?.shouldProbeRevocation !== false) {
+    try {
+      await adminAuth.verifyIdToken(token, true);
+      options?.onRevocationStatus?.(true);
+    } catch (err) {
+      const errCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      const errMsg = err instanceof Error ? err.message : String(err);
+
+      if (errCode === 'auth/id-token-revoked' || errCode === 'auth/user-disabled') {
+        const revErr = new Error('Jeton Google révoqué ou désactivé.') as Error & {
+          code?: string;
+        };
+        revErr.code = 'TOKEN_REVOKED';
+        throw revErr;
+      }
+
+      const isRevocationInfraUnavailable =
+        errCode === 'auth/internal-error' ||
+        errCode === 'auth/insufficient-permission' ||
+        errCode.startsWith('app/') ||
+        /identitytoolkit|credential|metadata|permission|iam|access token|default credentials|service_disabled|forbidden|network|fetch/i.test(
+          errMsg,
+        );
+
+      if (!isRevocationInfraUnavailable) {
+        throw err;
+      }
+
+      options?.onRevocationStatus?.(false);
+    }
+  } else {
+    options?.onRevocationStatus?.(false);
+  }
+
+  const claims = decoded as Record<string, unknown>;
+  return {
+    uid: decoded.uid,
+    email: typeof decoded.email === 'string' ? decoded.email : undefined,
+    emailVerified: decoded.email_verified === true,
+    role: typeof claims.role === 'string' ? claims.role : undefined,
+    platformOwner: claims.platformOwner === true,
+    boutiqueId: typeof claims.boutiqueId === 'string' ? claims.boutiqueId : undefined,
+  };
+}
+
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
@@ -152,10 +213,23 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       'type' in err &&
       (err as { type?: string }).type === 'entity.too.large'
     ) {
-      res.status(413).json({
+      res.status(413).type('application/json').json({
         ok: false,
         code: 'PAYLOAD_TOO_LARGE',
         error: 'Requête trop volumineuse pour l’API BOUTIKA AI.',
+      });
+      return;
+    }
+    if (
+      typeof err === 'object' &&
+      err !== null &&
+      'type' in err &&
+      (err as { type?: string }).type === 'entity.parse.failed'
+    ) {
+      res.status(400).type('application/json').json({
+        ok: false,
+        code: 'INVALID_JSON_PAYLOAD',
+        error: 'Corps de requête JSON invalide.',
       });
       return;
     }
@@ -172,6 +246,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   });
 
   let revocationCheckOperational = false;
+  let revocationCheckSupported: boolean | null = null;
 
   const defaultVerifyIdToken = async (token: string): Promise<VerifiedFirebaseUser> => {
     const adminAuth = getFirebaseAdminAuth();
@@ -182,50 +257,13 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       cfgErr.code = 'FIREBASE_CONFIG_MISSING';
       throw cfgErr;
     }
-
-    let decoded;
-    try {
-      decoded = await adminAuth.verifyIdToken(token, true);
-      revocationCheckOperational = true;
-    } catch (err) {
-      const errCode =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-      const errMsg = err instanceof Error ? err.message : String(err);
-
-      if (errCode === 'auth/id-token-revoked' || errCode === 'auth/user-disabled') {
-        const revErr = new Error('Jeton Google révoqué ou désactivé.') as Error & {
-          code?: string;
-        };
-        revErr.code = 'TOKEN_REVOKED';
-        throw revErr;
-      }
-
-      const isNoIamOrCredError =
-        errCode.startsWith('app/') ||
-        errCode === 'auth/insufficient-permission' ||
-        /credential|metadata|permission|iam|access token|could not load the default credentials/i.test(
-          errMsg,
-        );
-
-      if (!isNoIamOrCredError) {
-        throw err;
-      }
-
-      revocationCheckOperational = false;
-      decoded = await adminAuth.verifyIdToken(token, false);
-    }
-
-    const claims = decoded as Record<string, unknown>;
-    return {
-      uid: decoded.uid,
-      email: typeof decoded.email === 'string' ? decoded.email : undefined,
-      emailVerified: decoded.email_verified === true,
-      role: typeof claims.role === 'string' ? claims.role : undefined,
-      platformOwner: claims.platformOwner === true,
-      boutiqueId: typeof claims.boutiqueId === 'string' ? claims.boutiqueId : undefined,
-    };
+    return verifyFirebaseIdTokenWithSafeFallback(adminAuth, token, {
+      shouldProbeRevocation: revocationCheckSupported !== false,
+      onRevocationStatus: (supported) => {
+        revocationCheckSupported = supported;
+        revocationCheckOperational = supported;
+      },
+    });
   };
 
   const verifyIdToken = customOptions?.verifyIdToken ?? defaultVerifyIdToken;
@@ -442,6 +480,21 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     );
   });
 
+  // Route explicite /api/admin/verify-admin-role enregistrée avant tout fallback index.html/SPA
+  app.post('/api/admin/verify-admin-role', async (req: Request, res: Response) => {
+    await adminSecurity.handleVerifyOwner(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.get('/api/admin/verify-admin-role', async (req: Request, res: Response) => {
+    await adminSecurity.handleVerifyOwner(
+      { headers: req.headers, body: {} },
+      makeExpressAdapter(res),
+    );
+  });
+
   // Compatibilité contrôlée GET/POST role-status (retourne toujours 401/403 si refusé, jamais 200)
   app.get('/api/admin/auth/role-status', async (req: Request, res: Response) => {
     await adminSecurity.handleRoleStatus({ headers: req.headers, body: {} }, makeExpressAdapter(res));
@@ -549,9 +602,9 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     );
   });
 
-  // Toute route /api/admin/* inconnue doit impérativement retourner JSON 404 (jamais index.html HTTP 200)
-  app.use('/api/admin', (req: Request, res: Response) => {
-    res.status(404).json({
+  // Toute route /api/admin/* inconnue doit impérativement retourner JSON 404 (jamais index.html HTTP 200/404)
+  app.use('/api/admin', function apiAdminNotFoundJson(req: Request, res: Response) {
+    res.status(404).type('application/json').json({
       ok: false,
       authorized: false,
       code: 'ADMIN_API_ROUTE_NOT_FOUND',
@@ -562,9 +615,10 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   });
 
   // Toute autre route /api/* inconnue doit retourner JSON 404
-  app.use('/api', (req: Request, res: Response) => {
-    res.status(404).json({
+  app.use('/api', function apiNotFoundJson(req: Request, res: Response) {
+    res.status(404).type('application/json').json({
       ok: false,
+      authorized: false,
       code: 'API_ROUTE_NOT_FOUND',
       method: req.method,
       path: req.originalUrl,
@@ -572,10 +626,15 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     });
   });
 
-  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  app.use('/api', function apiJsonErrorHandler(
+    err: unknown,
+    _req: Request,
+    res: Response,
+    _next: NextFunction,
+  ) {
     console.error('[api-error]', err);
     if (res.headersSent) return;
-    res.status(500).json({
+    res.status(500).type('application/json').json({
       ok: false,
       authorized: false,
       code: 'SERVER_ERROR',
@@ -583,14 +642,184 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     });
   });
 
+  // Vérification spécifique : toute requête commençant par /api/ retourne impérativement un objet JSON,
+  // jamais du HTML, même en 404, avant tout middleware Vite/static/index.html.
+  app.use(function apiJsonOnlyGuard(req: Request, res: Response, next: NextFunction) {
+    const reqPath = req.path || '';
+    const rawUrl = req.originalUrl || req.url || '';
+    if (
+      reqPath === '/api' ||
+      reqPath.startsWith('/api/') ||
+      rawUrl === '/api' ||
+      rawUrl.startsWith('/api/') ||
+      rawUrl.startsWith('/api?')
+    ) {
+      res.status(404).type('application/json').json({
+        ok: false,
+        authorized: false,
+        code: 'API_ROUTE_NOT_FOUND',
+        method: req.method,
+        path: rawUrl,
+        error: `Route API introuvable côté serveur (${req.method} ${reqPath}).`,
+      });
+      return;
+    }
+    next();
+  });
+
   return { app, adminSecurity };
+}
+
+export interface RegisteredApiRouteEntry {
+  index: number;
+  methods: string[];
+  path: string;
+}
+
+export interface ApiRouteDiagnosticsReport {
+  apiRoutes: RegisteredApiRouteEntry[];
+  verifyAdminRoleRegistered: boolean;
+  verifyAdminRoleIndex: number;
+  verifyOwnerRegistered: boolean;
+  apiJsonGuardIndex: number;
+  fallbackIndex: number;
+  verifyAdminRoleReachableBeforeFallback: boolean;
+  apiJsonGuardBeforeFallback: boolean;
+}
+
+interface ExpressStackLayerLike {
+  name?: string;
+  path?: string;
+  regexp?: RegExp;
+  route?: {
+    path?: string;
+    methods?: Record<string, boolean>;
+  };
+}
+
+export function inspectRegisteredApiRoutes(app: Express): ApiRouteDiagnosticsReport {
+  const routerLike = (
+    app as unknown as {
+      _router?: { stack?: ExpressStackLayerLike[] };
+      router?: { stack?: ExpressStackLayerLike[] };
+    }
+  )._router ??
+    (
+      app as unknown as {
+        router?: { stack?: ExpressStackLayerLike[] };
+      }
+    ).router;
+
+  const stack: ExpressStackLayerLike[] = Array.isArray(routerLike?.stack) ? routerLike.stack : [];
+  const apiRoutes: RegisteredApiRouteEntry[] = [];
+  let verifyAdminRoleIndex = -1;
+  let verifyOwnerRegistered = false;
+  let apiJsonGuardIndex = -1;
+  let fallbackIndex = -1;
+
+  stack.forEach((layer, index) => {
+    if (layer.route && typeof layer.route.path === 'string') {
+      const routePath = layer.route.path;
+      const methods = Object.entries(layer.route.methods ?? {})
+        .filter(([, enabled]) => Boolean(enabled))
+        .map(([method]) => method.toUpperCase());
+
+      if (routePath.startsWith('/api')) {
+        apiRoutes.push({ index, methods, path: routePath });
+        if (routePath === '/api/admin/verify-admin-role') {
+          if (verifyAdminRoleIndex === -1) verifyAdminRoleIndex = index;
+        }
+        if (routePath === '/api/admin/auth/verify-owner') {
+          verifyOwnerRegistered = true;
+        }
+      }
+
+      if (routePath === '*' && fallbackIndex === -1) {
+        fallbackIndex = index;
+      }
+      return;
+    }
+
+    if (layer.name === 'apiJsonOnlyGuard' && apiJsonGuardIndex === -1) {
+      apiJsonGuardIndex = index;
+    }
+
+    if (
+      (layer.name === 'viteMiddleware' ||
+        layer.name === 'serveStatic' ||
+        layer.name === 'viteConnectMiddleware') &&
+      fallbackIndex === -1
+    ) {
+      fallbackIndex = index;
+    }
+  });
+
+  const verifyAdminRoleRegistered = verifyAdminRoleIndex !== -1;
+  const verifyAdminRoleReachableBeforeFallback =
+    verifyAdminRoleRegistered && (fallbackIndex === -1 || verifyAdminRoleIndex < fallbackIndex);
+  const apiJsonGuardBeforeFallback =
+    apiJsonGuardIndex !== -1 && (fallbackIndex === -1 || apiJsonGuardIndex < fallbackIndex);
+
+  return {
+    apiRoutes,
+    verifyAdminRoleRegistered,
+    verifyAdminRoleIndex,
+    verifyOwnerRegistered,
+    apiJsonGuardIndex,
+    fallbackIndex,
+    verifyAdminRoleReachableBeforeFallback,
+    apiJsonGuardBeforeFallback,
+  };
+}
+
+export function logApiRouteDiagnostics(
+  app: Express,
+  stage: 'pre-fallback' | 'post-fallback',
+): ApiRouteDiagnosticsReport {
+  const report = inspectRegisteredApiRoutes(app);
+  const formattedRoutes = report.apiRoutes.map(
+    (entry) => `[#${entry.index}] ${entry.methods.join(',')} ${entry.path}`,
+  );
+  console.info(
+    `[api-diagnostics:${stage}] Active API routes before index.html/SPA fallback (${formattedRoutes.length}):`,
+    formattedRoutes,
+  );
+  if (report.verifyAdminRoleReachableBeforeFallback) {
+    console.info(
+      `[api-diagnostics:${stage}] VERIFIED: /api/admin/verify-admin-role is registered at stack #${report.verifyAdminRoleIndex} and reachable before index.html fallback (fallbackIndex=${report.fallbackIndex}).`,
+    );
+  } else {
+    console.error(
+      `[api-diagnostics:${stage}] ERROR: /api/admin/verify-admin-role missing or after fallback (index=${report.verifyAdminRoleIndex}, fallbackIndex=${report.fallbackIndex}).`,
+    );
+  }
+  if (report.apiJsonGuardBeforeFallback) {
+    console.info(
+      `[api-diagnostics:${stage}] VERIFIED: /api/* JSON-only 404 guard (apiJsonOnlyGuard) active at stack #${report.apiJsonGuardIndex} before index.html fallback.`,
+    );
+  } else {
+    console.error(
+      `[api-diagnostics:${stage}] ERROR: /api/* JSON-only 404 guard missing or after fallback (guardIndex=${report.apiJsonGuardIndex}, fallbackIndex=${report.fallbackIndex}).`,
+    );
+  }
+  return report;
 }
 
 export async function startServer(): Promise<void> {
   const { app } = createBoutikaApiApp();
   const httpServer = http.createServer(app);
 
+  // Diagnostic explicite des routes API actives AVANT tout fallback Vite / index.html
+  logApiRouteDiagnostics(app, 'pre-fallback');
+
   if (process.env.NODE_ENV !== 'production') {
+    const rawViteApiBase = (process.env.VITE_API_BASE_URL || '').trim();
+    if (rawViteApiBase && !/^https?:\/\/[^/\s]+/i.test(rawViteApiBase)) {
+      console.warn(
+        '[api-config] WARNING: Ignoring invalid VITE_API_BASE_URL (must be an absolute http:// or https:// URL; falling back to same-origin /api/*). Check your Secrets/environment variables.',
+      );
+      process.env.VITE_API_BASE_URL = '';
+    }
     process.env.DISABLE_HMR = 'true';
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -610,11 +839,17 @@ export async function startServer(): Promise<void> {
     const indexPath = path.resolve(distDir, 'index.html');
     app.use(express.static(distDir));
     app.get('*', (req: Request, res: Response) => {
-      if (req.path.startsWith('/api')) {
-        res.status(404).json({
+      if (
+        req.path === '/api' ||
+        req.path.startsWith('/api/') ||
+        req.originalUrl.startsWith('/api/')
+      ) {
+        res.status(404).type('application/json').json({
           ok: false,
           authorized: false,
           code: 'API_ROUTE_NOT_FOUND',
+          method: req.method,
+          path: req.originalUrl,
           error: 'Route API introuvable.',
         });
         return;
@@ -625,6 +860,22 @@ export async function startServer(): Promise<void> {
         res.status(404).send('Build introuvable. Lancez npm run build.');
       }
     });
+  }
+
+  // Confirmation post-montage du fallback SPA que /api/admin/verify-admin-role et apiJsonOnlyGuard restent prioritaires
+  logApiRouteDiagnostics(app, 'post-fallback');
+
+  if (process.env.NODE_ENV === 'production') {
+    if (!process.env.ADMIN_SESSION_SECRET?.trim()) {
+      console.warn(
+        '[admin-security] WARNING: ADMIN_SESSION_SECRET is not set; using an ephemeral random HMAC key (active admin sessions will be invalidated on restart or across multiple instances).',
+      );
+    }
+    if (!process.env.ADMIN_MASTER_PASSCODE?.trim()) {
+      console.warn(
+        '[admin-security] WARNING: ADMIN_MASTER_PASSCODE is not set; falling back to local file .boutika-admin-security.json (non-shared/ephemeral on multi-instance or stateless hosts).',
+      );
+    }
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {

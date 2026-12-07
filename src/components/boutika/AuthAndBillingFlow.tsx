@@ -12,6 +12,9 @@ import { useDelayedValidation } from '../../hooks/useDelayedValidation';
 import { ValidationSpinner } from './ValidationSpinner';
 import { TrustCallout } from './ui/TrustPrimitives';
 
+import { auth } from '../../firebase';
+import { findExistingMerchantBoutiqueId } from '../../services/boutikaCloud';
+
 interface Props {
   initialStep: 'auth' | 'onboarding';
   initialAuthMode: 'register' | 'login';
@@ -22,6 +25,8 @@ interface Props {
   cloudUserName?: string | null;
   hasCloudBoutique?: boolean;
   cloudBoutiqueLoading?: boolean;
+  cloudBoutiqueError?: string | null;
+  onRetryCloudLookup?: () => void;
   cloudAuthBusy?: boolean;
   cloudAuthError?: string | null;
   onGoogleSignIn?: (emailHint?: string) => Promise<boolean>;
@@ -53,6 +58,8 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   cloudUserName = null,
   hasCloudBoutique = false,
   cloudBoutiqueLoading = false,
+  cloudBoutiqueError = null,
+  onRetryCloudLookup,
   cloudAuthBusy = false,
   cloudAuthError = null,
   onGoogleSignIn,
@@ -100,6 +107,10 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     'Crédit client',
   ]);
   const [currency, setCurrency] = useState(initialBoutique.currency || 'F CFA');
+
+  useEffect(() => {
+    setAuthMode(initialAuthMode);
+  }, [initialAuthMode]);
 
   useEffect(() => {
     if (cloudUserEmail && !googleEmailHint) {
@@ -154,9 +165,23 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     }
 
     await runWithMinDelay('identity-submit', async () => {
+      if (hasCloudBoutique) {
+        onLoginExisting();
+        return;
+      }
       if (!isCloudSignedIn && onGoogleSignIn) {
         const ok = await onGoogleSignIn(googleEmailHint);
         if (!ok) return;
+      }
+      const signedUid = auth.currentUser?.uid;
+      if (signedUid) {
+        const existingId = await findExistingMerchantBoutiqueId(signedUid);
+        if (existingId) {
+          // Boutique déjà existante sur ce compte Google : éviter la création d'un doublon
+          setAuthMode('login');
+          if (onRetryCloudLookup) onRetryCloudLookup();
+          return;
+        }
       }
       setStep('billing');
     });
@@ -284,13 +309,45 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       {onGoogleSignOut && (
                         <button
                           type="button"
-                          onClick={() => void onGoogleSignOut()}
+                          onClick={() => {
+                            setGoogleEmailHint('');
+                            void onGoogleSignOut();
+                          }}
                           className="py-2.5 px-3 min-h-[44px] text-xs font-semibold text-[#172B3A] bg-white border border-[#E1E8EF] hover:bg-[#F4F7FA] rounded-xl transition-colors"
                         >
                           Changer de compte
                         </button>
                       )}
                     </div>
+                  </div>
+                </TrustCallout>
+              )}
+
+              {isCloudSignedIn && cloudBoutiqueLoading && (
+                <div className="rounded-xl border border-[#C4D9EE] bg-[#EEF5FC] px-4 py-3 flex items-center gap-3 text-xs text-[#17324D]">
+                  <ValidationSpinner size="sm" />
+                  <div>
+                    <p className="font-semibold">Recherche de votre boutique Cloud…</p>
+                    <p className="text-[#617282]">
+                      Synchronisation sécurisée du compte <strong>{cloudUserEmail}</strong>.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {isCloudSignedIn && !cloudBoutiqueLoading && cloudBoutiqueError && (
+                <TrustCallout tone="danger" title="Erreur de synchronisation Cloud">
+                  <div className="space-y-2.5 text-xs">
+                    <p className="leading-relaxed">{cloudBoutiqueError}</p>
+                    {onRetryCloudLookup && (
+                      <button
+                        type="button"
+                        onClick={onRetryCloudLookup}
+                        className="px-3.5 py-2 min-h-[38px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-lg transition-colors"
+                      >
+                        Réessayer la recherche Cloud
+                      </button>
+                    )}
                   </div>
                 </TrustCallout>
               )}
@@ -333,7 +390,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       Retrouver ma boutique Cloud
                     </h1>
                     <p className="text-xs text-[#617282] leading-relaxed">
-                      Connectez le compte Google utilisé lors de votre inscription pour charger automatiquement votre boutique, vos produits et vos ventes.
+                      Connectez le compte Google utilisé lors de votre inscription pour charger automatiquement votre boutique, vos produits et vos ventes. Vous pouvez utiliser plusieurs téléphones en même temps sur le même compte avec synchronisation en temps réel.
                     </p>
                   </div>
 
@@ -343,19 +400,33 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     </TrustCallout>
                   )}
 
-                  {isCloudSignedIn && !cloudBoutiqueLoading && !hasCloudBoutique && (
+                  {isCloudSignedIn && !cloudBoutiqueLoading && !hasCloudBoutique && !cloudBoutiqueError && (
                     <TrustCallout tone="warning">
                       <div className="space-y-2 text-xs">
                         <p>
-                          Aucune boutique n’est encore créée pour <strong>{cloudUserEmail}</strong>.
+                          Aucune boutique Cloud n’a été trouvée pour <strong>{cloudUserEmail}</strong>.
                         </p>
-                        <button
-                          type="button"
-                          onClick={() => setAuthMode('register')}
-                          className="font-semibold text-[#2864A5] hover:underline"
-                        >
-                          Remplir mon identité pour créer ma boutique vierge →
-                        </button>
+                        <p className="text-[#617282] leading-relaxed">
+                          Vérifiez que vous utilisez bien la même adresse Gmail que lors de l’inscription. Si la boutique avait été créée hors ligne sans synchronisation Cloud sur un ancien téléphone, connectez Google sur l’ancien téléphone pour la sauvegarder d’abord.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-3 pt-1">
+                          {onRetryCloudLookup && (
+                            <button
+                              type="button"
+                              onClick={onRetryCloudLookup}
+                              className="px-3 py-1.5 text-xs font-semibold text-[#17324D] bg-white border border-[#E1E8EF] hover:bg-[#F4F7FA] rounded-lg transition-colors"
+                            >
+                              Réessayer la recherche
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setAuthMode('register')}
+                            className="font-semibold text-[#2864A5] hover:underline"
+                          >
+                            Créer ma boutique vierge →
+                          </button>
+                        </div>
                       </div>
                     </TrustCallout>
                   )}
@@ -381,7 +452,14 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     <button
                       type="button"
                       disabled={cloudAuthBusy}
-                      onClick={() => void onGoogleSignIn(googleEmailHint)}
+                      onClick={() => {
+                        const trimmedHint = googleEmailHint.trim();
+                        const sameAsCurrent =
+                          isCloudSignedIn &&
+                          cloudUserEmail &&
+                          trimmedHint.toLowerCase() === cloudUserEmail.trim().toLowerCase();
+                        void onGoogleSignIn(sameAsCurrent ? undefined : trimmedHint || undefined);
+                      }}
                       className="w-full py-3 px-4 min-h-[46px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
                     >
                       {cloudAuthBusy ? (

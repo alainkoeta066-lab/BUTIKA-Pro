@@ -136,5 +136,72 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud & erreurs popup',
     expect(formatAuthErrorFr({ code: 'permission-denied' })).toContain(
       'Permissions Firestore insuffisantes',
     );
+    expect(
+      formatAuthErrorFr({ code: 'auth/operation-not-supported-in-this-environment' }),
+    ).toContain('Chrome ou Safari');
+    expect(formatAuthErrorFr(new Error('Error 403: disallowed_useragent'))).toContain(
+      'Chrome ou Safari',
+    );
+  });
+
+  it('pickPrimaryBoutiqueDoc sélectionne la vraie boutique active et ignore un doublon vide', async () => {
+    const { pickPrimaryBoutiqueDoc } = await import('../boutikaCloud');
+    expect(pickPrimaryBoutiqueDoc([])).toBeNull();
+
+    const emptyNewer = {
+      id: 'btk-empty',
+      data: () => ({
+        boutiqueId: 'btk-empty',
+        salesCount: 0,
+        productsCount: 0,
+        subscriptionStatus: 'Actif',
+        createdAt: { seconds: 2000 },
+      }),
+    };
+    const realShop = {
+      id: 'btk-real',
+      data: () => ({
+        boutiqueId: 'btk-real',
+        salesCount: 12,
+        productsCount: 8,
+        subscriptionStatus: 'En attente de paiement',
+        createdAt: { seconds: 1000 },
+      }),
+    };
+    expect(pickPrimaryBoutiqueDoc([emptyNewer, realShop])?.id).toBe('btk-real');
+
+    const activeZero = {
+      id: 'btk-active',
+      data: () => ({
+        boutiqueId: 'btk-active',
+        salesCount: 0,
+        productsCount: 0,
+        subscriptionStatus: 'Actif',
+        createdAt: { seconds: 3000 },
+      }),
+    };
+    const pendingZero = {
+      id: 'btk-pending',
+      data: () => ({
+        boutiqueId: 'btk-pending',
+        salesCount: 0,
+        productsCount: 0,
+        subscriptionStatus: 'En attente de paiement',
+        createdAt: { seconds: 1000 },
+      }),
+    };
+    expect(pickPrimaryBoutiqueDoc([pendingZero, activeZero])?.id).toBe('btk-active');
+
+    const olderActive = {
+      id: 'btk-older',
+      data: () => ({
+        boutiqueId: 'btk-older',
+        salesCount: 0,
+        productsCount: 0,
+        subscriptionStatus: 'Actif',
+        createdAt: { seconds: 500 },
+      }),
+    };
+    expect(pickPrimaryBoutiqueDoc([activeZero, olderActive])?.id).toBe('btk-older');
   });
 });

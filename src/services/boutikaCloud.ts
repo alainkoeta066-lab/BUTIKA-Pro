@@ -12,6 +12,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   limit,
   onSnapshot,
   orderBy,
@@ -231,6 +232,12 @@ export function formatAuthErrorFr(error: unknown): string {
   }
   if (code.includes('web-storage-unsupported')) {
     return 'Le stockage du navigateur bloque la connexion Google (autorisez les cookies tiers ou quittez la navigation privée).';
+  }
+  if (
+    code.includes('operation-not-supported-in-this-environment') ||
+    (error instanceof Error && /disallowed_useragent/i.test(error.message))
+  ) {
+    return 'Ce navigateur intégré (WhatsApp, Facebook…) bloque la connexion Google. Ouvrez l’application dans Chrome ou Safari puis réessayez.';
   }
   if (code.includes('network-request-failed')) {
     return 'Réseau indisponible : vérifiez la connexion Internet avant de vous connecter au cloud.';
@@ -593,6 +600,7 @@ function mapDocToSubPayment(data: DocumentData): SubscriptionPayment {
 
 export interface MerchantCloudState {
   loading: boolean;
+  error?: string | null;
   boutique: BoutiqueProfile | null;
   subscription: SubscriptionRecord | null;
   subscriptionPayments: SubscriptionPayment[];
@@ -603,6 +611,68 @@ export interface MerchantCloudState {
   clients: BoutikaClient[];
   expenses: BoutikaExpense[];
   memories: BoutiqueMemoryEntry[];
+}
+
+function extractCreatedAtMillis(data: DocumentData): number {
+  const raw = data?.createdAt;
+  if (raw && typeof raw === 'object') {
+    if ('toMillis' in raw && typeof (raw as { toMillis?: unknown }).toMillis === 'function') {
+      return Number((raw as { toMillis: () => number }).toMillis()) || Number.MAX_SAFE_INTEGER;
+    }
+    if ('seconds' in raw && typeof (raw as { seconds?: unknown }).seconds === 'number') {
+      return (raw as { seconds: number }).seconds * 1000;
+    }
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  return Number.MAX_SAFE_INTEGER;
+}
+
+export function pickPrimaryBoutiqueDoc<T extends { data: () => DocumentData }>(
+  docs: readonly T[],
+): T | null {
+  if (docs.length === 0) return null;
+  if (docs.length === 1) return docs[0];
+  const scored = [...docs].sort((a, b) => {
+    const da = a.data() || {};
+    const dbData = b.data() || {};
+    const activityA =
+      (typeof da.salesCount === 'number' ? da.salesCount : 0) +
+      (typeof da.productsCount === 'number' ? da.productsCount : 0);
+    const activityB =
+      (typeof dbData.salesCount === 'number' ? dbData.salesCount : 0) +
+      (typeof dbData.productsCount === 'number' ? dbData.productsCount : 0);
+    if (activityB !== activityA) return activityB - activityA;
+
+    const activeA = da.subscriptionStatus === 'Actif' ? 1 : 0;
+    const activeB = dbData.subscriptionStatus === 'Actif' ? 1 : 0;
+    if (activeB !== activeA) return activeB - activeA;
+
+    return extractCreatedAtMillis(da) - extractCreatedAtMillis(dbData);
+  });
+  return scored[0] ?? null;
+}
+
+export async function findExistingMerchantBoutiqueId(ownerUid: string): Promise<string | null> {
+  const cleanUid = ownerUid.trim();
+  if (!cleanUid) return null;
+  const q = query(collection(db, 'boutiques'), where('ownerUid', '==', cleanUid));
+  try {
+    const serverSnap = await getDocsFromServer(q);
+    const primary = pickPrimaryBoutiqueDoc(serverSnap.docs);
+    if (!primary) return null;
+    const data = primary.data();
+    return asString(data.boutiqueId, primary.id) || null;
+  } catch {
+    try {
+      const snap = await getDocs(q);
+      const primary = pickPrimaryBoutiqueDoc(snap.docs);
+      if (!primary) return null;
+      const data = primary.data();
+      return asString(data.boutiqueId, primary.id) || null;
+    } catch {
+      return null;
+    }
+  }
 }
 
 export interface AdminCloudState {
@@ -620,6 +690,7 @@ export function subscribeMerchantCloudData(
 ): Unsubscribe {
   const current: MerchantCloudState = {
     loading: true,
+    error: null,
     boutique: null,
     subscription: null,
     subscriptionPayments: [],
@@ -633,9 +704,14 @@ export function subscribeMerchantCloudData(
   };
   let subUnsubs: Unsubscribe[] = [];
   let activeBoutiqueId: string | null = null;
+  let cancelled = false;
+  let serverConfirmed = false;
+  let serverProbeStarted = false;
 
   const emit = () => {
-    onUpdate({ ...current });
+    if (!cancelled) {
+      onUpdate({ ...current });
+    }
   };
 
   const clearSubListeners = () => {
@@ -643,136 +719,204 @@ export function subscribeMerchantCloudData(
     subUnsubs = [];
   };
 
+  const attachBoutiqueDoc = (docData: DocumentData) => {
+    const mapped = mapDocToBoutique(docData);
+    current.boutique = mapped.boutique;
+    current.subscription = mapped.subscription;
+    current.error = null;
+    current.loading = false;
+
+    if (activeBoutiqueId !== mapped.boutique.id) {
+      clearSubListeners();
+      activeBoutiqueId = mapped.boutique.id;
+      const bId = mapped.boutique.id;
+
+      const reportSubError = (err: unknown, path: string) => {
+        try {
+          handleFirestoreError(err, OperationType.LIST, path);
+        } catch {
+          // Déjà journalisé de manière structurée ; évite une exception non gérée qui couperait la synchro multi-appareils
+        }
+      };
+
+      subUnsubs.push(
+        onSnapshot(
+          query(collection(db, `boutiques/${bId}/products`), where('ownerUid', '==', ownerUid)),
+          (s) => {
+            current.products = s.docs.map((d) => mapDocToProduct(d.data()));
+            emit();
+          },
+          (err) => reportSubError(err, `boutiques/${bId}/products`),
+        ),
+        onSnapshot(
+          query(collection(db, `boutiques/${bId}/movements`), where('ownerUid', '==', ownerUid)),
+          (s) => {
+            current.movements = s.docs
+              .map((d) => mapDocToMovement(d.data()))
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            emit();
+          },
+          (err) => reportSubError(err, `boutiques/${bId}/movements`),
+        ),
+        onSnapshot(
+          query(collection(db, `boutiques/${bId}/sales`), where('ownerUid', '==', ownerUid)),
+          (s) => {
+            current.sales = s.docs
+              .map((d) => mapDocToSale(d.data()))
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            emit();
+          },
+          (err) => reportSubError(err, `boutiques/${bId}/sales`),
+        ),
+        onSnapshot(
+          query(collection(db, `boutiques/${bId}/orders`), where('ownerUid', '==', ownerUid)),
+          (s) => {
+            current.orders = s.docs
+              .map((d) => mapDocToOrder(d.data()))
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            emit();
+          },
+          (err) => reportSubError(err, `boutiques/${bId}/orders`),
+        ),
+        onSnapshot(
+          query(collection(db, `boutiques/${bId}/clients`), where('ownerUid', '==', ownerUid)),
+          (s) => {
+            current.clients = s.docs.map((d) => mapDocToClient(d.data()));
+            emit();
+          },
+          (err) => reportSubError(err, `boutiques/${bId}/clients`),
+        ),
+        onSnapshot(
+          query(collection(db, `boutiques/${bId}/expenses`), where('ownerUid', '==', ownerUid)),
+          (s) => {
+            current.expenses = s.docs
+              .map((d) => mapDocToExpense(d.data()))
+              .sort((a, b) => b.date.localeCompare(a.date));
+            emit();
+          },
+          (err) => reportSubError(err, `boutiques/${bId}/expenses`),
+        ),
+        onSnapshot(
+          query(collection(db, `boutiques/${bId}/memories`), where('ownerUid', '==', ownerUid)),
+          (s) => {
+            current.memories = s.docs.map((d) => mapDocToMemory(d.data()));
+            emit();
+          },
+          (err) => reportSubError(err, `boutiques/${bId}/memories`),
+        ),
+        onSnapshot(
+          query(
+            collection(db, `boutiques/${bId}/subscriptionPayments`),
+            where('ownerUid', '==', ownerUid),
+          ),
+          (s) => {
+            current.subscriptionPayments = s.docs
+              .map((d) => mapDocToSubPayment(d.data()))
+              .sort((a, b) => b.date.localeCompare(a.date));
+            emit();
+          },
+          (err) => reportSubError(err, `boutiques/${bId}/subscriptionPayments`),
+        ),
+      );
+    }
+
+    emit();
+  };
+
+  const applyEmptyConfirmed = () => {
+    clearSubListeners();
+    activeBoutiqueId = null;
+    current.loading = false;
+    current.error = null;
+    current.boutique = null;
+    current.subscription = null;
+    current.products = [];
+    current.movements = [];
+    current.sales = [];
+    current.orders = [];
+    current.clients = [];
+    current.expenses = [];
+    current.memories = [];
+    current.subscriptionPayments = [];
+    emit();
+  };
+
   const qBoutique = query(
     collection(db, 'boutiques'),
     where('ownerUid', '==', ownerUid),
-    limit(1),
   );
+
+  const runServerBoutiqueProbe = () => {
+    if (serverProbeStarted || cancelled) return;
+    serverProbeStarted = true;
+    void getDocsFromServer(qBoutique)
+      .then((serverSnap) => {
+        if (cancelled) return;
+        serverConfirmed = true;
+        const primary = pickPrimaryBoutiqueDoc(serverSnap.docs);
+        if (!primary) {
+          applyEmptyConfirmed();
+          return;
+        }
+        attachBoutiqueDoc(primary.data());
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isOffline =
+          msg.includes('the client is offline') ||
+          msg.includes('unavailable') ||
+          (typeof navigator !== 'undefined' && !navigator.onLine);
+        current.loading = false;
+        current.error = isOffline
+          ? 'Impossible de joindre le Cloud pour retrouver votre boutique. Vérifiez votre connexion internet puis appuyez sur « Réessayer ».'
+          : formatAuthErrorFr(err);
+        emit();
+      });
+  };
 
   const unsubBoutique = onSnapshot(
     qBoutique,
     (snap) => {
+      if (!snap.metadata.fromCache) {
+        serverConfirmed = true;
+      }
+
       if (snap.empty) {
-        clearSubListeners();
-        activeBoutiqueId = null;
-        current.loading = false;
-        current.boutique = null;
-        current.subscription = null;
-        current.products = [];
-        current.movements = [];
-        current.sales = [];
-        current.orders = [];
-        current.clients = [];
-        current.expenses = [];
-        current.memories = [];
-        current.subscriptionPayments = [];
-        emit();
+        // Sur un nouveau téléphone, le premier snapshot vient du cache local vide :
+        // attendre la réponse réelle du serveur avant d'afficher "Aucune boutique".
+        if (snap.metadata.fromCache && !serverConfirmed) {
+          current.loading = true;
+          current.error = null;
+          emit();
+          runServerBoutiqueProbe();
+          return;
+        }
+        applyEmptyConfirmed();
         return;
       }
 
-      const docSnap = snap.docs[0];
-      const mapped = mapDocToBoutique(docSnap.data());
-      current.boutique = mapped.boutique;
-      current.subscription = mapped.subscription;
-      current.loading = false;
-
-      if (activeBoutiqueId !== mapped.boutique.id) {
-        clearSubListeners();
-        activeBoutiqueId = mapped.boutique.id;
-        const bId = mapped.boutique.id;
-
-        subUnsubs.push(
-          onSnapshot(
-            query(collection(db, `boutiques/${bId}/products`), where('ownerUid', '==', ownerUid)),
-            (s) => {
-              current.products = s.docs.map((d) => mapDocToProduct(d.data()));
-              emit();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/products`),
-          ),
-          onSnapshot(
-            query(collection(db, `boutiques/${bId}/movements`), where('ownerUid', '==', ownerUid)),
-            (s) => {
-              current.movements = s.docs
-                .map((d) => mapDocToMovement(d.data()))
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-              emit();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/movements`),
-          ),
-          onSnapshot(
-            query(collection(db, `boutiques/${bId}/sales`), where('ownerUid', '==', ownerUid)),
-            (s) => {
-              current.sales = s.docs
-                .map((d) => mapDocToSale(d.data()))
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-              emit();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/sales`),
-          ),
-          onSnapshot(
-            query(collection(db, `boutiques/${bId}/orders`), where('ownerUid', '==', ownerUid)),
-            (s) => {
-              current.orders = s.docs
-                .map((d) => mapDocToOrder(d.data()))
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-              emit();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/orders`),
-          ),
-          onSnapshot(
-            query(collection(db, `boutiques/${bId}/clients`), where('ownerUid', '==', ownerUid)),
-            (s) => {
-              current.clients = s.docs.map((d) => mapDocToClient(d.data()));
-              emit();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/clients`),
-          ),
-          onSnapshot(
-            query(collection(db, `boutiques/${bId}/expenses`), where('ownerUid', '==', ownerUid)),
-            (s) => {
-              current.expenses = s.docs
-                .map((d) => mapDocToExpense(d.data()))
-                .sort((a, b) => b.date.localeCompare(a.date));
-              emit();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/expenses`),
-          ),
-          onSnapshot(
-            query(collection(db, `boutiques/${bId}/memories`), where('ownerUid', '==', ownerUid)),
-            (s) => {
-              current.memories = s.docs.map((d) => mapDocToMemory(d.data()));
-              emit();
-            },
-            (err) => handleFirestoreError(err, OperationType.LIST, `boutiques/${bId}/memories`),
-          ),
-          onSnapshot(
-            query(
-              collection(db, `boutiques/${bId}/subscriptionPayments`),
-              where('ownerUid', '==', ownerUid),
-            ),
-            (s) => {
-              current.subscriptionPayments = s.docs
-                .map((d) => mapDocToSubPayment(d.data()))
-                .sort((a, b) => b.date.localeCompare(a.date));
-              emit();
-            },
-            (err) =>
-              handleFirestoreError(
-                err,
-                OperationType.LIST,
-                `boutiques/${bId}/subscriptionPayments`,
-              ),
-          ),
-        );
+      const primary = pickPrimaryBoutiqueDoc(snap.docs);
+      if (!primary) {
+        applyEmptyConfirmed();
+        return;
       }
-
+      attachBoutiqueDoc(primary.data());
+    },
+    (err) => {
+      try {
+        handleFirestoreError(err, OperationType.LIST, 'boutiques');
+      } catch {
+        // Journalisé de manière structurée par handleFirestoreError ; on évite un blocage silencieux
+      }
+      current.loading = false;
+      current.error = formatAuthErrorFr(err);
       emit();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'boutiques'),
   );
 
   return () => {
+    cancelled = true;
     unsubBoutique();
     clearSubListeners();
   };
@@ -906,6 +1050,13 @@ export async function createCloudBoutique(params: {
   expirationDate: string;
 }): Promise<string> {
   const { user, boutiqueInput, plan, provider, startDate, expirationDate } = params;
+
+  // Empêche la création d'un doublon vide si ce compte Google possède déjà une boutique Cloud
+  const existingBoutiqueId = await findExistingMerchantBoutiqueId(user.uid);
+  if (existingBoutiqueId) {
+    return existingBoutiqueId;
+  }
+
   const cleanName = (boutiqueInput.name.trim() || 'Ma Boutique').slice(0, 120);
   const cleanOwner = (boutiqueInput.ownerName.trim() || user.displayName || 'Propriétaire').slice(0, 120);
   const rawPhone = boutiqueInput.phone.trim();

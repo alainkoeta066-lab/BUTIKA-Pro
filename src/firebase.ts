@@ -24,7 +24,7 @@ function createFirestoreInstance(): Firestore {
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId,
     );
@@ -33,7 +33,7 @@ function createFirestoreInstance(): Firestore {
       return initializeFirestore(
         app,
         {
-          experimentalForceLongPolling: true,
+          experimentalAutoDetectLongPolling: true,
         },
         firebaseConfig.firestoreDatabaseId,
       );
@@ -101,6 +101,49 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+async function isFirestoreConfigInvalid(): Promise<boolean> {
+  const projectId = (firebaseConfig.projectId || '').trim();
+  const apiKey = (firebaseConfig.apiKey || '').trim();
+  const databaseId = (firebaseConfig.firestoreDatabaseId || '(default)').trim();
+
+  if (!projectId || !apiKey || projectId === 'remixed-project-id') {
+    return true;
+  }
+
+  if (typeof fetch !== 'function') {
+    return false;
+  }
+
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+    try {
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/test/connection`;
+      const res = await fetch(url, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller?.signal,
+      });
+      if (res.status === 200 || res.status === 401 || res.status === 403) {
+        return false;
+      }
+      if (res.status === 400) {
+        return true;
+      }
+      if (res.status === 404) {
+        const body = await res.text().catch(() => '');
+        return !/document\b.*not found/i.test(body);
+      }
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch {
+    // Erreur réseau / mode hors-ligne réel : ne pas signaler une erreur de configuration Firebase
+    return false;
+  }
+}
+
 export async function testConnection(): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
@@ -135,7 +178,10 @@ export async function testConnection(): Promise<void> {
               finalError instanceof Error &&
               finalError.message.includes('the client is offline')
             ) {
-              console.error('Please check your Firebase configuration.');
+              const invalid = await isFirestoreConfigInvalid();
+              if (invalid) {
+                console.error('Please check your Firebase configuration.');
+              }
             }
           }
         }

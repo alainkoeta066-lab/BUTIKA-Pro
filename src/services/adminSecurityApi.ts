@@ -12,6 +12,9 @@ import type {
   PlatformUserRole,
 } from '../types/boutika';
 import type { AdminSecurityEvent } from '../utils/adminSecurityServer';
+import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
+
+export { resolveApiBaseUrl };
 
 export interface AdminRoleStatusResponse {
   ok: boolean;
@@ -83,14 +86,12 @@ export function isAdminSessionInvalidCode(code?: string): boolean {
   );
 }
 
-function resolveApiBaseUrl(): string {
-  const configured =
-    typeof import.meta !== 'undefined' &&
-    import.meta.env &&
-    typeof import.meta.env.VITE_API_BASE_URL === 'string'
-      ? import.meta.env.VITE_API_BASE_URL.trim()
-      : '';
-  return configured.replace(/\/+$/, '');
+
+function isNativeWebViewWithoutApiBase(url: string): boolean {
+  if (!url.startsWith('/')) return false;
+  if (typeof window === 'undefined' || !window.location) return false;
+  const protocol = String(window.location.protocol || '').toLowerCase();
+  return protocol === 'capacitor:' || protocol === 'file:';
 }
 
 async function getCurrentOwnerIdToken(forceRefresh = false): Promise<string | null> {
@@ -114,6 +115,35 @@ export async function parseStrictAdminJsonResponse<T extends Record<string, unkn
   res: Response,
 ): Promise<StrictJsonParseResult<T>> {
   const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
+
+  // Vérification impérative du Content-Type avant toute tentative de parsing JSON (jamais res.json() aveugle)
+  if (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
+    const hint =
+      res.status === 404
+        ? ' La route API backend (/api/admin/*) n’a pas répondu (vérifiez que le serveur Express à jour est démarré/redéployé, ou configurez VITE_API_BASE_URL si l’interface tourne en build statique/APK).'
+        : '';
+    return {
+      kind: 'html_error',
+      status: res.status,
+      code: 'INVALID_HTML_RESPONSE',
+      error: `Réponse serveur invalide (HTML reçu au lieu de JSON — HTTP ${res.status}) lors de la vérification du compte.${hint}`,
+    };
+  }
+
+  if (
+    contentType &&
+    !contentType.includes('application/json') &&
+    !contentType.includes('+json') &&
+    !contentType.includes('text/json')
+  ) {
+    return {
+      kind: 'invalid_json',
+      status: res.status,
+      code: 'INVALID_CONTENT_TYPE',
+      error: `Réponse serveur non JSON reçue (${contentType} — HTTP ${res.status}) lors de la vérification administrateur.`,
+    };
+  }
+
   let raw = '';
   try {
     raw = await res.text();
@@ -126,21 +156,16 @@ export async function parseStrictAdminJsonResponse<T extends Record<string, unkn
     };
   }
 
-  if (contentType.includes('text/html') || /^\s*(<!doctype|<html)/i.test(raw)) {
+  if (/^\s*(<!doctype|<html|<head|<body)/i.test(raw)) {
+    const hint =
+      res.status === 404
+        ? ' La route API backend (/api/admin/*) n’a pas répondu (serveur Express non démarré/redéployé ou VITE_API_BASE_URL manquant).'
+        : '';
     return {
       kind: 'html_error',
       status: res.status,
       code: 'INVALID_HTML_RESPONSE',
-      error: `Réponse serveur invalide (HTML reçu au lieu de JSON — HTTP ${res.status}) lors de la vérification du compte.`,
-    };
-  }
-
-  if (contentType && !contentType.includes('json')) {
-    return {
-      kind: 'invalid_json',
-      status: res.status,
-      code: 'INVALID_CONTENT_TYPE',
-      error: `Type de réponse serveur invalide (${contentType}, HTTP ${res.status}).`,
+      error: `Réponse serveur invalide (HTML reçu au lieu de JSON — HTTP ${res.status}) lors de la vérification du compte.${hint}`,
     };
   }
 
@@ -160,7 +185,7 @@ export async function parseStrictAdminJsonResponse<T extends Record<string, unkn
         kind: 'invalid_json',
         status: res.status,
         code: `INVALID_JSON_SHAPE_HTTP_${res.status}`,
-        error: `Format JSON contractuel invalide (HTTP ${res.status}).`,
+        error: `Format JSON contractuel invalide reçu du serveur (HTTP ${res.status}).`,
       };
     }
     return { kind: 'ok', data: parsed as T };
@@ -169,7 +194,7 @@ export async function parseStrictAdminJsonResponse<T extends Record<string, unkn
       kind: 'invalid_json',
       status: res.status,
       code: `INVALID_JSON_HTTP_${res.status}`,
-      error: `Réponse serveur non JSON (HTTP ${res.status}).`,
+      error: `Réponse serveur invalide : le contenu reçu n’est pas du JSON valide (HTTP ${res.status}).`,
     };
   }
 }
@@ -185,6 +210,16 @@ async function fetchWithTokenRetry<T extends Record<string, unknown>>(
   initBuilder: (idToken: string) => RequestInit,
   forceRefreshFirst = false,
 ): Promise<FetchOutcome<T>> {
+  if (isNativeWebViewWithoutApiBase(url)) {
+    return {
+      kind: 'parse_error',
+      status: 0,
+      code: 'API_BASE_URL_MISSING',
+      error:
+        'Configuration requise : VITE_API_BASE_URL est vide dans ce build natif/Capacitor. Définissez l’URL HTTPS du serveur Express puis reconstruisez l’application.',
+    };
+  }
+
   const initialToken = await getCurrentOwnerIdToken(forceRefreshFirst);
   if (!initialToken) return { kind: 'no_auth' };
 
@@ -206,6 +241,14 @@ async function fetchWithTokenRetry<T extends Record<string, unknown>>(
     }
 
     if (parsed.kind !== 'ok') {
+      if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+        console.warn('[admin-api] Réponse non JSON reçue', {
+          url,
+          status: res.status,
+          contentType: res.headers?.get?.('content-type') || 'none',
+          code: parsed.code,
+        });
+      }
       return {
         kind: 'parse_error',
         status: parsed.status,

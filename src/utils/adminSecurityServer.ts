@@ -588,14 +588,16 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
       verifiedVia.push('owner_uid_match');
     }
 
-    // Bloque explicitement tout rôle non-propriétaire qui tenterait d'usurper l'accès
+    // Bloque explicitement les employés (même si email/claim usurpé) et tout commerçant autre que le propriétaire vérifié
     const explicitNonOwnerClaim =
-      user.role === 'employee' || (user.role === 'merchant' && user.platformOwner !== true);
+      user.role === 'employee' ||
+      (user.role === 'merchant' && user.platformOwner !== true && !emailMatchesOwner);
 
+    // Verrouillage strict sur un compte Google propriétaire unique (e-mail vérifié obligatoire + UID si configuré)
     const authorized =
       !explicitNonOwnerClaim &&
-      uidMatchesEnv &&
-      (emailMatchesOwner || hasPlatformClaim || firestoreAdminVerified);
+      emailMatchesOwner &&
+      uidMatchesEnv;
 
     if (authorized) {
       return {

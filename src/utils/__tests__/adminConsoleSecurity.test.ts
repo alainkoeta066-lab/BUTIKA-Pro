@@ -721,4 +721,146 @@ describe('BOUTIKA AI — Suite des 12 tests de sécurité de la Console Admin Pr
     expect(statusAfter.statusCode).toBe(200);
     expect(statusAfter.body.passcodeConfigured).toBe(true);
   });
+
+  it('Test 14 : autorise le propriétaire vérifié cumulant role=merchant sans claim platformOwner, mais bloque tout autre merchant, employee (même platformOwner=true), email non vérifié et UID non conforme', async () => {
+    const dualTokens: Record<
+      string,
+      { uid: string; email: string; emailVerified: boolean; role?: string; platformOwner?: boolean }
+    > = {
+      'owner-merchant': {
+        uid: 'uid-owner-001',
+        email: 'alainkoeta066@gmail.com',
+        emailVerified: true,
+        role: 'merchant',
+      },
+      'owner-merchant-unverified': {
+        uid: 'uid-owner-001',
+        email: 'alainkoeta066@gmail.com',
+        emailVerified: false,
+        role: 'merchant',
+      },
+      'other-merchant': {
+        uid: 'uid-merchant-99',
+        email: 'autre.commercant@boutique.bf',
+        emailVerified: true,
+        role: 'merchant',
+      },
+      'employee-with-platform-claim': {
+        uid: 'uid-emp-99',
+        email: 'alainkoeta066@gmail.com',
+        emailVerified: true,
+        role: 'employee',
+        platformOwner: true,
+      },
+    };
+
+    const manager = createAdminSecurityManager({
+      verifyIdToken: async (token) => {
+        const u = dualTokens[token];
+        if (!u) throw new Error('Invalid token');
+        return u as unknown as Awaited<
+          ReturnType<Parameters<typeof createAdminSecurityManager>[0]['verifyIdToken']>
+        >;
+      },
+      ownerEmail: 'alainkoeta066@gmail.com',
+      sessionSecret: 'dual-role-test-secret',
+      stateFilePath: createTempStateFile(),
+    });
+
+    // 1. Propriétaire vérifié avec role='merchant' -> 200 platform_owner + setup/verify Code Maître
+    const ownerRoleRes = createMockRes();
+    await manager.handleRoleStatus(
+      { headers: { authorization: 'Bearer owner-merchant' }, body: {} },
+      ownerRoleRes,
+    );
+    expect(ownerRoleRes.statusCode).toBe(200);
+    expect(ownerRoleRes.body.authorized).toBe(true);
+    expect(ownerRoleRes.body.role).toBe('platform_owner');
+
+    const ownerStatusRes = createMockRes();
+    await manager.handleStatus(
+      { headers: { authorization: 'Bearer owner-merchant' }, body: {} },
+      ownerStatusRes,
+    );
+    expect(ownerStatusRes.statusCode).toBe(200);
+
+    const setupRes = createMockRes();
+    await manager.handleSetupPasscode(
+      { headers: { authorization: 'Bearer owner-merchant' }, body: { passcode: 'DualRole#2026' } },
+      setupRes,
+    );
+    expect(setupRes.statusCode).toBe(200);
+    expect(typeof setupRes.body.token).toBe('string');
+
+    // 2. Autre commerçant vérifié -> 403
+    const otherRes = createMockRes();
+    await manager.handleRoleStatus(
+      { headers: { authorization: 'Bearer other-merchant' }, body: {} },
+      otherRes,
+    );
+    expect(otherRes.statusCode).toBe(403);
+    expect(otherRes.body.authorized).toBe(false);
+
+    // 3. Employé même avec email propriétaire ET platformOwner=true -> 403
+    const empRes = createMockRes();
+    await manager.handleRoleStatus(
+      { headers: { authorization: 'Bearer employee-with-platform-claim' }, body: {} },
+      empRes,
+    );
+    expect(empRes.statusCode).toBe(403);
+    expect(empRes.body.authorized).toBe(false);
+
+    // 4. Propriétaire role='merchant' avec emailVerified=false -> 403 EMAIL_NOT_VERIFIED
+    const unverifiedRes = createMockRes();
+    await manager.handleStatus(
+      { headers: { authorization: 'Bearer owner-merchant-unverified' }, body: {} },
+      unverifiedRes,
+    );
+    expect(unverifiedRes.statusCode).toBe(403);
+    expect(unverifiedRes.body.code).toBe('EMAIL_NOT_VERIFIED');
+
+    // 5. ADMIN_OWNER_UID différent bloque même le propriétaire role='merchant'
+    const strictUidManager = createAdminSecurityManager({
+      verifyIdToken: async (token) => {
+        const u = dualTokens[token];
+        if (!u) throw new Error('Invalid token');
+        return u as unknown as Awaited<
+          ReturnType<Parameters<typeof createAdminSecurityManager>[0]['verifyIdToken']>
+        >;
+      },
+      ownerEmail: 'alainkoeta066@gmail.com',
+      ownerUid: 'uid-strict-expected',
+      sessionSecret: 'dual-role-uid-secret',
+      stateFilePath: createTempStateFile(),
+    });
+    const uidMismatchRes = createMockRes();
+    await strictUidManager.handleRoleStatus(
+      { headers: { authorization: 'Bearer owner-merchant' }, body: {} },
+      uidMismatchRes,
+    );
+    expect(uidMismatchRes.statusCode).toBe(403);
+    expect(uidMismatchRes.body.authorized).toBe(false);
+
+    // 6. Un autre e-mail Google est refusé même avec claim platformOwner=true ET document Firestore admins/{uid}
+    const secondAdminManager = createAdminSecurityManager({
+      verifyIdToken: async () => ({
+        uid: 'uid-second-admin',
+        email: 'autre.admin@gmail.com',
+        emailVerified: true,
+        role: 'platform_owner',
+        platformOwner: true,
+      }),
+      checkFirestoreAdminDoc: async () => true,
+      ownerEmail: 'alainkoeta066@gmail.com',
+      sessionSecret: 'single-owner-test-secret',
+      stateFilePath: createTempStateFile(),
+    });
+    const secondAdminRes = createMockRes();
+    await secondAdminManager.handleRoleStatus(
+      { headers: { authorization: 'Bearer second-admin' }, body: {} },
+      secondAdminRes,
+    );
+    expect(secondAdminRes.statusCode).toBe(403);
+    expect(secondAdminRes.body.authorized).toBe(false);
+  });
 });

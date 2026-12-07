@@ -285,8 +285,6 @@ export const BoutiqueSettingsView: React.FC<{
   onRestoreBackup?: (rawJson: string) => ParseBackupResult;
   notificationPermission?: NormalizedPermissionState;
   onRequestNotificationPermission?: () => void;
-  canAccessAdminConsole?: boolean;
-  onOpenAdminConsole?: () => void;
 }> = ({
   boutique,
   sessions,
@@ -331,8 +329,6 @@ export const BoutiqueSettingsView: React.FC<{
   onRestoreBackup,
   notificationPermission,
   onRequestNotificationPermission,
-  canAccessAdminConsole = false,
-  onOpenAdminConsole,
 }) => {
   const [form, setForm] = useState<BoutiqueProfile>(boutique);
   const [saved, setSaved] = useState(false);
@@ -858,38 +854,6 @@ export const BoutiqueSettingsView: React.FC<{
         </div>
       </section>
 
-      {/* Entrée Console d'Administration Privée — visible UNIQUEMENT après confirmation serveur du propriétaire */}
-      {canAccessAdminConsole && onOpenAdminConsole && (
-        <section
-          data-testid="settings-owner-admin-entry"
-          className="lg:col-span-12 rounded-xl border border-[#087E83]/40 bg-[#17324D] text-white p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-        >
-          <div className="flex items-start gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-[#087E83]/25 border border-[#087E83] text-[#7FD4D7] flex items-center justify-center shrink-0">
-              <Lock className="w-5 h-5" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-xs font-semibold uppercase tracking-wide text-[#7FD4D7]">
-                Propriétaire de la plateforme vérifié
-              </p>
-              <h2 className="text-base font-display font-bold text-white">
-                Console d’Administration Privée
-              </h2>
-              <p className="text-xs text-[#C6DAEE] leading-relaxed">
-                Supervisez les boutiques, journaux de sécurité, alertes de conformité et validations de paiements. Double authentification requise.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenAdminConsole}
-            className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] rounded-xl bg-[#087E83] hover:bg-[#06696D] text-white text-xs font-bold shrink-0 transition-colors"
-          >
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>Ouvrir la Console Admin</span>
-          </button>
-        </section>
-      )}
     </div>
   );
 };

@@ -218,8 +218,6 @@ interface Props {
   onEnableReminders?: () => void;
   onRequestNotificationPermission?: () => void;
   onDismissInAppReminder?: () => void;
-  canAccessAdminConsole?: boolean;
-  onOpenAdminConsole?: () => void;
 }
 
 const OPERATIONS_ITEMS: { id: MerchantSection; label: string; icon: React.ReactNode }[] = [
@@ -906,8 +904,6 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onRestoreBackup={props.onRestoreBackup}
                   notificationPermission={props.notificationPermission}
                   onRequestNotificationPermission={props.onRequestNotificationPermission}
-                  canAccessAdminConsole={props.canAccessAdminConsole}
-                  onOpenAdminConsole={props.onOpenAdminConsole}
                 />
               )}
               {section === 'subscription' && (

@@ -35,6 +35,8 @@ jobs:
         run: npm test
 
       - name: Construire le bundle web + vérifier compatibilité CSS Android
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: npm run build
 
       - name: Synchroniser Capacitor Android

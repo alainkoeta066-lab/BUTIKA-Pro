@@ -1,4 +1,5 @@
 import { auth } from '../firebase';
+import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 
 export interface ServerCapabilities {
   reachable: boolean;
@@ -18,15 +19,6 @@ export type WhatsAppCloudSendResult =
       error: string;
     };
 
-function resolveApiBaseUrl(): string {
-  const configured =
-    typeof import.meta !== 'undefined' &&
-    import.meta.env &&
-    typeof import.meta.env.VITE_API_BASE_URL === 'string'
-      ? import.meta.env.VITE_API_BASE_URL.trim()
-      : '';
-  return configured.replace(/\/+$/, '');
-}
 
 export function uint8ArrayToBase64(bytes: Uint8Array): string {
   let binary = '';

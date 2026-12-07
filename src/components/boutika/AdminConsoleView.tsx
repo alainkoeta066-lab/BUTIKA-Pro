@@ -12,15 +12,25 @@ import {
   History,
   KeyRound,
   Lock,
+  Plus,
   RefreshCw,
   Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Store,
+  Trash2,
   X,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
+import {
+  computeAdminOverviewMetrics,
+  filterAdminMerchants,
+  filterPlatformPayments,
+  summarizePlatformPayments,
+  type PaymentProviderFilter,
+  type PaymentStatusFilter,
+} from '../../utils/adminConsoleMetrics';
 import {
   fetchAdminBoutiqueDetail,
   fetchPlatformComplianceAudit,
@@ -87,6 +97,7 @@ interface Props {
   iamCapabilities?: AdminIamCapabilities;
   onLockAdmin: () => Promise<void>;
   onSessionInvalidated?: (reason?: string) => void;
+  onRefreshCloud?: () => void;
   onSaveCloudConfig?: (
     nextPlans?: SubscriptionPlan[],
     nextSettings?: AiPlatformSettings,
@@ -145,6 +156,7 @@ export const AdminConsoleView: React.FC<Props> = ({
   iamCapabilities,
   onLockAdmin,
   onSessionInvalidated,
+  onRefreshCloud,
   onSaveCloudConfig,
   liveAppRelease = null,
   onUpdatePlan,
@@ -157,6 +169,11 @@ export const AdminConsoleView: React.FC<Props> = ({
   const [tab, setTab] = useState<AdminTab>('overview');
   const [settingsForm, setSettingsForm] = useState<AiPlatformSettings>(platformSettings);
   const [formDirty, setFormDirty] = useState(false);
+  const [plansDraft, setPlansDraft] = useState<SubscriptionPlan[]>(plans);
+  const [plansDirty, setPlansDirty] = useState(false);
+  const [plansSavedNotice, setPlansSavedNotice] = useState<string | null>(null);
+  const [plansSaveError, setPlansSaveError] = useState<string | null>(null);
+  const [newFeatureByPlan, setNewFeatureByPlan] = useState<Record<string, string>>({});
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [copiedQuestions, setCopiedQuestions] = useState(false);
@@ -168,6 +185,19 @@ export const AdminConsoleView: React.FC<Props> = ({
   // Recherche & filtres boutiques
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | SubscriptionStatus>('ALL');
+  const [planFilter, setPlanFilter] = useState<string>('ALL');
+
+  // Recherche, filtres & confirmation paiements
+  const [paymentSearchTerm, setPaymentSearchTerm] = useState('');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<PaymentStatusFilter>('ALL');
+  const [paymentProviderFilter, setPaymentProviderFilter] = useState<PaymentProviderFilter>('ALL');
+  const [paymentConfirmTarget, setPaymentConfirmTarget] = useState<{
+    tx: PlatformPaymentRecord;
+    decision: 'approve' | 'reject';
+  } | null>(null);
+
+  // Confirmation explicite avant sauvegarde tarifs ou paramètres plateforme
+  const [configConfirmKind, setConfigConfirmKind] = useState<'plans' | 'settings' | null>(null);
 
   // Inspection approfondie & Audit global
   const [detailsByBoutiqueId, setDetailsByBoutiqueId] = useState<
@@ -242,6 +272,12 @@ export const AdminConsoleView: React.FC<Props> = ({
       setSettingsForm(platformSettings);
     }
   }, [platformSettings, formDirty]);
+
+  useEffect(() => {
+    if (!plansDirty) {
+      setPlansDraft(plans);
+    }
+  }, [plans, plansDirty]);
 
   const loadSecurityLog = useCallback(async () => {
     if (!adminSessionToken) return;
@@ -457,23 +493,37 @@ export const AdminConsoleView: React.FC<Props> = ({
     [merchants, detailsByBoutiqueId, platformPayments, unsupportedQuestions],
   );
 
-  const filteredMerchants = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    return merchants.filter((m) => {
-      if (statusFilter !== 'ALL' && m.status !== statusFilter) return false;
-      if (!q) return true;
-      return (
-        m.boutiqueName.toLowerCase().includes(q) ||
-        m.ownerName.toLowerCase().includes(q) ||
-        m.phone.toLowerCase().includes(q) ||
-        m.city.toLowerCase().includes(q) ||
-        m.boutiqueId.toLowerCase().includes(q) ||
-        (m.ownerEmail || '').toLowerCase().includes(q) ||
-        (m.ownerUid || '').toLowerCase().includes(q) ||
-        (m.category || '').toLowerCase().includes(q)
-      );
-    });
-  }, [merchants, searchTerm, statusFilter]);
+  const filteredMerchants = useMemo(
+    () =>
+      filterAdminMerchants({
+        merchants,
+        searchTerm,
+        statusFilter,
+        planFilter,
+      }),
+    [merchants, searchTerm, statusFilter, planFilter],
+  );
+
+  const filteredPayments = useMemo(
+    () =>
+      filterPlatformPayments({
+        payments: platformPayments,
+        searchTerm: paymentSearchTerm,
+        statusFilter: paymentStatusFilter,
+        providerFilter: paymentProviderFilter,
+      }),
+    [platformPayments, paymentSearchTerm, paymentStatusFilter, paymentProviderFilter],
+  );
+
+  const paymentTotals = useMemo(
+    () => summarizePlatformPayments(platformPayments),
+    [platformPayments],
+  );
+
+  const filteredPaymentTotals = useMemo(
+    () => summarizePlatformPayments(filteredPayments),
+    [filteredPayments],
+  );
 
   const filteredViolations = useMemo(() => {
     if (severityFilter === 'ALL') return complianceSummary.violations;
@@ -537,12 +587,116 @@ export const AdminConsoleView: React.FC<Props> = ({
     setSettingsForm((prev) => ({ ...prev, ...patch }));
   };
 
+  const handleResetSettingsDraft = () => {
+    setSettingsForm(platformSettings);
+    setFormDirty(false);
+    setPublishError(null);
+  };
+
+  const updatePlanDraftField = (planId: PlanId, patch: Partial<SubscriptionPlan>) => {
+    setPlansDirty(true);
+    setPlansSaveError(null);
+    setPlansSavedNotice(null);
+    setPlansDraft((prev) => prev.map((p) => (p.id === planId ? { ...p, ...patch } : p)));
+  };
+
+  const updatePlanFeatureAt = (planId: PlanId, index: number, value: string) => {
+    setPlansDirty(true);
+    setPlansSaveError(null);
+    setPlansDraft((prev) =>
+      prev.map((p) => {
+        if (p.id !== planId) return p;
+        const nextFeatures = [...p.features];
+        nextFeatures[index] = value;
+        return { ...p, features: nextFeatures };
+      }),
+    );
+  };
+
+  const addPlanFeature = (planId: PlanId) => {
+    const text = (newFeatureByPlan[planId] ?? '').trim();
+    if (!text) return;
+    setPlansDirty(true);
+    setPlansSaveError(null);
+    setPlansDraft((prev) =>
+      prev.map((p) => (p.id === planId ? { ...p, features: [...p.features, text] } : p)),
+    );
+    setNewFeatureByPlan((prev) => ({ ...prev, [planId]: '' }));
+  };
+
+  const removePlanFeature = (planId: PlanId, index: number) => {
+    setPlansDirty(true);
+    setPlansSaveError(null);
+    setPlansDraft((prev) =>
+      prev.map((p) => {
+        if (p.id !== planId) return p;
+        const nextFeatures = p.features.filter((_, i) => i !== index);
+        return { ...p, features: nextFeatures };
+      }),
+    );
+  };
+
+  const handleResetPlansDraft = () => {
+    setPlansDraft(plans);
+    setPlansDirty(false);
+    setPlansSaveError(null);
+    setPlansSavedNotice(null);
+  };
+
+  const sanitizedPlansDraft = useMemo(
+    () =>
+      plansDraft.map((p) => ({
+        ...p,
+        name: p.name.trim() || `Formule ${p.id}`,
+        tagline: p.tagline.trim(),
+        aiTier: p.aiTier.trim(),
+        priceFCFA: Math.max(0, Math.round(Number(p.priceFCFA) || 0)),
+        durationDays: Math.max(1, Math.round(Number(p.durationDays) || 1)),
+        maxBoutiques: Math.max(1, Math.round(Number(p.maxBoutiques) || 1)),
+        maxProducts: Math.max(1, Math.round(Number(p.maxProducts) || 1)),
+        aiDailyQuota: Math.max(1, Math.round(Number(p.aiDailyQuota ?? DEFAULT_DAILY_AI_QUOTAS[p.id]) || 1)),
+        aiMonthlyQuota: Math.max(0, Math.round(Number(p.aiMonthlyQuota) || 0)),
+        features: p.features.map((f) => f.trim()).filter((f) => f.length > 0),
+      })),
+    [plansDraft],
+  );
+
   const liveSafeUrl = sanitizeUpdateUrl(liveAppRelease?.apkDownloadUrl);
   const isLiveAlertActive = Boolean(
     liveAppRelease &&
       isUpdateAvailable(APP_VERSION, liveAppRelease.latestAppVersion) &&
       liveSafeUrl !== null,
   );
+
+  const handleSavePlansDraft = async () => {
+    if (isPending) return;
+    setPlansSaveError(null);
+    setPlansSavedNotice(null);
+
+    await runWithMinDelay('save-plans', async () => {
+      const nextPlans = sanitizedPlansDraft;
+      for (const plan of nextPlans) {
+        onUpdatePlan(plan.id, plan);
+      }
+
+      if (!isCloudAdmin || !onSaveCloudConfig) {
+        setPlansDirty(false);
+        setPlansSaveError('Session Cloud propriétaire requise.');
+        return;
+      }
+
+      try {
+        await onSaveCloudConfig(nextPlans, settingsForm);
+        setPlansDraft(nextPlans);
+        setPlansDirty(false);
+        setPlansSavedNotice('Formules, quotas et fonctionnalités enregistrés sur Firestore.');
+        await loadPlatformActivityAndAudit();
+        window.setTimeout(() => setPlansSavedNotice(null), 5000);
+      } catch (err) {
+        setPlansSaveError(formatAuthErrorFr(err));
+      }
+    });
+  };
 
   const handlePublishSettingsAndRelease = async () => {
     if (isPending) return;
@@ -563,6 +717,13 @@ export const AdminConsoleView: React.FC<Props> = ({
 
       const resolvedForm: AiPlatformSettings = {
         ...settingsForm,
+        retentionMonths: Math.min(120, Math.max(1, Math.round(Number(settingsForm.retentionMonths) || 24))),
+        maxSimultaneousSessions: Math.min(
+          20,
+          Math.max(1, Math.round(Number(settingsForm.maxSimultaneousSessions) || 2)),
+        ),
+        orangeMerchantCode: settingsForm.orangeMerchantCode.trim(),
+        moovPartnerId: settingsForm.moovPartnerId.trim(),
         latestAppVersion: evaluation.normalizedVersion,
         apkDownloadUrl: evaluation.normalizedUrl,
       };
@@ -577,13 +738,18 @@ export const AdminConsoleView: React.FC<Props> = ({
       }
 
       try {
-        await onSaveCloudConfig(plans, resolvedForm);
+        await onSaveCloudConfig(plansDirty ? sanitizedPlansDraft : plans, resolvedForm);
+        if (plansDirty) {
+          setPlansDraft(sanitizedPlansDraft);
+          setPlansDirty(false);
+        }
         setFormDirty(false);
         setSavedNotice(
           resolvedForm.apkDownloadUrl
             ? `Mise à jour v${resolvedForm.latestAppVersion} diffusée et configuration sauvegardée.`
-            : 'Configuration Cloud synchronisée avec succès.',
+            : 'Configuration générale synchronisée avec succès.',
         );
+        await loadPlatformActivityAndAudit();
         window.setTimeout(() => setSavedNotice(null), 5000);
       } catch (err) {
         setPublishError(formatAuthErrorFr(err));
@@ -681,25 +847,32 @@ export const AdminConsoleView: React.FC<Props> = ({
     });
   };
 
+  const overviewMetrics = useMemo(
+    () =>
+      computeAdminOverviewMetrics({
+        merchants,
+        payments: platformPayments,
+        plans: plansDraft,
+      }),
+    [merchants, platformPayments, plansDraft],
+  );
+
   const stats = useMemo(() => {
-    const active = merchants.filter((m) => m.status === 'Actif').length;
-    const suspended = merchants.filter((m) => m.status === 'Suspendu').length;
-    const expired = merchants.filter((m) => m.status === 'Expiré').length;
-    const pendingPay = platformPayments.filter((p) => p.status === 'En attente').length;
-    const monthlyRev = merchants
-      .filter((m) => m.status === 'Actif')
-      .reduce((a, m) => a + m.monthlyRevenueFCFA, 0);
     const criticalAlerts = complianceSummary.counts.critical + complianceSummary.counts.high;
     return {
-      totalBoutiques: merchants.length,
-      active,
-      suspended,
-      expired,
-      pendingPay,
-      monthlyRev,
+      totalBoutiques: overviewMetrics.totalBoutiques,
+      active: overviewMetrics.activeBoutiques,
+      suspended: overviewMetrics.suspendedBoutiques,
+      expired: overviewMetrics.expiredBoutiques,
+      pendingShops: overviewMetrics.pendingBoutiques,
+      activeSubscriptions: overviewMetrics.activeSubscriptionsCount,
+      confirmedPlatformRevenueFCFA: overviewMetrics.confirmedPlatformRevenueFCFA,
+      pendingPay: overviewMetrics.pendingPaymentsCount,
+      pendingPayAmountFCFA: overviewMetrics.pendingPaymentsRevenueFCFA,
+      monthlyRev: overviewMetrics.declaredMonthlyMerchantSalesFCFA,
       criticalAlerts,
     };
-  }, [merchants, platformPayments, complianceSummary.counts]);
+  }, [overviewMetrics, complianceSummary.counts]);
 
   const statusColor = (status: SubscriptionStatus): string => {
     if (status === 'Actif') return '#72D6A3';
@@ -870,6 +1043,22 @@ export const AdminConsoleView: React.FC<Props> = ({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
+              disabled={cloudLoading || eventsLoading}
+              onClick={() => {
+                onRefreshCloud?.();
+                void loadPlatformActivityAndAudit();
+                void loadSecurityLog();
+              }}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#3E648B] bg-[#102438] hover:bg-[#1E4163] text-[#D5E1EC] inline-flex items-center gap-2 disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-[#7FD4D7] ${cloudLoading || eventsLoading ? 'animate-spin' : ''}`}
+              />
+              <span>Actualiser Cloud</span>
+            </button>
+
+            <button
+              type="button"
               disabled={auditRunning || merchants.length === 0}
               onClick={() => void handleRunFullComplianceAudit()}
               className="min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#3E648B] bg-[#102438] hover:bg-[#1E4163] text-white inline-flex items-center gap-2 disabled:opacity-60"
@@ -889,20 +1078,20 @@ export const AdminConsoleView: React.FC<Props> = ({
               )}
             </button>
 
-            {onSaveCloudConfig && (
+            {onSaveCloudConfig && (plansDirty || formDirty) && (
               <button
                 type="button"
                 disabled={publishingConfig || isPending}
-                onClick={() => void handlePublishSettingsAndRelease()}
+                onClick={() => setConfigConfirmKind(plansDirty ? 'plans' : 'settings')}
                 className="min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#218653] hover:bg-[#1B6E44] text-white inline-flex items-center gap-2 disabled:opacity-65"
               >
-                {publishingConfig ? (
+                {publishingConfig || isPendingKey('save-plans') ? (
                   <>
                     <ValidationSpinner size="xs" />
                     <span>Publication…</span>
                   </>
                 ) : (
-                  <span>Synchroniser tarifs/config</span>
+                  <span>Enregistrer modifications</span>
                 )}
               </button>
             )}
@@ -912,23 +1101,30 @@ export const AdminConsoleView: React.FC<Props> = ({
         {/* VUE D'ENSEMBLE */}
         {tab === 'overview' && (
           <div className="space-y-6">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Indicateurs généraux */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-5 space-y-1.5">
                 <p className="text-xs text-[#C6DAEE]">Boutiques inscrites</p>
                 <p className="text-2xl sm:text-3xl font-display font-bold font-mono tabular-nums text-white">
                   {stats.totalBoutiques}
                 </p>
                 <p className="text-xs text-[#D5E1EC]">
-                  {stats.active} active(s) · {stats.suspended} suspendue(s)
+                  <span className="text-[#72D6A3] font-semibold">{stats.active} active(s)</span>
+                  {' · '}
+                  <span className="text-[#FAD4D4]">{stats.suspended} suspendue(s)</span>
+                  {stats.expired > 0 ? ` · ${stats.expired} expirée(s)` : ''}
                 </p>
               </div>
 
               <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-5 space-y-1.5">
-                <p className="text-xs text-[#C6DAEE]">CA mensuel déclaré (actives)</p>
+                <p className="text-xs text-[#C6DAEE]">Revenus plateforme confirmés</p>
                 <p className="text-2xl sm:text-3xl font-display font-bold font-mono tabular-nums text-[#72D6A3]">
-                  {formatFCFA(stats.monthlyRev)}
+                  {formatFCFA(stats.confirmedPlatformRevenueFCFA)}
                 </p>
-                <p className="text-xs text-[#D5E1EC]">{stats.expired} expirée(s)</p>
+                <p className="text-xs text-[#D5E1EC]">
+                  {stats.activeSubscriptions} abo. actif(s) · {overviewMetrics.confirmedPaymentsCount}{' '}
+                  paiement(s) confirmé(s)
+                </p>
               </div>
 
               <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-5 space-y-1.5">
@@ -936,31 +1132,153 @@ export const AdminConsoleView: React.FC<Props> = ({
                 <p className="text-2xl sm:text-3xl font-display font-bold font-mono tabular-nums text-[#F3C87D]">
                   {stats.pendingPay}
                 </p>
+                <p className="text-xs text-[#D5E1EC] font-mono tabular-nums">
+                  {formatFCFA(stats.pendingPayAmountFCFA)} à vérifier
+                </p>
                 <button
                   type="button"
                   onClick={() => setTab('payments')}
                   className="text-xs font-semibold text-[#7FD4D7] hover:underline"
                 >
-                  Ouvrir les paiements →
+                  Contrôler les paiements →
                 </button>
               </div>
 
               <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-5 space-y-1.5">
-                <p className="text-xs text-[#C6DAEE]">Violations détectées</p>
-                <p
-                  className="text-2xl sm:text-3xl font-display font-bold font-mono tabular-nums"
-                  style={{ color: stats.criticalAlerts > 0 ? '#FAD4D4' : '#72D6A3' }}
-                >
-                  {complianceSummary.counts.total}
+                <p className="text-xs text-[#C6DAEE]">Activité &amp; Conformité</p>
+                <p className="text-xl sm:text-2xl font-display font-bold font-mono tabular-nums text-white">
+                  {formatFCFA(stats.monthlyRev)}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setTab('compliance')}
-                  className="text-xs font-semibold text-[#7FD4D7] hover:underline"
-                >
-                  Voir le détail conformité →
-                </button>
+                <p className="text-xs text-[#D5E1EC]">
+                  {overviewMetrics.totalPlatformSalesCount} ventes · {overviewMetrics.totalCatalogProducts}{' '}
+                  produits ·{' '}
+                  <span style={{ color: stats.criticalAlerts > 0 ? '#FAD4D4' : '#72D6A3' }}>
+                    {complianceSummary.counts.total} alerte(s)
+                  </span>
+                </p>
               </div>
+            </div>
+
+            {/* Répartition des formules + Activité globale récente */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              <section className="lg:col-span-6 rounded-xl border border-[#25476B] bg-[#17324D] p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-display font-bold text-white">
+                      Répartition des formules &amp; abonnements
+                    </h2>
+                    <p className="text-xs text-[#C6DAEE]">
+                      Distribution réelle des boutiques et revenus confirmés par formule.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('plans')}
+                    className="text-xs font-semibold text-[#7FD4D7] hover:underline shrink-0"
+                  >
+                    Gérer les formules →
+                  </button>
+                </div>
+
+                {overviewMetrics.planDistribution.length === 0 ? (
+                  <p className="text-xs text-[#C6DAEE]">Aucune formule configurée.</p>
+                ) : (
+                  <div className="space-y-3.5">
+                    {overviewMetrics.planDistribution.map((item) => (
+                      <div key={item.planId} className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-white">
+                            {item.planName}{' '}
+                            <span className="font-mono text-[#9DB4CA]">
+                              ({formatFCFA(item.priceFCFA)})
+                            </span>
+                          </span>
+                          <span className="font-mono tabular-nums text-[#D5E1EC]">
+                            {item.totalShops} boutique(s) · {item.activeShops} active(s) ·{' '}
+                            <strong className="text-[#72D6A3]">
+                              {formatFCFA(item.confirmedRevenueFCFA)}
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="h-2.5 rounded-full bg-[#102438] border border-[#25476B] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${Math.max(item.totalShops > 0 ? 6 : 0, item.sharePct)}%`,
+                              backgroundColor: item.activeShops > 0 ? '#087E83' : '#3E648B',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="lg:col-span-6 rounded-xl border border-[#25476B] bg-[#17324D] p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-display font-bold text-white">
+                      Activité globale &amp; Audit récent
+                    </h2>
+                    <p className="text-xs text-[#C6DAEE]">
+                      Derniers événements système, paiements et actions d’administration.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('events')}
+                    className="text-xs font-semibold text-[#7FD4D7] hover:underline shrink-0"
+                  >
+                    Tout le journal →
+                  </button>
+                </div>
+
+                {eventsLoading ? (
+                  <div className="py-4 flex items-center gap-2 text-xs text-[#D5E1EC]">
+                    <ValidationSpinner size="xs" />
+                    <span>Chargement des journaux…</span>
+                  </div>
+                ) : platformEvents.length === 0 && auditLogs.length === 0 ? (
+                  <p className="text-xs text-[#C6DAEE]">
+                    Aucun événement système enregistré pour le moment.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-[#25476B] max-h-60 overflow-y-auto">
+                    {platformEvents.slice(0, 5).map((ev) => (
+                      <li key={ev.id} className="py-2 text-xs space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="font-mono font-bold"
+                            style={{ color: eventSeverityColor(ev.severity) }}
+                          >
+                            {ev.type}
+                          </span>
+                          <span className="font-mono text-[#9DB4CA]">
+                            {ev.createdAt.slice(0, 16).replace('T', ' ')}
+                          </span>
+                        </div>
+                        <p className="text-[#D5E1EC] truncate">
+                          {ev.boutiqueName} — {ev.message}
+                        </p>
+                      </li>
+                    ))}
+                    {auditLogs.slice(0, 3).map((lg) => (
+                      <li key={lg.id} className="py-2 text-xs space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-[#7FD4D7]">
+                            AUDIT · {lg.action}
+                          </span>
+                          <span className="font-mono text-[#9DB4CA]">
+                            {lg.createdAt.slice(0, 16).replace('T', ' ')}
+                          </span>
+                        </div>
+                        <p className="text-[#D5E1EC] truncate">{lg.detail}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
             </div>
 
             {/* Tableau rapide des boutiques */}
@@ -1131,7 +1449,7 @@ export const AdminConsoleView: React.FC<Props> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 sm:w-64">
+                <div className="relative flex-1 min-w-[210px] sm:w-64">
                   <Search className="w-4 h-4 text-[#9DB4CA] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -1142,6 +1460,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                   />
                 </div>
                 <select
+                  aria-label="Filtrer par statut"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as 'ALL' | SubscriptionStatus)}
                   className="min-h-[42px] px-3 py-2 text-xs rounded-xl border border-[#25476B] bg-[#17324D] text-white"
@@ -1152,6 +1471,22 @@ export const AdminConsoleView: React.FC<Props> = ({
                   <option value="Expiré">Expiré</option>
                   <option value="Suspendu">Suspendu</option>
                 </select>
+                <select
+                  aria-label="Filtrer par formule"
+                  value={planFilter}
+                  onChange={(e) => setPlanFilter(e.target.value)}
+                  className="min-h-[42px] px-3 py-2 text-xs rounded-xl border border-[#25476B] bg-[#17324D] text-white"
+                >
+                  <option value="ALL">Toutes formules</option>
+                  {plansDraft.map((pl) => (
+                    <option key={pl.id} value={pl.id}>
+                      {pl.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-xs font-mono text-[#9DB4CA] px-2">
+                  {filteredMerchants.length}/{merchants.length}
+                </span>
               </div>
             </div>
 
@@ -1690,13 +2025,98 @@ export const AdminConsoleView: React.FC<Props> = ({
         {/* PAIEMENTS */}
         {tab === 'payments' && (
           <div className="space-y-5">
-            <div>
-              <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
-                Contrôle des paiements d’abonnement
-              </h1>
-              <p className="text-xs text-[#C6DAEE]">
-                Vérifiez les références Mobile Money et activez ou refusez manuellement les demandes.
-              </p>
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
+                  Historique &amp; Contrôle des paiements
+                </h1>
+                <p className="text-xs text-[#C6DAEE]">
+                  Vérifiez les références Mobile Money, filtrez par opérateur ou statut et confirmez
+                  chaque décision.
+                </p>
+              </div>
+            </div>
+
+            {/* KPI Paiements */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-[#218653] bg-[#134E32] p-4 space-y-1">
+                <p className="text-xs text-[#D1FAE5]">Revenus confirmés (réels)</p>
+                <p className="text-lg sm:text-xl font-mono font-bold tabular-nums text-white">
+                  {formatFCFA(paymentTotals.confirmedRevenueFCFA)}
+                </p>
+                <p className="text-xs text-[#A7F3D0]">
+                  {paymentTotals.confirmedCount} transaction(s) validée(s)
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#B7791F] bg-[#452809] p-4 space-y-1">
+                <p className="text-xs text-[#F3C87D]">En attente de validation</p>
+                <p className="text-lg sm:text-xl font-mono font-bold tabular-nums text-white">
+                  {formatFCFA(paymentTotals.pendingAmountFCFA)}
+                </p>
+                <p className="text-xs text-[#F3C87D]">
+                  {paymentTotals.pendingCount} demande(s) en attente
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#C34242] bg-[#4A1818] p-4 space-y-1">
+                <p className="text-xs text-[#FAD4D4]">Refusés / Suspendus</p>
+                <p className="text-lg sm:text-xl font-mono font-bold tabular-nums text-white">
+                  {paymentTotals.refusedCount}
+                </p>
+                <p className="text-xs text-[#FAD4D4]">Exclus du revenu confirmé</p>
+              </div>
+              <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-4 space-y-1">
+                <p className="text-xs text-[#C6DAEE]">Affichés / Total</p>
+                <p className="text-lg sm:text-xl font-mono font-bold tabular-nums text-white">
+                  {filteredPayments.length} / {platformPayments.length}
+                </p>
+                <p className="text-xs text-[#9DB4CA] font-mono tabular-nums">
+                  {formatFCFA(filteredPaymentTotals.confirmedRevenueFCFA)} confirmé(s) sur filtre
+                </p>
+              </div>
+            </div>
+
+            {paymentTotals.demoExcludedCount > 0 && (
+              <div className="rounded-xl border border-[#2864A5] bg-[#173A63] px-4 py-2.5 text-xs text-[#B8D6F4]">
+                {paymentTotals.demoExcludedCount} écriture(s) marquée(s) « Confirmé (Démo) » sont
+                strictement exclues du chiffre d’affaires réel de la plateforme.
+              </div>
+            )}
+
+            {/* Filtres & recherche paiements */}
+            <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#9DB4CA] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={paymentSearchTerm}
+                  onChange={(e) => setPaymentSearchTerm(e.target.value)}
+                  placeholder="Référence, boutique, gérant, date..."
+                  className="w-full min-h-[40px] pl-9 pr-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white placeholder-[#9DB4CA] focus:outline-none focus:border-[#087E83]"
+                />
+              </div>
+              <select
+                aria-label="Filtrer par statut de paiement"
+                value={paymentStatusFilter}
+                onChange={(e) => setPaymentStatusFilter(e.target.value as PaymentStatusFilter)}
+                className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white"
+              >
+                <option value="ALL">Tous les statuts</option>
+                <option value="En attente">En attente</option>
+                <option value="Confirmé">Confirmé</option>
+                <option value="Refusé">Refusé</option>
+                <option value="Suspendu">Suspendu</option>
+              </select>
+              <select
+                aria-label="Filtrer par opérateur de paiement"
+                value={paymentProviderFilter}
+                onChange={(e) => setPaymentProviderFilter(e.target.value as PaymentProviderFilter)}
+                className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white"
+              >
+                <option value="ALL">Tous les opérateurs</option>
+                <option value="Orange Money">Orange Money</option>
+                <option value="Moov Money">Moov Money</option>
+                <option value="Agrégateur UEMOA">Agrégateur UEMOA</option>
+              </select>
             </div>
 
             {paymentActionNotice && (
@@ -1711,9 +2131,11 @@ export const AdminConsoleView: React.FC<Props> = ({
             )}
 
             <div className="rounded-xl border border-[#25476B] bg-[#17324D] overflow-hidden">
-              {platformPayments.length === 0 ? (
+              {filteredPayments.length === 0 ? (
                 <p className="p-6 text-xs text-center text-[#C6DAEE]">
-                  Aucun paiement soumis sur Firestore.
+                  {platformPayments.length === 0
+                    ? 'Aucun paiement enregistré sur Firestore pour le moment.'
+                    : 'Aucun paiement ne correspond aux filtres sélectionnés.'}
                 </p>
               ) : (
                 <div className="overflow-x-auto">
@@ -1721,7 +2143,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                     <thead>
                       <tr className="border-b border-[#25476B] bg-[#102438] text-[#7FD4D7] text-xs">
                         <th className="py-3 px-4 font-semibold">Date</th>
-                        <th className="py-3 px-4 font-semibold">Boutique</th>
+                        <th className="py-3 px-4 font-semibold">Boutique / Gérant</th>
                         <th className="py-3 px-4 font-semibold">Formule</th>
                         <th className="py-3 px-4 font-semibold">Opérateur</th>
                         <th className="py-3 px-4 font-semibold">Référence</th>
@@ -1731,13 +2153,16 @@ export const AdminConsoleView: React.FC<Props> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#25476B]">
-                      {platformPayments.map((tx) => {
+                      {filteredPayments.map((tx) => {
                         const isDup = duplicateReferences.has(tx.reference.trim().toUpperCase());
                         return (
-                          <tr key={tx.id}>
-                            <td className="py-3 px-4 font-mono text-[#9DB4CA]">{tx.date}</td>
-                            <td className="py-3 px-4 font-semibold text-white">
-                              {tx.boutiqueName}
+                          <tr key={tx.id} className="hover:bg-[#1E4163]">
+                            <td className="py-3 px-4 font-mono text-[#9DB4CA] whitespace-nowrap">
+                              {tx.date}
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="font-semibold text-white">{tx.boutiqueName}</p>
+                              <p className="text-[11px] text-[#9DB4CA]">{tx.ownerName}</p>
                             </td>
                             <td className="py-3 px-4 text-[#D5E1EC]">{tx.planName}</td>
                             <td className="py-3 px-4 text-[#D5E1EC]">{tx.provider}</td>
@@ -1749,13 +2174,15 @@ export const AdminConsoleView: React.FC<Props> = ({
                                 </span>
                               )}
                             </td>
-                            <td
-                              className="py-3 px-4 font-semibold"
-                              style={{ color: paymentStatusColor(tx.status) }}
-                            >
-                              {tx.status}
+                            <td className="py-3 px-4">
+                              <span
+                                className="inline-flex items-center px-2 py-0.5 rounded font-semibold border border-[#25476B] bg-[#102438]"
+                                style={{ color: paymentStatusColor(tx.status) }}
+                              >
+                                {tx.status}
+                              </span>
                             </td>
-                            <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-white">
+                            <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-white whitespace-nowrap">
                               {formatFCFA(tx.amountFCFA)}
                             </td>
                             <td className="py-3 px-4 text-right">
@@ -1764,7 +2191,9 @@ export const AdminConsoleView: React.FC<Props> = ({
                                   <button
                                     type="button"
                                     disabled={isPending}
-                                    onClick={() => void handlePaymentDecision(tx, 'approve')}
+                                    onClick={() =>
+                                      setPaymentConfirmTarget({ tx, decision: 'approve' })
+                                    }
                                     className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#218653] hover:bg-[#1B6E44] text-white font-semibold inline-flex items-center gap-1.5 disabled:opacity-65"
                                   >
                                     {isPendingKey(`payment-${tx.id}-approve`) ? (
@@ -1779,7 +2208,9 @@ export const AdminConsoleView: React.FC<Props> = ({
                                   <button
                                     type="button"
                                     disabled={isPending}
-                                    onClick={() => void handlePaymentDecision(tx, 'reject')}
+                                    onClick={() =>
+                                      setPaymentConfirmTarget({ tx, decision: 'reject' })
+                                    }
                                     className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#C34242] bg-[#4A1818] text-[#FAD4D4] font-semibold inline-flex items-center gap-1.5 disabled:opacity-65"
                                   >
                                     {isPendingKey(`payment-${tx.id}-reject`) ? (
@@ -1807,32 +2238,93 @@ export const AdminConsoleView: React.FC<Props> = ({
           </div>
         )}
 
-        {/* TARIFS */}
+        {/* FORMULES & TARIFS */}
         {tab === 'plans' && (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
-                  Formules &amp; Tarifs SaaS
+                  Gestion des formules &amp; abonnements
                 </h1>
                 <p className="text-xs text-[#C6DAEE]">
-                  Modifiez les montants ou quotas puis cliquez sur « Synchroniser tarifs/config ».
+                  Modifiez les prix, durées, quotas (boutiques, produits, ventes, IA) et
+                  fonctionnalités publiées sur la page publique et les espaces marchands.
                 </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {plansDirty && (
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={handleResetPlansDraft}
+                    className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#3E648B] bg-[#102438] hover:bg-[#1E4163] text-xs font-semibold text-[#D5E1EC]"
+                  >
+                    Annuler les modifications
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isPending || !plansDirty}
+                  onClick={() => setConfigConfirmKind('plans')}
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-[#218653] hover:bg-[#1B6E44] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2"
+                >
+                  {isPendingKey('save-plans') ? (
+                    <>
+                      <ValidationSpinner size="xs" />
+                      <span>Enregistrement…</span>
+                    </>
+                  ) : (
+                    <span>Enregistrer les formules</span>
+                  )}
+                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {plans.map((p) => (
+            {plansSavedNotice && (
+              <div className="rounded-xl border border-[#218653] bg-[#134E32] px-4 py-3 text-xs font-semibold text-[#D1FAE5]">
+                {plansSavedNotice}
+              </div>
+            )}
+            {plansSaveError && (
+              <div className="rounded-xl border border-[#C34242] bg-[#4A1818] px-4 py-3 text-xs font-semibold text-[#FAD4D4]">
+                {plansSaveError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {plansDraft.map((p) => (
                 <div
                   key={p.id}
                   className="rounded-xl border border-[#25476B] bg-[#17324D] p-5 space-y-4"
                 >
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-base font-display font-bold text-white">{p.name}</h2>
-                    <span className="text-xs font-mono text-[#9DB4CA]">ID: {p.id}</span>
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#25476B]">
+                    <div className="min-w-0 flex-1">
+                      <label className="block text-[11px] font-semibold text-[#7FD4D7] mb-1">
+                        Nom de la formule ({p.id})
+                      </label>
+                      <input
+                        type="text"
+                        value={p.name}
+                        onChange={(e) => updatePlanDraftField(p.id, { name: e.target.value })}
+                        className="w-full min-h-[40px] px-3 py-1.5 text-sm font-display font-bold rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                      />
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Description courte (tagline)
+                    </label>
+                    <input
+                      type="text"
+                      value={p.tagline}
+                      onChange={(e) => updatePlanDraftField(p.id, { tagline: e.target.value })}
+                      className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
                         Tarif (F CFA)
@@ -1843,9 +2335,11 @@ export const AdminConsoleView: React.FC<Props> = ({
                         step={500}
                         value={p.priceFCFA}
                         onChange={(e) =>
-                          onUpdatePlan(p.id, { priceFCFA: Math.max(0, Number(e.target.value) || 0) })
+                          updatePlanDraftField(p.id, {
+                            priceFCFA: Math.max(0, Number(e.target.value) || 0),
+                          })
                         }
-                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                        className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
                       />
                     </div>
                     <div>
@@ -1854,14 +2348,47 @@ export const AdminConsoleView: React.FC<Props> = ({
                       </label>
                       <input
                         type="number"
-                        min={0}
+                        min={1}
                         value={p.durationDays}
                         onChange={(e) =>
-                          onUpdatePlan(p.id, {
-                            durationDays: Math.max(0, Number(e.target.value) || 0),
+                          updatePlanDraftField(p.id, {
+                            durationDays: Math.max(1, Number(e.target.value) || 1),
                           })
                         }
-                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                        className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                        Max boutiques
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={p.maxBoutiques}
+                        onChange={(e) =>
+                          updatePlanDraftField(p.id, {
+                            maxBoutiques: Math.max(1, Number(e.target.value) || 1),
+                          })
+                        }
+                        className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                        Max produits
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        step={10}
+                        value={p.maxProducts}
+                        onChange={(e) =>
+                          updatePlanDraftField(p.id, {
+                            maxProducts: Math.max(1, Number(e.target.value) || 1),
+                          })
+                        }
+                        className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
                       />
                     </div>
                     <div>
@@ -1874,11 +2401,11 @@ export const AdminConsoleView: React.FC<Props> = ({
                         step={5}
                         value={p.aiDailyQuota ?? DEFAULT_DAILY_AI_QUOTAS[p.id]}
                         onChange={(e) =>
-                          onUpdatePlan(p.id, {
+                          updatePlanDraftField(p.id, {
                             aiDailyQuota: Math.max(1, Number(e.target.value) || 1),
                           })
                         }
-                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                        className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
                       />
                     </div>
                     <div>
@@ -1891,12 +2418,120 @@ export const AdminConsoleView: React.FC<Props> = ({
                         step={10}
                         value={p.aiMonthlyQuota}
                         onChange={(e) =>
-                          onUpdatePlan(p.id, {
+                          updatePlanDraftField(p.id, {
                             aiMonthlyQuota: Math.max(0, Number(e.target.value) || 0),
                           })
                         }
-                        className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                        className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
                       />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                        Ventes max / jour (0 = illimité)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={p.maxDailySales ?? 0}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value) || 0);
+                          updatePlanDraftField(p.id, {
+                            maxDailySales: val > 0 ? val : undefined,
+                          });
+                        }}
+                        className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                        Libellé niveau IA
+                      </label>
+                      <input
+                        type="text"
+                        value={p.aiTier}
+                        onChange={(e) => updatePlanDraftField(p.id, { aiTier: e.target.value })}
+                        className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-[#D5E1EC]">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={p.dashboardAccess}
+                        onChange={(e) =>
+                          updatePlanDraftField(p.id, { dashboardAccess: e.target.checked })
+                        }
+                        className="w-4 h-4 accent-[#087E83]"
+                      />
+                      <span>Accès tableau de bord autorisé</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(p.highlighted)}
+                        onChange={(e) =>
+                          updatePlanDraftField(p.id, { highlighted: e.target.checked })
+                        }
+                        className="w-4 h-4 accent-[#087E83]"
+                      />
+                      <span>Formule recommandée (mise en avant)</span>
+                    </label>
+                  </div>
+
+                  {/* Fonctionnalités incluses */}
+                  <div className="pt-3 border-t border-[#25476B] space-y-2.5">
+                    <p className="text-xs font-semibold text-[#7FD4D7]">
+                      Fonctionnalités affichées ({p.features.length})
+                    </p>
+                    <div className="space-y-2">
+                      {p.features.map((feat, idx) => (
+                        <div key={`${p.id}-feat-${idx}`} className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={feat}
+                            onChange={(e) => updatePlanFeatureAt(p.id, idx, e.target.value)}
+                            className="flex-1 min-h-[38px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removePlanFeature(p.id, idx)}
+                            aria-label="Supprimer la fonctionnalité"
+                            className="min-h-[38px] min-w-[38px] rounded-xl border border-[#C34242] bg-[#4A1818] text-[#FAD4D4] flex items-center justify-center shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={newFeatureByPlan[p.id] ?? ''}
+                        onChange={(e) =>
+                          setNewFeatureByPlan((prev) => ({ ...prev, [p.id]: e.target.value }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addPlanFeature(p.id);
+                          }
+                        }}
+                        placeholder="Ajouter une fonctionnalité à cette formule..."
+                        className="flex-1 min-h-[38px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white placeholder-[#9DB4CA]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addPlanFeature(p.id)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#087E83] hover:bg-[#06696D] text-white text-xs font-semibold inline-flex items-center gap-1 shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Ajouter</span>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1911,7 +2546,7 @@ export const AdminConsoleView: React.FC<Props> = ({
             <section className="lg:col-span-6 rounded-xl border border-[#25476B] bg-[#17324D] p-6 space-y-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-display font-bold text-white">
-                  Configuration Plateforme &amp; Diffusion APK
+                  Paramètres généraux &amp; Diffusion APK
                 </h2>
                 {savedNotice && (
                   <span className="text-xs font-semibold text-[#72D6A3] inline-flex items-center gap-1">
@@ -1952,15 +2587,22 @@ export const AdminConsoleView: React.FC<Props> = ({
               <div className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-[#7FD4D7] mb-1.5">
-                    Modèle IA
+                    Modèle IA par défaut
                   </label>
                   <select
                     value={settingsForm.selectedModel}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, selectedModel: e.target.value })
-                    }
+                    onChange={(e) => updateSettingsField({ selectedModel: e.target.value })}
                     className="w-full min-h-[42px] px-3 py-2 text-sm rounded-xl border border-[#25476B] bg-[#102438] text-white"
                   >
+                    {settingsForm.selectedModel &&
+                      settingsForm.selectedModel !==
+                        'gemini-2.5-flash (Recommandé · Économique — Phase 5)' &&
+                      settingsForm.selectedModel !==
+                        'gemini-2.5-pro (Analyse commerciale avancée — Phase 5)' && (
+                        <option value={settingsForm.selectedModel}>
+                          {settingsForm.selectedModel}
+                        </option>
+                      )}
                     <option value="gemini-2.5-flash (Recommandé · Économique — Phase 5)">
                       gemini-2.5-flash (Recommandé)
                     </option>
@@ -1972,6 +2614,54 @@ export const AdminConsoleView: React.FC<Props> = ({
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
+                    <label
+                      htmlFor="platform-retention-months"
+                      className="block text-xs font-semibold text-[#7FD4D7] mb-1.5"
+                    >
+                      Rétention données (mois)
+                    </label>
+                    <input
+                      id="platform-retention-months"
+                      type="number"
+                      min={1}
+                      max={120}
+                      value={settingsForm.retentionMonths}
+                      onChange={(e) =>
+                        updateSettingsField({
+                          retentionMonths: Math.min(120, Math.max(1, Number(e.target.value) || 1)),
+                        })
+                      }
+                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="platform-max-sessions"
+                      className="block text-xs font-semibold text-[#7FD4D7] mb-1.5"
+                    >
+                      Sessions simultanées max
+                    </label>
+                    <input
+                      id="platform-max-sessions"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={settingsForm.maxSimultaneousSessions}
+                      onChange={(e) =>
+                        updateSettingsField({
+                          maxSimultaneousSessions: Math.min(
+                            20,
+                            Math.max(1, Number(e.target.value) || 1),
+                          ),
+                        })
+                      }
+                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
                     <label className="block text-xs font-semibold text-[#7FD4D7] mb-1.5">
                       Code Orange Money
                     </label>
@@ -1979,7 +2669,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                       type="text"
                       value={settingsForm.orangeMerchantCode}
                       onChange={(e) =>
-                        setSettingsForm({ ...settingsForm, orangeMerchantCode: e.target.value })
+                        updateSettingsField({ orangeMerchantCode: e.target.value })
                       }
                       className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-[#25476B] bg-[#102438] text-white"
                     />
@@ -1991,9 +2681,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                     <input
                       type="text"
                       value={settingsForm.moovPartnerId}
-                      onChange={(e) =>
-                        setSettingsForm({ ...settingsForm, moovPartnerId: e.target.value })
-                      }
+                      onChange={(e) => updateSettingsField({ moovPartnerId: e.target.value })}
                       className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-[#25476B] bg-[#102438] text-white"
                     />
                   </div>
@@ -2039,21 +2727,33 @@ export const AdminConsoleView: React.FC<Props> = ({
                   />
                 </div>
 
-                <button
-                  type="button"
-                  disabled={publishingConfig || isPending}
-                  onClick={() => void handlePublishSettingsAndRelease()}
-                  className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[#087E83] hover:bg-[#06696D] text-white text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-65"
-                >
-                  {publishingConfig ? (
-                    <>
-                      <ValidationSpinner size="sm" />
-                      <span>Vérification &amp; publication…</span>
-                    </>
-                  ) : (
-                    <span>Publier configuration &amp; mise à jour</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {formDirty && (
+                    <button
+                      type="button"
+                      disabled={publishingConfig || isPending}
+                      onClick={handleResetSettingsDraft}
+                      className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#3E648B] bg-[#102438] hover:bg-[#1E4163] text-xs font-semibold text-[#D5E1EC]"
+                    >
+                      Réinitialiser
+                    </button>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    disabled={publishingConfig || isPending}
+                    onClick={() => setConfigConfirmKind('settings')}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#087E83] hover:bg-[#06696D] text-white text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-65"
+                  >
+                    {publishingConfig ? (
+                      <>
+                        <ValidationSpinner size="sm" />
+                        <span>Vérification &amp; publication…</span>
+                      </>
+                    ) : (
+                      <span>Enregistrer &amp; publier les paramètres</span>
+                    )}
+                  </button>
+                </div>
               </div>
             </section>
 
@@ -2333,6 +3033,182 @@ export const AdminConsoleView: React.FC<Props> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* MODALE DE CONFIRMATION PAIEMENT (VALIDATION OU REFUS) */}
+      {paymentConfirmTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(16, 36, 56, 0.84)' }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#25476B] bg-[#17324D] p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-display font-bold text-white">
+                  {paymentConfirmTarget.decision === 'approve'
+                    ? 'Confirmer la validation du paiement'
+                    : 'Confirmer le refus du paiement'}
+                </h2>
+                <p className="text-xs text-[#C6DAEE]">
+                  Boutique :{' '}
+                  <strong className="text-white">{paymentConfirmTarget.tx.boutiqueName}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaymentConfirmTarget(null)}
+                className="text-[#C6DAEE] hover:text-white"
+                aria-label="Fermer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-[#25476B] bg-[#102438] p-3.5 text-xs space-y-1">
+              <p className="text-[#D5E1EC]">
+                Référence :{' '}
+                <strong className="font-mono text-white">{paymentConfirmTarget.tx.reference}</strong>
+              </p>
+              <p className="text-[#D5E1EC]">
+                Opérateur : <strong className="text-white">{paymentConfirmTarget.tx.provider}</strong>
+              </p>
+              <p className="text-[#D5E1EC]">
+                Formule : <strong className="text-white">{paymentConfirmTarget.tx.planName}</strong>
+              </p>
+              <p className="text-[#72D6A3] font-mono font-bold tabular-nums">
+                Montant : {formatFCFA(paymentConfirmTarget.tx.amountFCFA)}
+              </p>
+            </div>
+
+            <p className="text-xs text-[#C6DAEE]">
+              {paymentConfirmTarget.decision === 'approve'
+                ? 'La validation activera automatiquement l’abonnement de cette boutique et enregistrera une trace dans le journal d’audit.'
+                : 'Le refus passera cette demande en statut « Refusé » sans activer l’abonnement et sera journalisé.'}
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPaymentConfirmTarget(null)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#3E648B] bg-[#102438] text-xs font-semibold text-[#D5E1EC]"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  const target = paymentConfirmTarget;
+                  setPaymentConfirmTarget(null);
+                  if (target) {
+                    void handlePaymentDecision(target.tx, target.decision);
+                  }
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-white"
+                style={{
+                  backgroundColor:
+                    paymentConfirmTarget.decision === 'approve' ? '#218653' : '#C34242',
+                }}
+              >
+                {paymentConfirmTarget.decision === 'approve'
+                  ? 'Valider et activer'
+                  : 'Confirmer le refus'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODALE DE CONFIRMATION SAUVEGARDE FORMULES OU PARAMÈTRES GÉNÉRAUX */}
+      {configConfirmKind && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(16, 36, 56, 0.84)' }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#25476B] bg-[#17324D] p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-display font-bold text-white">
+                  {configConfirmKind === 'plans'
+                    ? 'Confirmer l’enregistrement des formules'
+                    : 'Confirmer la publication des paramètres'}
+                </h2>
+                <p className="text-xs text-[#C6DAEE]">
+                  Ces modifications seront immédiatement appliquées et journalisées sur Firestore.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfigConfirmKind(null)}
+                className="text-[#C6DAEE] hover:text-white"
+                aria-label="Fermer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {configConfirmKind === 'plans' ? (
+              <div className="rounded-xl border border-[#25476B] bg-[#102438] p-3.5 text-xs space-y-1.5 max-h-48 overflow-y-auto">
+                {sanitizedPlansDraft.map((pl) => (
+                  <p key={pl.id} className="text-[#D5E1EC] font-mono">
+                    • {pl.name} : {formatFCFA(pl.priceFCFA)} / {pl.durationDays}j ·{' '}
+                    {pl.maxBoutiques} btq · {pl.maxProducts} prod · IA {pl.aiDailyQuota}/j
+                  </p>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[#25476B] bg-[#102438] p-3.5 text-xs space-y-1">
+                <p className="text-[#D5E1EC]">
+                  Modèle IA : <strong className="text-white">{settingsForm.selectedModel}</strong>
+                </p>
+                <p className="text-[#D5E1EC]">
+                  Rétention :{' '}
+                  <strong className="font-mono text-white">
+                    {settingsForm.retentionMonths} mois
+                  </strong>{' '}
+                  · Sessions max :{' '}
+                  <strong className="font-mono text-white">
+                    {settingsForm.maxSimultaneousSessions}
+                  </strong>
+                </p>
+                <p className="text-[#D5E1EC] font-mono">
+                  Orange Money : {settingsForm.orangeMerchantCode || '—'} · Moov :{' '}
+                  {settingsForm.moovPartnerId || '—'}
+                </p>
+                <p className="text-[#D5E1EC] font-mono">
+                  APK : v{settingsForm.latestAppVersion || APP_VERSION}{' '}
+                  {settingsForm.apkDownloadUrl ? '(lien HTTPS défini)' : '(sans lien)'}
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfigConfirmKind(null)}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-[#3E648B] bg-[#102438] text-xs font-semibold text-[#D5E1EC]"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => {
+                  const kind = configConfirmKind;
+                  setConfigConfirmKind(null);
+                  if (kind === 'plans') {
+                    void handleSavePlansDraft();
+                  } else {
+                    void handlePublishSettingsAndRelease();
+                  }
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#218653] hover:bg-[#1B6E44] text-xs font-bold text-white"
+              >
+                Confirmer et enregistrer
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

@@ -23,6 +23,7 @@ import {
   createCloudSale,
   deleteCloudMemory,
   deleteCloudProduct,
+  findExistingMerchantBoutiqueId,
   formatAuthErrorFr,
   importLocalShopToCloud,
   isPendingPromiseAssertionError,
@@ -661,6 +662,7 @@ export default function App() {
   const [merchantCloud, setMerchantCloud] = useState<MerchantCloudState>(emptyMerchantCloudState);
   const [lastCloudSyncedAt, setLastCloudSyncedAt] = useState<string | null>(null);
   const [adminCloud, setAdminCloud] = useState<AdminCloudState>(emptyAdminCloudState);
+  const [adminRefreshNonce, setAdminRefreshNonce] = useState(0);
   const [cloudConversations, setCloudConversations] = useState<AiConversationThread[]>([]);
   const [cloudUsageLogs, setCloudUsageLogs] = useState<AiUsageLogEntry[]>([]);
   const [appRelease, setAppRelease] = useState<AppReleaseInfo | null>(null);
@@ -704,14 +706,32 @@ export default function App() {
     };
   }, []);
 
+  const merchantUnsubRef = useRef<(() => void) | null>(null);
+
+  const startMerchantCloudSubscription = useCallback((uid: string) => {
+    if (merchantUnsubRef.current) {
+      merchantUnsubRef.current();
+      merchantUnsubRef.current = null;
+    }
+    setMerchantCloud((prev) => ({ ...prev, loading: true, error: null }));
+    merchantUnsubRef.current = subscribeMerchantCloudData(uid, (next) => {
+      setMerchantCloud(next);
+      if (!next.loading && next.boutique !== null) {
+        const now = new Date();
+        setLastCloudSyncedAt(
+          `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+        );
+      }
+    });
+  }, []);
+
   useEffect(() => {
-    let unsubMerchant: (() => void) | null = null;
     let unsubPublicConfig: (() => void) | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, (user) => {
-      if (unsubMerchant) {
-        unsubMerchant();
-        unsubMerchant = null;
+      if (merchantUnsubRef.current) {
+        merchantUnsubRef.current();
+        merchantUnsubRef.current = null;
       }
       if (unsubPublicConfig) {
         unsubPublicConfig();
@@ -731,16 +751,7 @@ export default function App() {
         return;
       }
 
-      setMerchantCloud((prev) => ({ ...prev, loading: true }));
-      unsubMerchant = subscribeMerchantCloudData(user.uid, (next) => {
-        setMerchantCloud(next);
-        if (!next.loading && next.boutique !== null) {
-          const now = new Date();
-          setLastCloudSyncedAt(
-            `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
-          );
-        }
-      });
+      startMerchantCloudSubscription(user.uid);
 
       if (user.emailVerified) {
         unsubPublicConfig = subscribePublicPlatformConfig((cfg) => {
@@ -756,10 +767,19 @@ export default function App() {
 
     return () => {
       unsubAuth();
-      if (unsubMerchant) unsubMerchant();
+      if (merchantUnsubRef.current) {
+        merchantUnsubRef.current();
+        merchantUnsubRef.current = null;
+      }
       if (unsubPublicConfig) unsubPublicConfig();
     };
-  }, []);
+  }, [startMerchantCloudSubscription]);
+
+  const handleRetryMerchantCloudLookup = useCallback(() => {
+    const uid = (firebaseUser ?? auth.currentUser)?.uid;
+    if (!uid) return;
+    startMerchantCloudSubscription(uid);
+  }, [firebaseUser, startMerchantCloudSubscription]);
 
   // Vérification autoritaire côté serveur du rôle plateforme propriétaire (aucune décision purement frontend par e-mail)
   useEffect(() => {
@@ -863,7 +883,7 @@ export default function App() {
     return () => {
       unsubAdmin();
     };
-  }, [firebaseUser, isCloudAdmin, surface, adminSession]);
+  }, [firebaseUser, isCloudAdmin, surface, adminSession, adminRefreshNonce]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -1797,7 +1817,7 @@ export default function App() {
         setAdminSession(null);
       }
       await signOutCloud();
-      if (surface !== 'admin') {
+      if (surface !== 'admin' && surface !== 'auth' && surface !== 'onboarding') {
         safeSave(ENTRY_PREF_KEY, {
           surface: 'public',
           mode: 'local',
@@ -1838,48 +1858,56 @@ export default function App() {
     const rawExp = addDaysIso(plan.durationDays || 30);
     const exp = plan.id === 'decouverte' ? clampTrialExpirationDate(start, rawExp) : rawExp;
 
-    if (firebaseUser) {
+    const activeUser = firebaseUser ?? auth.currentUser;
+    if (activeUser) {
       setCloudAuthError(null);
       try {
-        if (merchantCloud.boutique) {
-          await updateCloudBoutiqueProfile(
-            { ...params.boutique, id: merchantCloud.boutique.id },
-            computeBoutiqueMetrics(activeSales, activeProducts),
-          );
-        } else {
-          const createdId = await createCloudBoutique({
-            user: firebaseUser,
-            boutiqueInput: {
-              name: params.boutique.name,
-              logoPreset: params.boutique.logoPreset,
-              ownerName: params.boutique.ownerName,
-              phone: params.boutique.phone,
-              city: params.boutique.city,
-              address: params.boutique.address,
-              openingHours: params.boutique.openingHours,
-              category: params.boutique.category,
-              acceptedPayments: params.boutique.acceptedPayments,
-              currency: params.boutique.currency,
-            },
-            plan,
-            provider: params.provider,
-            startDate: start,
-            expirationDate: exp,
-          });
-          void postPlatformEvent({
-            boutiqueId: createdId,
-            boutiqueName: params.boutique.name,
-            type: 'shop_created',
-            severity: 'info',
-            message: `Nouvelle boutique créée (${plan.name})`,
-          });
+        const existingCloudId =
+          merchantCloud.boutique?.id ?? (await findExistingMerchantBoutiqueId(activeUser.uid));
+        if (existingCloudId) {
+          // Ce compte Google possède déjà une boutique Cloud : on la rouvre sans créer de doublon
+          if (merchantCloud.boutique && merchantCloud.boutique.id === existingCloudId) {
+            await updateCloudBoutiqueProfile(
+              { ...params.boutique, id: merchantCloud.boutique.id },
+              computeBoutiqueMetrics(activeSales, activeProducts),
+            );
+          }
+          safeRemove(DEMO_STORAGE_KEY);
+          enterMerchantSurface('cloud');
+          return;
         }
+        const createdId = await createCloudBoutique({
+          user: activeUser,
+          boutiqueInput: {
+            name: params.boutique.name,
+            logoPreset: params.boutique.logoPreset,
+            ownerName: params.boutique.ownerName,
+            phone: params.boutique.phone,
+            city: params.boutique.city,
+            address: params.boutique.address,
+            openingHours: params.boutique.openingHours,
+            category: params.boutique.category,
+            acceptedPayments: params.boutique.acceptedPayments,
+            currency: params.boutique.currency,
+          },
+          plan,
+          provider: params.provider,
+          startDate: start,
+          expirationDate: exp,
+        });
+        void postPlatformEvent({
+          boutiqueId: createdId,
+          boutiqueName: params.boutique.name,
+          type: 'shop_created',
+          severity: 'info',
+          message: `Nouvelle boutique créée (${plan.name})`,
+        });
         safeRemove(DEMO_STORAGE_KEY);
         setOwnerProfile({
           fullName: params.boutique.ownerName,
           whatsappPhone: params.boutique.phone,
           secondaryPhone: '',
-          email: firebaseUser.email || '',
+          email: activeUser.email || '',
           notes: '',
           passwordHash: null,
           passwordSalt: null,
@@ -3034,6 +3062,9 @@ export default function App() {
     }
     const plansToSave = nextPlans ?? plans;
     const settingsToSave = nextSettings ?? platformSettings;
+    if (nextPlans) {
+      setPlans(nextPlans);
+    }
     if (nextSettings) {
       setPlatformSettings(nextSettings);
     }
@@ -3092,9 +3123,11 @@ export default function App() {
       const plan = plans.find((p) => p.id === activeSubscription.planId) || plans[0];
       const start = activeSubscription.startDate || todayDate();
       const exp = activeSubscription.expirationDate || addDaysIso(plan.durationDays || 2);
+      const existingCloudId =
+        merchantCloud.boutique?.id ?? (await findExistingMerchantBoutiqueId(user.uid));
       const result = await importLocalShopToCloud({
         user,
-        existingCloudBoutiqueId: merchantCloud.boutique?.id ?? null,
+        existingCloudBoutiqueId: existingCloudId,
         boutique: activeBoutique,
         plan,
         provider: 'Orange Money',
@@ -3166,6 +3199,8 @@ export default function App() {
           cloudUserName={firebaseUser?.displayName ?? null}
           hasCloudBoutique={Boolean(merchantCloud.boutique)}
           cloudBoutiqueLoading={firebaseUser !== null && merchantCloud.loading}
+          cloudBoutiqueError={merchantCloud.error ?? null}
+          onRetryCloudLookup={firebaseUser ? handleRetryMerchantCloudLookup : undefined}
           cloudAuthBusy={cloudAuthBusy}
           cloudAuthError={cloudAuthError}
           onGoogleSignIn={handleGoogleSignIn}
@@ -3390,8 +3425,6 @@ export default function App() {
             onEnableReminders={handleEnableReminders}
             onRequestNotificationPermission={() => void handleRequestNotificationPermission()}
             onDismissInAppReminder={() => setInAppReminderVisible(false)}
-            canAccessAdminConsole={isCloudAdmin}
-            onOpenAdminConsole={isCloudAdmin ? openAdminPortal : undefined}
           />
         )}
 
@@ -3485,6 +3518,7 @@ export default function App() {
             iamCapabilities={serverAdminAuth.iamCapabilities}
             onLockAdmin={handleLockAdminConsole}
             onSessionInvalidated={handleAdminSessionInvalidated}
+            onRefreshCloud={() => setAdminRefreshNonce((n) => n + 1)}
             onSaveCloudConfig={handleSaveCloudConfig}
             liveAppRelease={appRelease}
             onUpdatePlan={handleUpdatePlan}

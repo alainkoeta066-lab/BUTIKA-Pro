@@ -5,8 +5,27 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+function sanitizeViteApiBaseUrl(raw: string | undefined): string {
+  const trimmed = (raw || '').trim();
+  if (!/^https?:\/\//i.test(trimmed)) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) {
+      return '';
+    }
+    if (parsed.username || parsed.password) return '';
+    return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return '';
+  }
+}
+
 export default defineConfig(() => {
+  const safeApiBaseUrl = sanitizeViteApiBaseUrl(process.env.VITE_API_BASE_URL);
   return {
+    define: {
+      'import.meta.env.VITE_API_BASE_URL': JSON.stringify(safeApiBaseUrl),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -115,6 +134,14 @@ export default defineConfig(() => {
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+    preview: {
+      proxy: {
+        '/api': {
+          target: `http://127.0.0.1:${process.env.PORT || 3000}`,
+          changeOrigin: true,
+        },
+      },
     },
     build: {
       cssTarget: 'chrome100',

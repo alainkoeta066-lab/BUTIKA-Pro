@@ -2,6 +2,7 @@ import { auth } from '../firebase';
 import type { ShopSnapshot } from './shopTools/types';
 import type { AssistantHistoryTurn } from '../utils/assistantContext';
 import type { TokenUsageSummary } from '../utils/assistantSecurity';
+import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 
 export type OnlineAssistantResult =
   | {
@@ -13,15 +14,6 @@ export type OnlineAssistantResult =
     }
   | { ok: false; error: string; requiresGoogleAuth?: boolean };
 
-function resolveApiBaseUrl(): string {
-  const configured =
-    typeof import.meta !== 'undefined' &&
-    import.meta.env &&
-    typeof import.meta.env.VITE_API_BASE_URL === 'string'
-      ? import.meta.env.VITE_API_BASE_URL.trim()
-      : '';
-  return configured.replace(/\/+$/, '');
-}
 
 export async function askShopGeminiAssistant(params: {
   query: string;

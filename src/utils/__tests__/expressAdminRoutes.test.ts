@@ -4,7 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createBoutikaApiApp } from '../../../server';
+import {
+  createBoutikaApiApp,
+  inspectRegisteredApiRoutes,
+  logApiRouteDiagnostics,
+  verifyFirebaseIdTokenWithSafeFallback,
+} from '../../../server';
 import { parseStrictAdminJsonResponse } from '../../services/adminSecurityApi';
 
 const tempFiles: string[] = [];
@@ -131,7 +136,7 @@ describe('BOUTIKA AI — Tests Express réels & Contrôle Admin (HTTP 200, Sessi
     expect(jsonPost.code).toBe('ADMIN_API_ROUTE_NOT_FOUND');
   });
 
-  it('rejette explicitement une réponse HTML même avec HTTP 200 côté client', async () => {
+  it('rejette explicitement une réponse HTML (HTTP 200 ou HTTP 404) et tout Content-Type non JSON côté client', async () => {
     const htmlRes = new Response('<!doctype html><html><body>SPA</body></html>', {
       status: 200,
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
@@ -141,6 +146,29 @@ describe('BOUTIKA AI — Tests Express réels & Contrôle Admin (HTTP 200, Sessi
     if (parsed.kind === 'html_error') {
       expect(parsed.code).toBe('INVALID_HTML_RESPONSE');
       expect(parsed.error).toContain('HTML');
+    }
+
+    const html404Res = new Response('<!doctype html><html><body>Cannot POST /api/admin/auth/verify-owner</body></html>', {
+      status: 404,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+    const parsed404 = await parseStrictAdminJsonResponse(html404Res);
+    expect(parsed404.kind).toBe('html_error');
+    if (parsed404.kind === 'html_error') {
+      expect(parsed404.code).toBe('INVALID_HTML_RESPONSE');
+      expect(parsed404.error).toContain('HTTP 404');
+      expect(parsed404.error).toContain('VITE_API_BASE_URL');
+    }
+
+    const plainRes = new Response('Not JSON plain text', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+    const parsedPlain = await parseStrictAdminJsonResponse(plainRes);
+    expect(parsedPlain.kind).toBe('invalid_json');
+    if (parsedPlain.kind === 'invalid_json') {
+      expect(parsedPlain.code).toBe('INVALID_CONTENT_TYPE');
+      expect(parsedPlain.error).toContain('non JSON');
     }
 
     vi.resetModules();
@@ -414,5 +442,283 @@ describe('BOUTIKA AI — Tests Express réels & Contrôle Admin (HTTP 200, Sessi
       body: JSON.stringify({ passcode: 'NouveauCode#2026' }),
     });
     expect(newCodeLogin.status).toBe(200);
+  });
+
+  it('valide verifyFirebaseIdTokenWithSafeFallback même si checkRevoked=true échoue (auth/internal-error / identitytoolkit) tout en bloquant jetons expirés et révoqués', async () => {
+    let revocationFlag: boolean | null = null;
+    const mockAuthSandbox = {
+      verifyIdToken: vi.fn(async (_token: string, checkRevoked?: boolean) => {
+        if (checkRevoked) {
+          const err = new Error(
+            '//console.developers.google.com/apis/api/identitytoolkit.googleapis.com/overview?project=142585068757',
+          ) as Error & { code?: string };
+          err.code = 'auth/internal-error';
+          throw err;
+        }
+        return {
+          uid: 'uid-owner-real',
+          email: 'alainkoeta066@gmail.com',
+          email_verified: true,
+        } as never;
+      }),
+    };
+
+    const user = await verifyFirebaseIdTokenWithSafeFallback(mockAuthSandbox, 'valid-jwt', {
+      shouldProbeRevocation: true,
+      onRevocationStatus: (ok) => {
+        revocationFlag = ok;
+      },
+    });
+    expect(user.uid).toBe('uid-owner-real');
+    expect(user.email).toBe('alainkoeta066@gmail.com');
+    expect(user.emailVerified).toBe(true);
+    expect(revocationFlag).toBe(false);
+
+    // Un jeton réellement expiré/invalide échoue dès l'étape 1 (verifyIdToken(false))
+    const mockAuthExpired = {
+      verifyIdToken: vi.fn(async () => {
+        const err = new Error('Firebase ID token has expired.') as Error & { code?: string };
+        err.code = 'auth/id-token-expired';
+        throw err;
+      }),
+    };
+    await expect(verifyFirebaseIdTokenWithSafeFallback(mockAuthExpired, 'expired-jwt')).rejects.toThrow(
+      /expired/i,
+    );
+    expect(mockAuthExpired.verifyIdToken).toHaveBeenCalledTimes(1);
+
+    // Un jeton explicitement révoqué reste rejeté en TOKEN_REVOKED
+    const mockAuthRevoked = {
+      verifyIdToken: vi.fn(async (_token: string, checkRevoked?: boolean) => {
+        if (checkRevoked) {
+          const err = new Error('Token revoked') as Error & { code?: string };
+          err.code = 'auth/id-token-revoked';
+          throw err;
+        }
+        return {
+          uid: 'uid-owner-real',
+          email: 'alainkoeta066@gmail.com',
+          email_verified: true,
+        } as never;
+      }),
+    };
+    await expect(
+      verifyFirebaseIdTokenWithSafeFallback(mockAuthRevoked, 'revoked-jwt'),
+    ).rejects.toMatchObject({ code: 'TOKEN_REVOKED' });
+  });
+
+  it('diagnostique toutes les routes API actives avant le fallback index.html et vérifie /api/admin/verify-admin-role + JSON 404 sur /api/*', async () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      const { app } = createBoutikaApiApp({
+        disableFirestoreRest: true,
+        verifyIdToken: async (token) => {
+          if (token === 'owner-token') {
+            return {
+              uid: 'uid-owner-diag',
+              email: 'alainkoeta066@gmail.com',
+              emailVerified: true,
+            };
+          }
+          if (token === 'merchant-token') {
+            return {
+              uid: 'uid-merchant-diag',
+              email: 'boutique@bf.com',
+              emailVerified: true,
+              role: 'merchant',
+            };
+          }
+          throw new Error('Invalid token');
+        },
+        adminSecurityOptions: {
+          envPasscode: 'PassAdmin#2026',
+          sessionSecret: 'diag-secret-hmac',
+          stateFilePath: createTempStateFile(),
+        },
+      });
+
+      // Simule un fallback SPA index.html monté après les routes API comme en production
+      app.get('*', (_req, res) => {
+        res.status(200).type('text/html').send('<!doctype html><html><body>SPA</body></html>');
+      });
+
+      const report = inspectRegisteredApiRoutes(app);
+      expect(report.verifyAdminRoleRegistered).toBe(true);
+      expect(report.verifyOwnerRegistered).toBe(true);
+      expect(report.fallbackIndex).toBeGreaterThan(-1);
+      expect(report.verifyAdminRoleIndex).toBeLessThan(report.fallbackIndex);
+      expect(report.verifyAdminRoleReachableBeforeFallback).toBe(true);
+      expect(report.apiJsonGuardBeforeFallback).toBe(true);
+      expect(report.apiRoutes.some((r) => r.path === '/api/admin/verify-admin-role')).toBe(true);
+
+      logApiRouteDiagnostics(app, 'post-fallback');
+      expect(
+        infoSpy.mock.calls.some((args) =>
+          String(args[0]).includes('VERIFIED: /api/admin/verify-admin-role is registered'),
+        ),
+      ).toBe(true);
+
+      const server = http.createServer(app);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      activeServers.push(server);
+      const port = (server.address() as AddressInfo).port;
+      const baseUrl = `http://127.0.0.1:${port}`;
+
+      // 1. /api/admin/verify-admin-role atteignable et autoritaire avant index.html
+      const ownerRes = await fetch(`${baseUrl}/api/admin/verify-admin-role`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer owner-token',
+        },
+        body: '{}',
+      });
+      expect(ownerRes.status).toBe(200);
+      expect(ownerRes.headers.get('content-type')).toContain('application/json');
+      expect(((await ownerRes.json()) as Record<string, unknown>).authorized).toBe(true);
+
+      const merchantRes = await fetch(`${baseUrl}/api/admin/verify-admin-role`, {
+        method: 'GET',
+        headers: { Authorization: 'Bearer merchant-token' },
+      });
+      expect(merchantRes.status).toBe(403);
+      expect(merchantRes.headers.get('content-type')).toContain('application/json');
+      expect(((await merchantRes.json()) as Record<string, unknown>).authorized).toBe(false);
+
+      // 2. Toute route /api/* inconnue renvoie un objet JSON 404, jamais HTML
+      const unknownApiGet = await fetch(`${baseUrl}/api/route-inconnue-test`, { method: 'GET' });
+      expect(unknownApiGet.status).toBe(404);
+      expect(unknownApiGet.headers.get('content-type')).toContain('application/json');
+      const unknownJson = (await unknownApiGet.json()) as Record<string, unknown>;
+      expect(unknownJson.ok).toBe(false);
+      expect(unknownJson.code).toBe('API_ROUTE_NOT_FOUND');
+
+      // 3. Une route frontend non-API continue bien à recevoir le fallback HTML
+      const spaRes = await fetch(`${baseUrl}/admin`, { method: 'GET' });
+      expect(spaRes.status).toBe(200);
+      expect(spaRes.headers.get('content-type')).toContain('text/html');
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
+
+  it('autorise via HTTP Express le propriétaire avec role=merchant, refuse employee/autre merchant et renvoie 503 JSON sur FIREBASE_CONFIG_MISSING', async () => {
+    const { app } = createBoutikaApiApp({
+      disableFirestoreRest: true,
+      verifyIdToken: async (token) => {
+        if (token === 'owner-merchant-jwt') {
+          return {
+            uid: 'uid-owner-dual',
+            email: 'alainkoeta066@gmail.com',
+            emailVerified: true,
+            role: 'merchant',
+          };
+        }
+        if (token === 'missing-config-jwt') {
+          const err = new Error('FIREBASE_CONFIG_MISSING') as Error & { code?: string };
+          err.code = 'FIREBASE_CONFIG_MISSING';
+          throw err;
+        }
+        throw new Error('Invalid token');
+      },
+      adminSecurityOptions: {
+        ownerEmail: 'alainkoeta066@gmail.com',
+        sessionSecret: 'dual-express-secret',
+        stateFilePath: createTempStateFile(),
+      },
+    });
+
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    activeServers.push(server);
+    const port = (server.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    // 1. verify-owner -> 200 JSON platform_owner
+    const verifyRes = await fetch(`${baseUrl}/api/admin/auth/verify-owner`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer owner-merchant-jwt',
+      },
+      body: '{}',
+    });
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.headers.get('content-type')).toContain('application/json');
+    const verifyJson = (await verifyRes.json()) as Record<string, unknown>;
+    expect(verifyJson.authorized).toBe(true);
+    expect(verifyJson.role).toBe('platform_owner');
+
+    // 2. status -> 200 JSON
+    const statusRes = await fetch(`${baseUrl}/api/admin/auth/status`, {
+      headers: { Authorization: 'Bearer owner-merchant-jwt' },
+    });
+    expect(statusRes.status).toBe(200);
+    expect(((await statusRes.json()) as Record<string, unknown>).passcodeConfigured).toBe(false);
+
+    // 3. setup-passcode -> 200 JSON avec session HMAC
+    const setupRes = await fetch(`${baseUrl}/api/admin/auth/setup-passcode`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer owner-merchant-jwt',
+      },
+      body: JSON.stringify({ passcode: 'OwnerDual#2026' }),
+    });
+    expect(setupRes.status).toBe(200);
+    expect(typeof ((await setupRes.json()) as Record<string, unknown>).token).toBe('string');
+
+    // 4. FIREBASE_CONFIG_MISSING -> 503 JSON (jamais HTML)
+    const cfgRes = await fetch(`${baseUrl}/api/admin/auth/verify-owner`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer missing-config-jwt',
+      },
+      body: '{}',
+    });
+    expect(cfgRes.status).toBe(503);
+    expect(cfgRes.headers.get('content-type')).toContain('application/json');
+    expect(((await cfgRes.json()) as Record<string, unknown>).code).toBe('FIREBASE_CONFIG_MISSING');
+  });
+
+  it('retourne API_BASE_URL_MISSING en WebView Capacitor lorsque VITE_API_BASE_URL est vide', async () => {
+    vi.resetModules();
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      location: { protocol: 'capacitor:', origin: 'capacitor://localhost' },
+    };
+    try {
+      const { verifyServerAdminRole, resolveApiBaseUrl } = await import(
+        '../../services/adminSecurityApi'
+      );
+      expect(resolveApiBaseUrl()).toBe('');
+      const res = await verifyServerAdminRole();
+      expect(res.ok).toBe(false);
+      expect(res.authorized).toBe(false);
+      expect(res.code).toBe('API_BASE_URL_MISSING');
+      expect(res.error).toContain('VITE_API_BASE_URL');
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
+      }
+      vi.resetModules();
+    }
+  });
+
+  it('ignore toute valeur VITE_API_BASE_URL non-URL (ex: clé saisie par erreur) et conserve uniquement les URLs http/https valides', async () => {
+    const { normalizeApiBaseUrl } = await import('../../utils/apiBaseUrl');
+    expect(normalizeApiBaseUrl('')).toBe('');
+    expect(normalizeApiBaseUrl('   ')).toBe('');
+    expect(normalizeApiBaseUrl('some-api-key-without-protocol')).toBe('');
+    expect(normalizeApiBaseUrl('javascript:alert(1)')).toBe('');
+    expect(normalizeApiBaseUrl('https://user:pass@api.example.com')).toBe('');
+    expect(normalizeApiBaseUrl('https://api.example.com/')).toBe('https://api.example.com');
+    expect(normalizeApiBaseUrl('https://api.example.com/backend///')).toBe(
+      'https://api.example.com/backend',
+    );
+    expect(normalizeApiBaseUrl('http://localhost:3000/')).toBe('http://localhost:3000');
   });
 });
