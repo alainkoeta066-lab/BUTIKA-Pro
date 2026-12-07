@@ -15,6 +15,86 @@ import { TrustCallout } from './ui/TrustPrimitives';
 import { auth } from '../../firebase';
 import { findExistingMerchantBoutiqueId } from '../../services/boutikaCloud';
 
+export const PENDING_GOOGLE_AUTH_DRAFT_KEY = 'boutika-pending-google-auth-v1';
+const DRAFT_MAX_AGE_MS = 15 * 60 * 1000;
+
+export interface PendingGoogleAuthDraft {
+  authMode: 'register' | 'login';
+  step: 'auth' | 'billing' | 'onboarding';
+  planId: PlanId;
+  provider?: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
+  fullName?: string;
+  phone?: string;
+  city?: string;
+  googleEmailHint?: string;
+  boutiqueName?: string;
+  logoPreset?: BoutiqueProfile['logoPreset'];
+  ownerName?: string;
+  boutiquePhone?: string;
+  address?: string;
+  openingHours?: string;
+  category?: string;
+  acceptedPayments?: PaymentMethodBF[];
+  currency?: string;
+  savedAt: number;
+}
+
+export function loadPendingGoogleAuthDraft(): PendingGoogleAuthDraft | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_GOOGLE_AUTH_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingGoogleAuthDraft> | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    if (typeof parsed.savedAt !== 'number' || Date.now() - parsed.savedAt > DRAFT_MAX_AGE_MS) {
+      window.sessionStorage.removeItem(PENDING_GOOGLE_AUTH_DRAFT_KEY);
+      return null;
+    }
+    const mode = parsed.authMode === 'login' ? 'login' : 'register';
+    const step =
+      parsed.step === 'billing' || parsed.step === 'onboarding' ? parsed.step : 'auth';
+    const planId: PlanId =
+      parsed.planId === 'standard' ||
+      parsed.planId === 'premium' ||
+      parsed.planId === 'business'
+        ? parsed.planId
+        : 'decouverte';
+    return {
+      ...parsed,
+      authMode: mode,
+      step,
+      planId,
+      savedAt: parsed.savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingGoogleAuthDraft(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(PENDING_GOOGLE_AUTH_DRAFT_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+function savePendingGoogleAuthDraft(draft: PendingGoogleAuthDraft): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.setItem(PENDING_GOOGLE_AUTH_DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // Ignore si sessionStorage est restreint
+  }
+}
+
+function sanitizeOptionalEmailHint(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) ? trimmed : undefined;
+}
+
 interface Props {
   initialStep: 'auth' | 'onboarding';
   initialAuthMode: 'register' | 'login';
@@ -69,48 +149,82 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   onLoginExisting,
 }) => {
   const isCloudSignedIn = Boolean(cloudUserEmail);
-  const [step, setStep] = useState<'auth' | 'billing' | 'onboarding'>(initialStep);
-  const [authMode, setAuthMode] = useState<'register' | 'login'>(initialAuthMode);
+  const [initialDraft] = useState<PendingGoogleAuthDraft | null>(() => loadPendingGoogleAuthDraft());
+  const [step, setStep] = useState<'auth' | 'billing' | 'onboarding'>(
+    initialDraft?.step ?? initialStep,
+  );
+  const [authMode, setAuthMode] = useState<'register' | 'login'>(
+    initialDraft?.authMode ?? initialAuthMode,
+  );
   const [identityError, setIdentityError] = useState<string | null>(null);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
   const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
   const submittingOnboarding = isPendingKey('onboarding-submit');
 
   // Étape 1 : Identité vierge obligatoire + compte Google pour sauvegarde automatique
-  const [fullName, setFullName] = useState(cloudUserName || '');
-  const [phone, setPhone] = useState('');
-  const [city, setCity] = useState('');
-  const [googleEmailHint, setGoogleEmailHint] = useState(cloudUserEmail || '');
+  const [fullName, setFullName] = useState(initialDraft?.fullName || cloudUserName || '');
+  const [phone, setPhone] = useState(initialDraft?.phone || '');
+  const [city, setCity] = useState(initialDraft?.city || '');
+  const [googleEmailHint, setGoogleEmailHint] = useState(
+    initialDraft?.googleEmailHint || cloudUserEmail || '',
+  );
 
   // Étape 2 : Formule
-  const [selectedPlanId, setSelectedPlanId] = useState<PlanId>(initialPlanId);
-  const [provider, setProvider] = useState<'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA'>(
-    'Orange Money',
+  const [selectedPlanId, setSelectedPlanId] = useState<PlanId>(
+    initialDraft?.planId ?? initialPlanId,
   );
-  const [payerNumber, setPayerNumber] = useState('');
+  const [provider, setProvider] = useState<'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA'>(
+    initialDraft?.provider ?? 'Orange Money',
+  );
+  const [payerNumber, setPayerNumber] = useState(initialDraft?.phone || '');
   const [paymentState, setPaymentState] = useState<
     'En attente' | 'Essai activé (2 j)' | 'En attente validation Admin'
   >('En attente');
 
   // Étape 3 : Boutique vierge (aucune donnée pré-remplie fictive)
-  const [boutiqueName, setBoutiqueName] = useState('');
-  const [logoPreset, setLogoPreset] = useState<BoutiqueProfile['logoPreset']>('gold-loom');
-  const [ownerName, setOwnerName] = useState(cloudUserName || '');
-  const [boutiquePhone, setBoutiquePhone] = useState('');
-  const [address, setAddress] = useState('');
-  const [openingHours, setOpeningHours] = useState('');
-  const [category, setCategory] = useState('');
-  const [acceptedPayments, setAcceptedPayments] = useState<PaymentMethodBF[]>([
-    'Espèces',
-    'Orange Money',
-    'Moov Money',
-    'Crédit client',
-  ]);
-  const [currency, setCurrency] = useState(initialBoutique.currency || 'F CFA');
+  const [boutiqueName, setBoutiqueName] = useState(initialDraft?.boutiqueName || '');
+  const [logoPreset, setLogoPreset] = useState<BoutiqueProfile['logoPreset']>(
+    initialDraft?.logoPreset ?? 'gold-loom',
+  );
+  const [ownerName, setOwnerName] = useState(
+    initialDraft?.ownerName || initialDraft?.fullName || cloudUserName || '',
+  );
+  const [boutiquePhone, setBoutiquePhone] = useState(
+    initialDraft?.boutiquePhone || initialDraft?.phone || '',
+  );
+  const [address, setAddress] = useState(initialDraft?.address || '');
+  const [openingHours, setOpeningHours] = useState(initialDraft?.openingHours || '');
+  const [category, setCategory] = useState(initialDraft?.category || '');
+  const [acceptedPayments, setAcceptedPayments] = useState<PaymentMethodBF[]>(
+    initialDraft?.acceptedPayments && initialDraft.acceptedPayments.length > 0
+      ? initialDraft.acceptedPayments
+      : ['Espèces', 'Orange Money', 'Moov Money', 'Crédit client'],
+  );
+  const [currency, setCurrency] = useState(
+    initialDraft?.currency || initialBoutique.currency || 'F CFA',
+  );
 
   useEffect(() => {
-    setAuthMode(initialAuthMode);
-  }, [initialAuthMode]);
+    if (!initialDraft) {
+      setAuthMode(initialAuthMode);
+    }
+  }, [initialAuthMode, initialDraft]);
+
+  // Au retour d'une redirection Google sur mobile (signInWithRedirect), reprendre exactement l'étape en cours
+  useEffect(() => {
+    if (!initialDraft || !isCloudSignedIn || cloudBoutiqueLoading) return;
+    clearPendingGoogleAuthDraft();
+    if (hasCloudBoutique) return;
+    if (
+      initialDraft.authMode === 'register' &&
+      initialDraft.step === 'auth' &&
+      (initialDraft.fullName?.trim().length ?? 0) >= 2 &&
+      (initialDraft.phone?.trim().length ?? 0) >= 6 &&
+      (initialDraft.city?.trim().length ?? 0) >= 2
+    ) {
+      setStep('billing');
+    }
+  }, [initialDraft, isCloudSignedIn, cloudBoutiqueLoading, hasCloudBoutique]);
 
   useEffect(() => {
     if (cloudUserEmail && !googleEmailHint) {
@@ -171,8 +285,22 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
     // Déclencher signInWithGoogle directement dans le geste utilisateur (crucial sur mobile iOS/Android)
     if (!isCloudSignedIn && onGoogleSignIn) {
-      const ok = await onGoogleSignIn(googleEmailHint);
+      savePendingGoogleAuthDraft({
+        authMode: 'register',
+        step: 'auth',
+        planId: selectedPlanId,
+        provider,
+        fullName: cleanName,
+        phone: cleanPhone,
+        city: cleanCity,
+        googleEmailHint: googleEmailHint.trim(),
+        ownerName: cleanName,
+        boutiquePhone: cleanPhone,
+        savedAt: Date.now(),
+      });
+      const ok = await onGoogleSignIn(sanitizeOptionalEmailHint(googleEmailHint));
       if (!ok) return;
+      clearPendingGoogleAuthDraft();
     }
 
     await runWithMinDelay('identity-submit', async () => {
@@ -224,13 +352,34 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     }
 
     if (!isCloudSignedIn && onGoogleSignIn) {
-      const signed = await onGoogleSignIn(googleEmailHint);
+      savePendingGoogleAuthDraft({
+        authMode: 'register',
+        step: 'onboarding',
+        planId: selectedPlanId,
+        provider,
+        fullName: cleanOwner,
+        phone: cleanPhone,
+        city: cleanCity,
+        googleEmailHint: googleEmailHint.trim(),
+        boutiqueName: cleanBoutiqueName,
+        logoPreset,
+        ownerName: cleanOwner,
+        boutiquePhone: cleanPhone,
+        address: address.trim(),
+        openingHours: openingHours.trim(),
+        category: category.trim(),
+        acceptedPayments,
+        currency,
+        savedAt: Date.now(),
+      });
+      const signed = await onGoogleSignIn(sanitizeOptionalEmailHint(googleEmailHint));
       if (!signed) {
         setOnboardingError(
           'Connexion Google requise pour activer la sauvegarde Cloud automatique de votre boutique.',
         );
         return;
       }
+      clearPendingGoogleAuthDraft();
     }
 
     await runWithMinDelay('onboarding-submit', async () => {
@@ -457,12 +606,20 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       type="button"
                       disabled={cloudAuthBusy}
                       onClick={() => {
-                        const trimmedHint = googleEmailHint.trim();
+                        const validHint = sanitizeOptionalEmailHint(googleEmailHint);
                         const sameAsCurrent =
                           isCloudSignedIn &&
                           cloudUserEmail &&
-                          trimmedHint.toLowerCase() === cloudUserEmail.trim().toLowerCase();
-                        void onGoogleSignIn(sameAsCurrent ? undefined : trimmedHint || undefined);
+                          validHint &&
+                          validHint.toLowerCase() === cloudUserEmail.trim().toLowerCase();
+                        savePendingGoogleAuthDraft({
+                          authMode: 'login',
+                          step: 'auth',
+                          planId: selectedPlanId,
+                          googleEmailHint: validHint || '',
+                          savedAt: Date.now(),
+                        });
+                        void onGoogleSignIn(sameAsCurrent ? undefined : validHint);
                       }}
                       className="w-full py-3 px-4 min-h-[46px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
                     >
@@ -504,7 +661,11 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     </TrustCallout>
                   )}
 
-                  <form onSubmit={(e) => void handleIdentitySubmit(e)} className="space-y-4">
+                  <form
+                    noValidate
+                    onSubmit={(e) => void handleIdentitySubmit(e)}
+                    className="space-y-4"
+                  >
                     <div>
                       <label
                         htmlFor="identity-fullname"
@@ -837,6 +998,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
         {step === 'onboarding' && (
           <form
+            noValidate
             onSubmit={(e) => void handleOnboardingSubmit(e)}
             className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-6 sm:p-8 space-y-6"
           >

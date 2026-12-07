@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import {
   browserPopupRedirectResolver,
   getRedirectResult,
@@ -79,6 +80,14 @@ export function isSuperAdminEmail(email?: string | null): boolean {
 }
 
 let activeGoogleSignInPromise: Promise<User> | null = null;
+let activeRedirectResultPromise: Promise<User | null> | null = null;
+let redirectNavigationPending = false;
+
+export function resetGoogleAuthStateForTests(): void {
+  activeGoogleSignInPromise = null;
+  activeRedirectResultPromise = null;
+  redirectNavigationPending = false;
+}
 
 export function isPendingPromiseAssertionError(error: unknown): boolean {
   const message =
@@ -101,23 +110,63 @@ function isRunningInsideIframe(): boolean {
   }
 }
 
-export async function consumeGoogleRedirectResult(): Promise<User | null> {
-  if (typeof getRedirectResult !== 'function') return null;
+export function isNativeCapacitorWebView(): boolean {
   try {
-    const res = browserPopupRedirectResolver
-      ? await getRedirectResult(auth, browserPopupRedirectResolver)
-      : await getRedirectResult(auth);
-    return res?.user ?? null;
+    return typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform();
   } catch {
-    return null;
+    return false;
   }
+}
+
+export function isEmbeddedSocialBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /\b(FBAN|FBAV|Instagram|Line\/|TikTok|Snapchat|MicroMessenger|WhatsApp)\b/i.test(ua);
+}
+
+/**
+ * Traite le retour d'une redirection Google (`signInWithRedirect`) une seule fois par chargement de page.
+ * Évite les doubles appels concurrents à `getRedirectResult` (qui provoquent `auth/invalid-action-code`
+ * ou `auth/redirect-operation-pending`).
+ */
+export async function consumeGoogleRedirectResult(
+  onError?: (err: unknown) => void,
+): Promise<User | null> {
+  if (typeof getRedirectResult !== 'function') return null;
+  if (activeRedirectResultPromise) {
+    return activeRedirectResultPromise;
+  }
+  const run = (async (): Promise<User | null> => {
+    try {
+      const res = browserPopupRedirectResolver
+        ? await getRedirectResult(auth, browserPopupRedirectResolver)
+        : await getRedirectResult(auth);
+      return res?.user ?? null;
+    } catch (err) {
+      if (import.meta.env.DEV) {
+        console.warn('[boutika-auth] Échec getRedirectResult:', err);
+      }
+      onError?.(err);
+      return null;
+    } finally {
+      redirectNavigationPending = false;
+    }
+  })();
+  activeRedirectResultPromise = run;
+  return run;
 }
 
 export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
   if (activeGoogleSignInPromise) {
     return activeGoogleSignInPromise;
   }
+  if (redirectNavigationPending) {
+    throw Object.assign(new Error('redirect-operation-pending'), {
+      code: 'auth/redirect-operation-pending',
+    });
+  }
 
+  const isNativeApk = isNativeCapacitorWebView();
   const cleanHint = typeof emailHint === 'string' ? emailHint.trim() : '';
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters(
@@ -139,19 +188,53 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code?: unknown }).code)
           : '';
-      // Sur navigateur mobile / PWA hors iframe, si la popup est bloquée, basculer sur redirect.
+      const rawMsg = err instanceof Error ? err.message : String(err);
+
+      if (import.meta.env.DEV) {
+        console.warn('[boutika-auth] Échec signInWithPopup:', {
+          code,
+          isNativeApk,
+          origin: typeof window !== 'undefined' ? window.location?.origin : 'unknown',
+        });
+      }
+
+      // Dans l'APK Android (WebView Capacitor https://localhost), Google bloque l'OAuth Web
+      // et signInWithRedirect vers /__/auth/handler produit "The requested action is invalid.".
+      if (
+        isNativeApk &&
+        (code.includes('popup-blocked') ||
+          code.includes('unauthorized-domain') ||
+          code.includes('operation-not-supported-in-this-environment') ||
+          /disallowed_useragent/i.test(rawMsg))
+      ) {
+        throw Object.assign(new Error('capacitor-native-oauth-unsupported'), {
+          code: 'auth/capacitor-native-oauth-unsupported',
+          originalCode: code,
+        });
+      }
+
+      // Sur navigateur mobile / PWA hors iframe et hors WebView bloquée, si la popup est bloquée,
+      // basculer proprement sur signInWithRedirect.
       if (
         code.includes('popup-blocked') &&
+        !isNativeApk &&
         !isRunningInsideIframe() &&
+        !isEmbeddedSocialBrowser() &&
         typeof signInWithRedirect === 'function'
       ) {
-        if (browserPopupRedirectResolver) {
-          await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
-        } else {
-          await signInWithRedirect(auth, provider);
+        redirectNavigationPending = true;
+        try {
+          if (browserPopupRedirectResolver) {
+            await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
+          } else {
+            await signInWithRedirect(auth, provider);
+          }
+          // La page redirige vers Google ; on retourne une promesse en attente pour éviter un faux message d'erreur.
+          return new Promise<User>(() => {});
+        } catch (redirectErr) {
+          redirectNavigationPending = false;
+          throw redirectErr;
         }
-        // La page redirige vers Google ; on retourne une promesse en attente pour éviter un faux message d'erreur.
-        return new Promise<User>(() => {});
       }
       throw err;
     });
@@ -263,11 +346,50 @@ export async function verifyGoogleAccountForShopLock(params: {
   }
 }
 
+function unwrapErrorMessage(error: unknown): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message)
+        : typeof error === 'string'
+          ? error
+          : '';
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { error?: unknown };
+      if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+        return parsed.error.trim();
+      }
+    } catch {
+      // Pas du JSON structuré
+    }
+  }
+  return trimmed;
+}
+
 export function formatAuthErrorFr(error: unknown): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code)
       : '';
+  const rawMessage = unwrapErrorMessage(error);
+  const lowerMessage = rawMessage.toLowerCase();
+
+  if (code.includes('capacitor-native-oauth-unsupported')) {
+    return 'Connexion Google indisponible dans la WebView de l’APK Android (domaine localhost / OAuth Web bloqué par Google). Ouvrez BOUTIKA-GESTION dans Google Chrome pour vous connecter et installer la version PWA, ou ajoutez le plugin natif Google Sign-In dans l’APK.';
+  }
+  if (code.includes('redirect-operation-pending')) {
+    return 'Une redirection de connexion Google est déjà en cours. Patientez quelques secondes puis réessayez.';
+  }
+  if (
+    code.includes('invalid-action-code') ||
+    code.includes('expired-action-code') ||
+    lowerMessage.includes('requested action is invalid')
+  ) {
+    return 'La session de redirection Google a expiré ou est invalide (« The requested action is invalid »). Revenez sur la page principale dans Chrome ou Safari, autorisez les fenêtres pop-up/cookies et relancez la connexion Google.';
+  }
   if (
     isPendingPromiseAssertionError(error) ||
     code.includes('cancelled-popup-request') ||
@@ -286,12 +408,20 @@ export function formatAuthErrorFr(error: unknown): string {
   }
   if (
     code.includes('operation-not-supported-in-this-environment') ||
-    (error instanceof Error && /disallowed_useragent/i.test(error.message))
+    /disallowed_useragent/i.test(rawMessage)
   ) {
     return 'Ce navigateur intégré (WhatsApp, Facebook…) bloque la connexion Google. Ouvrez l’application dans Chrome ou Safari puis réessayez.';
   }
-  if (code.includes('network-request-failed')) {
-    return 'Réseau indisponible : vérifiez la connexion Internet avant de vous connecter au cloud.';
+  if (
+    code.includes('network-request-failed') ||
+    code.includes('unavailable') ||
+    code.includes('deadline-exceeded') ||
+    lowerMessage.includes('the client is offline') ||
+    lowerMessage.includes('unavailable') ||
+    lowerMessage.includes('deadline-exceeded') ||
+    lowerMessage.includes('network')
+  ) {
+    return 'Connexion internet instable ou serveur Cloud momentanément indisponible. Vérifiez votre réseau puis réessayez.';
   }
   if (code.includes('unauthorized-domain')) {
     const host =
@@ -300,21 +430,42 @@ export function formatAuthErrorFr(error: unknown): string {
       ? `Domaine « ${host} » non autorisé dans Firebase Auth. Ajoutez ce domaine dans Firebase Console → Authentication → Paramètres → Domaines autorisés.`
       : 'Domaine non autorisé dans Firebase Auth pour cette URL.';
   }
+  if (
+    code.includes('app-not-authorized') ||
+    code.includes('invalid-api-key') ||
+    code.includes('invalid-oauth-client-id') ||
+    code.includes('unauthorized-continue-uri') ||
+    code.includes('invalid-continue-uri') ||
+    lowerMessage.includes('redirect_uri_mismatch')
+  ) {
+    return 'Erreur de configuration OAuth Firebase : vérifiez le domaine autorisé et l’URI de redirection https://strong-gearbox-c3bk6.firebaseapp.com/__/auth/handler dans Google Cloud / Firebase Console.';
+  }
   if (code.includes('operation-not-allowed')) {
     return 'La connexion Google n’est pas encore activée dans Firebase Console → Authentication → Méthode de connexion.';
+  }
+  if (code.includes('invalid-credential')) {
+    return 'Les informations d’authentification Google sont invalides ou expirées. Recommencez la connexion avec votre compte Google.';
+  }
+  if (code.includes('account-exists-with-different-credential')) {
+    return 'Un compte existe déjà avec cette adresse e-mail via une autre méthode de connexion. Utilisez le même mode de connexion que lors de votre inscription.';
   }
   if (code.includes('user-disabled')) {
     return 'Ce compte Google est désactivé dans Firebase Authentication.';
   }
+  if (code.includes('resource-exhausted') || lowerMessage.includes('quota')) {
+    return 'Le service Cloud est temporairement saturé. Patientez une minute puis réessayez.';
+  }
+  if (code.includes('already-exists') || lowerMessage.includes('already exists')) {
+    return 'Un enregistrement identique existe déjà dans le Cloud. Rechargez la page puis réessayez.';
+  }
   if (
     code.includes('permission-denied') ||
-    (error instanceof Error && error.message.includes('Missing or insufficient permissions'))
+    rawMessage.includes('Missing or insufficient permissions') ||
+    lowerMessage.includes('permission-denied')
   ) {
     return 'Permissions Firestore insuffisantes pour accéder à votre boutique Cloud. Vérifiez que votre adresse Google est bien vérifiée, déconnectez-vous puis reconnectez-vous.';
   }
-  return error instanceof Error && error.message
-    ? error.message
-    : 'Impossible de finaliser la connexion Google.';
+  return rawMessage || 'Impossible de finaliser la connexion Google.';
 }
 
 function sanitizeId(raw: string, fallback: string): string {
@@ -753,6 +904,23 @@ function isTransientFirestoreNetworkError(err: unknown): boolean {
   );
 }
 
+async function withOperationTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(Object.assign(new Error('deadline-exceeded'), { code: 'deadline-exceeded' })),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 export async function findExistingMerchantBoutiqueId(ownerUid: string): Promise<string | null> {
   const cleanUid = ownerUid.trim();
   if (!cleanUid) return null;
@@ -766,7 +934,7 @@ export async function findExistingMerchantBoutiqueId(ownerUid: string): Promise<
       await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
     }
     try {
-      const serverSnap = await getDocsFromServer(q);
+      const serverSnap = await withOperationTimeout(getDocsFromServer(q), 6000);
       const primary = pickPrimaryBoutiqueDoc(serverSnap.docs);
       if (!primary) return null;
       const data = primary.data();
@@ -778,7 +946,7 @@ export async function findExistingMerchantBoutiqueId(ownerUid: string): Promise<
     }
   }
   try {
-    const snap = await getDocs(q);
+    const snap = await withOperationTimeout(getDocs(q), 4000);
     const primary = pickPrimaryBoutiqueDoc(snap.docs);
     if (!primary) return null;
     const data = primary.data();
@@ -1192,63 +1360,107 @@ export async function createCloudBoutique(params: {
   provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
   startDate: string;
   expirationDate: string;
+  skipDuplicateCheck?: boolean;
 }): Promise<string> {
-  const { user, boutiqueInput, plan, provider, startDate, expirationDate } = params;
+  const { user, boutiqueInput, plan, provider, startDate, expirationDate, skipDuplicateCheck } =
+    params;
 
   // Empêche la création d'un doublon vide si ce compte Google possède déjà une boutique Cloud
-  const existingBoutiqueId = await findExistingMerchantBoutiqueId(user.uid);
-  if (existingBoutiqueId) {
-    return existingBoutiqueId;
+  if (!skipDuplicateCheck) {
+    const existingBoutiqueId = await findExistingMerchantBoutiqueId(user.uid);
+    if (existingBoutiqueId) {
+      return existingBoutiqueId;
+    }
   }
 
+  // S'assurer que le jeton Auth et le réseau Firestore sont prêts avant l'écriture
+  if (typeof enableNetwork === 'function') {
+    await enableNetwork(db).catch(() => {});
+  }
+  if (typeof user.getIdToken === 'function') {
+    await user.getIdToken(false).catch(() => {});
+  }
+
+  const allowedPresets: ReadonlyArray<BoutiqueProfile['logoPreset']> = [
+    'emerald-crown',
+    'electric-arch',
+    'gold-loom',
+    'midnight-seal',
+  ];
+  const safeLogoPreset: BoutiqueProfile['logoPreset'] = allowedPresets.includes(
+    boutiqueInput.logoPreset,
+  )
+    ? boutiqueInput.logoPreset
+    : 'gold-loom';
+
+  const safeProvider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA' =
+    provider === 'Moov Money' || provider === 'Agrégateur UEMOA' ? provider : 'Orange Money';
+
+  const safePlanId: PlanId =
+    plan.id === 'standard' || plan.id === 'premium' || plan.id === 'business'
+      ? plan.id
+      : 'decouverte';
+  const safePlanName = (plan.name?.trim() || 'Essai Gratuit (2 jours)').slice(0, 80);
+
   const cleanName = (boutiqueInput.name.trim() || 'Ma Boutique').slice(0, 120);
-  const cleanOwner = (boutiqueInput.ownerName.trim() || user.displayName || 'Propriétaire').slice(0, 120);
+  const cleanOwner = (boutiqueInput.ownerName.trim() || user.displayName || 'Propriétaire').slice(
+    0,
+    120,
+  );
   const rawPhone = boutiqueInput.phone.trim();
   const cleanPhone = (rawPhone.length >= 4 ? rawPhone : '+226 00 00 00 00').slice(0, 32);
   const cleanCity = (boutiqueInput.city.trim() || 'Ouagadougou').slice(0, 80);
   const cleanCategory = (boutiqueInput.category.trim() || 'Commerce général').slice(0, 80);
-  const cleanOwnerEmail = (user.email || 'contact@boutika.ai').trim().slice(0, 160);
-  const slug = slugifyBoutique(cleanName) || 'ma-boutique';
-  const boutiqueId = sanitizeId(`btk-${user.uid.slice(0, 8)}-${slug}`, `btk-${user.uid.slice(0, 8)}`);
-  const payRefPrefix = provider === 'Orange Money' ? 'OM' : provider === 'Moov Money' ? 'MM' : 'AG';
-  const ref = `${payRefPrefix}-${Date.now().toString().slice(-6)}`;
-  const paymentId = sanitizeId(`PAY-${Date.now().toString().slice(-6)}`, `PAY-${Date.now()}`);
-  const txId = sanitizeId(`TX-${Date.now().toString().slice(-6)}`, `TX-${Date.now()}`);
+  const rawEmail = (user.email || '').trim();
+  const cleanOwnerEmail = (rawEmail.length >= 3 ? rawEmail : 'contact@boutika.ai').slice(0, 160);
+  const slug = (slugifyBoutique(cleanName) || 'ma-boutique').slice(0, 80);
+  const uidPrefix = user.uid.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'merchant';
+  const uniqueNonce = `${Date.now().toString(36)}-${uidPrefix.slice(0, 5)}-${Math.random()
+    .toString(36)
+    .slice(2, 6)}`;
+  const boutiqueId = sanitizeId(`btk-${uidPrefix}-${slug}`, `btk-${uidPrefix}`);
+  const payRefPrefix =
+    safeProvider === 'Orange Money' ? 'OM' : safeProvider === 'Moov Money' ? 'MM' : 'AG';
+  const ref = `${payRefPrefix}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  const paymentId = sanitizeId(`PAY-${uniqueNonce}`, `PAY-${Date.now()}`);
+  const txId = sanitizeId(`TX-${uniqueNonce}`, `TX-${Date.now()}`);
 
   const resolvedStatus: SubscriptionStatus =
-    plan.id === 'decouverte' ? 'Actif' : 'En attente de paiement';
+    safePlanId === 'decouverte' ? 'Actif' : 'En attente de paiement';
   const resolvedStart = hasTimeComponent(startDate) ? startDate : toSubscriptionIsoUtc();
   const resolvedRawExp = hasTimeComponent(expirationDate)
     ? expirationDate
-    : addExactDurationIso(resolvedStart, plan.durationDays || (plan.id === 'decouverte' ? 2 : 30));
+    : addExactDurationIso(resolvedStart, plan.durationDays || (safePlanId === 'decouverte' ? 2 : 30));
   const resolvedExp =
-    plan.id === 'decouverte'
+    safePlanId === 'decouverte'
       ? clampTrialExpirationDate(resolvedStart, resolvedRawExp)
       : resolvedRawExp;
 
+  const rawPayments = Array.isArray(boutiqueInput.acceptedPayments)
+    ? boutiqueInput.acceptedPayments.map((m) => asPaymentMethod(m))
+    : [];
+  const dedupedPayments = Array.from(new Set(rawPayments)).slice(0, 6);
   const safeAcceptedPayments: PaymentMethodBF[] =
-    boutiqueInput.acceptedPayments.length > 0
-      ? boutiqueInput.acceptedPayments.slice(0, 6)
-      : ['Espèces'];
+    dedupedPayments.length > 0 ? dedupedPayments : ['Espèces'];
   const paymentDateStr = resolvedStart.slice(0, 10);
+  const safeCurrency = (boutiqueInput.currency?.trim() || 'F CFA').slice(0, 24);
 
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'boutiques', boutiqueId), {
+  const boutiquePayload = {
     boutiqueId,
     ownerUid: user.uid,
     ownerEmail: cleanOwnerEmail,
-    subdomainSlug: slug.slice(0, 80),
+    subdomainSlug: slug,
     name: cleanName,
-    logoPreset: boutiqueInput.logoPreset,
+    logoPreset: safeLogoPreset,
     ownerName: cleanOwner,
     phone: cleanPhone,
     city: cleanCity,
-    address: boutiqueInput.address.trim().slice(0, 200),
-    openingHours: boutiqueInput.openingHours.trim().slice(0, 80),
+    address: (boutiqueInput.address || '').trim().slice(0, 200),
+    openingHours: (boutiqueInput.openingHours || '').trim().slice(0, 80),
     category: cleanCategory,
     acceptedPayments: safeAcceptedPayments,
-    currency: (boutiqueInput.currency || 'F CFA').slice(0, 24),
-    planId: plan.id,
+    currency: safeCurrency,
+    planId: safePlanId,
     subscriptionStatus: resolvedStatus,
     subscriptionStartDate: resolvedStart.slice(0, 32),
     subscriptionExpirationDate: resolvedExp.slice(0, 32),
@@ -1258,44 +1470,88 @@ export async function createCloudBoutique(params: {
     salesCount: 0,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+  };
 
-  batch.set(doc(db, `boutiques/${boutiqueId}/subscriptionPayments`, paymentId), {
+  const subPaymentPayload = {
     id: paymentId,
     boutiqueId,
     ownerUid: user.uid,
     date: paymentDateStr,
-    planId: plan.id,
-    planName: plan.name.trim().slice(0, 80),
+    planId: safePlanId,
+    planName: safePlanName,
     amountFCFA: clampInt(plan.priceFCFA),
-    provider,
+    provider: safeProvider,
     reference: ref,
     status: 'En attente',
     createdAt: serverTimestamp(),
-  });
+  };
 
-  batch.set(doc(db, 'adminPayments', txId), {
+  const adminPaymentPayload = {
     id: txId,
     boutiqueId,
     paymentId,
     ownerUid: user.uid,
     boutiqueName: cleanName,
     ownerName: cleanOwner,
-    planId: plan.id,
-    planName: plan.name.trim().slice(0, 80),
+    planId: safePlanId,
+    planName: safePlanName,
     amountFCFA: clampInt(plan.priceFCFA),
-    provider,
+    provider: safeProvider,
     reference: ref,
     date: paymentDateStr,
     status: 'En attente',
     createdAt: serverTimestamp(),
-  });
+  };
+
+  const commitAll = async () => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'boutiques', boutiqueId), boutiquePayload);
+    batch.set(
+      doc(db, `boutiques/${boutiqueId}/subscriptionPayments`, paymentId),
+      subPaymentPayload,
+    );
+    batch.set(doc(db, 'adminPayments', txId), adminPaymentPayload);
+    await batch.commit();
+  };
 
   try {
-    await batch.commit();
+    await commitAll();
     return boutiqueId;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `boutiques/${boutiqueId}`);
+  } catch (firstErr) {
+    // Si le jeton Google vient tout juste d'être émis (race condition mobile), forcer un rafraîchissement et réessayer
+    const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+    const code =
+      typeof firstErr === 'object' && firstErr !== null && 'code' in firstErr
+        ? String((firstErr as { code?: unknown }).code)
+        : '';
+    if (
+      (code.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) &&
+      typeof user.getIdToken === 'function'
+    ) {
+      try {
+        await user.getIdToken(true);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await commitAll();
+        return boutiqueId;
+      } catch (retryErr) {
+        // Pour l'essai gratuit (0 F CFA), ne jamais bloquer l'ouverture de la boutique si le journal de paiement secondaire échoue
+        if (safePlanId === 'decouverte') {
+          try {
+            await setDoc(doc(db, 'boutiques', boutiqueId), boutiquePayload);
+            void setDoc(
+              doc(db, `boutiques/${boutiqueId}/subscriptionPayments`, paymentId),
+              subPaymentPayload,
+            ).catch(() => {});
+            void setDoc(doc(db, 'adminPayments', txId), adminPaymentPayload).catch(() => {});
+            return boutiqueId;
+          } catch (directErr) {
+            handleFirestoreError(directErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
+          }
+        }
+        handleFirestoreError(retryErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
+      }
+    }
+    handleFirestoreError(firstErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
   }
 }
 

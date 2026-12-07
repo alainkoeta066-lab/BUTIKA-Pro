@@ -4,17 +4,29 @@ import type { User } from 'firebase/auth';
 const mockState = vi.hoisted(() => {
   const createdProviders: Array<{ setCustomParameters: ReturnType<typeof vi.fn> }> = [];
   const signInWithPopupMock = vi.fn();
+  const signInWithRedirectMock = vi.fn();
+  const getRedirectResultMock = vi.fn();
   const signOutMock = vi.fn();
+  const isNativePlatformMock = vi.fn(() => false);
   const authStateReadyMock = vi.fn(() => Promise.resolve());
   const resolverSentinel = { type: 'mock-browser-popup-redirect-resolver' };
   return {
     createdProviders,
     signInWithPopupMock,
+    signInWithRedirectMock,
+    getRedirectResultMock,
     signOutMock,
+    isNativePlatformMock,
     authStateReadyMock,
     resolverSentinel,
   };
 });
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: {
+    isNativePlatform: mockState.isNativePlatformMock,
+  },
+}));
 
 vi.mock('firebase/auth', () => {
   class MockGoogleAuthProvider {
@@ -26,10 +38,10 @@ vi.mock('firebase/auth', () => {
   return {
     GoogleAuthProvider: MockGoogleAuthProvider,
     browserPopupRedirectResolver: mockState.resolverSentinel,
-    getRedirectResult: vi.fn(() => Promise.resolve(null)),
+    getRedirectResult: mockState.getRedirectResultMock,
     reauthenticateWithPopup: vi.fn(),
     signInWithPopup: mockState.signInWithPopupMock,
-    signInWithRedirect: vi.fn(),
+    signInWithRedirect: mockState.signInWithRedirectMock,
     signOut: mockState.signOutMock,
   };
 });
@@ -55,16 +67,24 @@ vi.mock('../../firebase', () => ({
 }));
 
 import {
+  consumeGoogleRedirectResult,
   formatAuthErrorFr,
   isPendingPromiseAssertionError,
+  resetGoogleAuthStateForTests,
   signInWithGoogleCloud,
 } from '../boutikaCloud';
 
-describe('boutikaCloud — sécurisation signInWithGoogleCloud & erreurs popup', () => {
+describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth & erreurs', () => {
   beforeEach(() => {
+    resetGoogleAuthStateForTests();
     mockState.createdProviders.length = 0;
     mockState.signInWithPopupMock.mockReset();
+    mockState.signInWithRedirectMock.mockReset();
+    mockState.getRedirectResultMock.mockReset();
+    mockState.getRedirectResultMock.mockResolvedValue(null);
     mockState.signOutMock.mockReset();
+    mockState.isNativePlatformMock.mockReset();
+    mockState.isNativePlatformMock.mockReturnValue(false);
     mockState.authStateReadyMock.mockClear();
   });
 
@@ -115,24 +135,113 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud & erreurs popup',
     });
   });
 
-  it('identifie et traduit proprement l’assertion Firebase Pending promise was never set', () => {
+  it('déduplique getRedirectResult pour éviter les doubles appels et remonte les erreurs OAuth', async () => {
+    const fakeUser = { uid: 'u-redirect', email: 'redirect@gmail.com' } as User;
+    mockState.getRedirectResultMock.mockResolvedValueOnce({ user: fakeUser });
+
+    const [r1, r2] = await Promise.all([
+      consumeGoogleRedirectResult(),
+      consumeGoogleRedirectResult(),
+    ]);
+    expect(mockState.getRedirectResultMock).toHaveBeenCalledTimes(1);
+    expect(r1).toBe(fakeUser);
+    expect(r2).toBe(fakeUser);
+
+    resetGoogleAuthStateForTests();
+    const redirectErr = Object.assign(new Error('The requested action is invalid.'), {
+      code: 'auth/invalid-action-code',
+    });
+    mockState.getRedirectResultMock.mockRejectedValueOnce(redirectErr);
+    const onError = vi.fn();
+    const failed = await consumeGoogleRedirectResult(onError);
+    expect(failed).toBeNull();
+    expect(onError).toHaveBeenCalledWith(redirectErr);
+  });
+
+  it('ne lance JAMAIS signInWithRedirect dans la WebView APK Android Capacitor (évite "The requested action is invalid.")', async () => {
+    mockState.isNativePlatformMock.mockReturnValue(true);
+    mockState.signInWithPopupMock.mockRejectedValueOnce(
+      Object.assign(new Error('popup blocked'), { code: 'auth/popup-blocked' }),
+    );
+
+    await expect(signInWithGoogleCloud()).rejects.toMatchObject({
+      code: 'auth/capacitor-native-oauth-unsupported',
+    });
+    expect(mockState.signInWithRedirectMock).not.toHaveBeenCalled();
+
+    mockState.signInWithPopupMock.mockRejectedValueOnce(
+      Object.assign(new Error('unauthorized domain'), { code: 'auth/unauthorized-domain' }),
+    );
+    await expect(signInWithGoogleCloud()).rejects.toMatchObject({
+      code: 'auth/capacitor-native-oauth-unsupported',
+    });
+  });
+
+  it('bascule sur signInWithRedirect sur navigateur web hors APK lorsque la popup est bloquée', async () => {
+    mockState.isNativePlatformMock.mockReturnValue(false);
+    mockState.signInWithPopupMock.mockRejectedValueOnce(
+      Object.assign(new Error('popup blocked'), { code: 'auth/popup-blocked' }),
+    );
+    mockState.signInWithRedirectMock.mockRejectedValueOnce(
+      Object.assign(new Error('network fail'), { code: 'auth/network-request-failed' }),
+    );
+
+    await expect(signInWithGoogleCloud()).rejects.toMatchObject({
+      code: 'auth/network-request-failed',
+    });
+    expect(mockState.signInWithRedirectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('traduit proprement tous les codes d’erreur Firebase Auth, OAuth et Firestore', () => {
     const assertionErr = new Error(
       'INTERNAL ASSERTION FAILED: Pending promise was never set',
     );
     expect(isPendingPromiseAssertionError(assertionErr)).toBe(true);
     expect(isPendingPromiseAssertionError(new Error('Autre erreur'))).toBe(false);
     expect(formatAuthErrorFr(assertionErr)).toContain('interrompue avant la fin');
-    expect(
-      formatAuthErrorFr({ code: 'auth/cancelled-popup-request' }),
-    ).toContain('interrompue avant la fin');
-    expect(formatAuthErrorFr({ code: 'auth/web-storage-unsupported' })).toContain(
-      'stockage du navigateur',
+    expect(formatAuthErrorFr({ code: 'auth/cancelled-popup-request' })).toContain(
+      'interrompue avant la fin',
     );
+    expect(formatAuthErrorFr({ code: 'auth/unauthorized-domain' })).toContain('non autorisé');
+    expect(formatAuthErrorFr({ code: 'auth/invalid-action-code' })).toContain(
+      'The requested action is invalid',
+    );
+    expect(formatAuthErrorFr(new Error('The requested action is invalid.'))).toContain(
+      'redirection Google',
+    );
+    expect(formatAuthErrorFr({ code: 'auth/operation-not-allowed' })).toContain(
+      'pas encore activée',
+    );
+    expect(formatAuthErrorFr({ code: 'auth/popup-blocked' })).toContain('bloquée');
     expect(formatAuthErrorFr({ code: 'auth/popup-closed-by-user' })).toBe(
       'Connexion annulée avant la fin.',
     );
+    expect(formatAuthErrorFr({ code: 'auth/redirect-operation-pending' })).toContain(
+      'déjà en cours',
+    );
+    expect(formatAuthErrorFr({ code: 'auth/network-request-failed' })).toContain(
+      'Connexion internet instable',
+    );
+    expect(formatAuthErrorFr({ code: 'auth/invalid-credential' })).toContain(
+      'invalides ou expirées',
+    );
     expect(
-      formatAuthErrorFr(new Error('{"error":"Missing or insufficient permissions."}'))
+      formatAuthErrorFr({ code: 'auth/account-exists-with-different-credential' }),
+    ).toContain('autre méthode de connexion');
+    expect(formatAuthErrorFr({ code: 'auth/app-not-authorized' })).toContain(
+      'strong-gearbox-c3bk6.firebaseapp.com/__/auth/handler',
+    );
+    expect(formatAuthErrorFr(new Error('redirect_uri_mismatch'))).toContain(
+      'configuration OAuth',
+    );
+    expect(formatAuthErrorFr({ code: 'auth/capacitor-native-oauth-unsupported' })).toContain(
+      'APK Android',
+    );
+    expect(formatAuthErrorFr({ code: 'auth/web-storage-unsupported' })).toContain(
+      'stockage du navigateur',
+    );
+    expect(
+      formatAuthErrorFr(new Error('{"error":"Missing or insufficient permissions."}')),
     ).toContain('Permissions Firestore insuffisantes');
     expect(formatAuthErrorFr({ code: 'permission-denied' })).toContain(
       'Permissions Firestore insuffisantes',
@@ -143,6 +252,14 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud & erreurs popup',
     expect(formatAuthErrorFr(new Error('Error 403: disallowed_useragent'))).toContain(
       'Chrome ou Safari',
     );
+    expect(
+      formatAuthErrorFr(
+        new Error('{"error":"Failed to get document because the client is offline."}'),
+      ),
+    ).toContain('Connexion internet instable');
+    expect(
+      formatAuthErrorFr(new Error('{"error":"Document already exists"}')),
+    ).toContain('existe déjà');
   });
 
   it('pickPrimaryBoutiqueDoc sélectionne la vraie boutique active et ignore un doublon vide', async () => {

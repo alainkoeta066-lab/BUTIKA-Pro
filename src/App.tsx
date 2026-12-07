@@ -73,7 +73,11 @@ import { AdminAccessDeniedView } from './components/boutika/AdminAccessDeniedVie
 import { AdminConsoleView } from './components/boutika/AdminConsoleView';
 import { AdminSecurityGate } from './components/boutika/AdminSecurityGate';
 import { AppUpdateModal } from './components/boutika/AppUpdateModal';
-import { AuthAndBillingFlow } from './components/boutika/AuthAndBillingFlow';
+import {
+  AuthAndBillingFlow,
+  clearPendingGoogleAuthDraft,
+  loadPendingGoogleAuthDraft,
+} from './components/boutika/AuthAndBillingFlow';
 import { ExitLockModal } from './components/boutika/ExitLockModal';
 import {
   type DigestReadyBannerData,
@@ -896,27 +900,58 @@ export default function App() {
 
   const merchantUnsubRef = useRef<(() => void) | null>(null);
 
-  const startMerchantCloudSubscription = useCallback((uid: string) => {
-    if (merchantUnsubRef.current) {
-      merchantUnsubRef.current();
-      merchantUnsubRef.current = null;
-    }
-    setMerchantCloud((prev) => ({ ...prev, loading: true, error: null }));
-    merchantUnsubRef.current = subscribeMerchantCloudData(uid, (next) => {
-      setMerchantCloud(next);
-      if (!next.loading && next.boutique !== null) {
-        const now = new Date();
-        setLastCloudSyncedAt(
-          `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
-        );
+  const startMerchantCloudSubscription = useCallback(
+    (uid: string, options?: { preserveCurrent?: boolean }) => {
+      if (merchantUnsubRef.current) {
+        merchantUnsubRef.current();
+        merchantUnsubRef.current = null;
       }
-    });
-  }, []);
+      if (!options?.preserveCurrent) {
+        setMerchantCloud((prev) => ({ ...prev, loading: true, error: null }));
+      }
+      merchantUnsubRef.current = subscribeMerchantCloudData(uid, (next) => {
+        setMerchantCloud((prev) => {
+          // Juste après la création d'une nouvelle boutique, ne pas écraser l'état optimiste par un snapshot vide transitoire
+          if (options?.preserveCurrent && next.boutique === null && !next.error && prev.boutique !== null) {
+            return prev;
+          }
+          return next;
+        });
+        if (!next.loading && next.boutique !== null) {
+          const now = new Date();
+          setLastCloudSyncedAt(
+            `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+          );
+        }
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     let unsubPublicConfig: (() => void) | null = null;
 
-    void consumeGoogleRedirectResult();
+    const pendingDraft = loadPendingGoogleAuthDraft();
+    if (pendingDraft) {
+      setAuthMode(pendingDraft.authMode);
+      setAuthPlanId(pendingDraft.planId);
+      setSurface('auth');
+    }
+
+    void consumeGoogleRedirectResult((err) => {
+      setCloudAuthError(formatAuthErrorFr(err));
+      setSurface('auth');
+    }).then((redirectUser) => {
+      if (redirectUser) {
+        setCloudAuthError(null);
+        const draft = loadPendingGoogleAuthDraft();
+        if (draft) {
+          setAuthMode(draft.authMode);
+          setAuthPlanId(draft.planId);
+        }
+        setSurface('auth');
+      }
+    });
 
     const unsubAuth = onAuthStateChanged(auth, (user) => {
       if (merchantUnsubRef.current) {
@@ -984,6 +1019,12 @@ export default function App() {
     if (!authReady) return;
     if (!firebaseUser) {
       setServerAdminAuth({ status: 'denied', role: 'unauthenticated' });
+      setAdminSession(null);
+      return;
+    }
+    // Ne pas appeler l'endpoint admin hors de la surface /admin (aucune vérification par e-mail côté client)
+    if (surface !== 'admin') {
+      setServerAdminAuth((prev) => ({ status: 'idle', role: prev.role }));
       setAdminSession(null);
       return;
     }
@@ -2198,7 +2239,9 @@ export default function App() {
           provider: params.provider,
           startDate: start,
           expirationDate: exp,
+          skipDuplicateCheck: true,
         });
+        clearPendingGoogleAuthDraft();
         void postPlatformEvent({
           boutiqueId: createdId,
           boutiqueName: params.boutique.name,
@@ -2221,9 +2264,26 @@ export default function App() {
           ...prev,
           recipientPhone: params.boutique.phone,
         }));
-        // Force merchantCloud.loading = true immédiatement afin d'afficher le spinner
-        // tant que le snapshot serveur de la boutique nouvellement créée n'est pas arrivé.
-        startMerchantCloudSubscription(activeUser.uid);
+        const optimisticBoutique: BoutiqueProfile = {
+          ...params.boutique,
+          id: createdId,
+          subdomainSlug: params.boutique.subdomainSlug || 'ma-boutique',
+        };
+        const optimisticSub: SubscriptionRecord = {
+          planId: plan.id,
+          status: plan.id === 'decouverte' ? 'Actif' : 'En attente de paiement',
+          startDate: start,
+          expirationDate: exp,
+          autoRenew: false,
+        };
+        setMerchantCloud({
+          ...emptyMerchantCloudState(),
+          loading: false,
+          error: null,
+          boutique: optimisticBoutique,
+          subscription: optimisticSub,
+        });
+        startMerchantCloudSubscription(activeUser.uid, { preserveCurrent: true });
         enterMerchantSurface('cloud');
       } catch (err) {
         setCloudAuthError(formatAuthErrorFr(err));
