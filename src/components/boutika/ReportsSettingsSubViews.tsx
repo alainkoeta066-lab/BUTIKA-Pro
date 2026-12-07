@@ -281,6 +281,7 @@ export const BoutiqueSettingsView: React.FC<{
   onBackupLocalShopToCloud?: () => Promise<{ ok: boolean; text: string }>;
   latestAppVersion?: string;
   apkDownloadUrl?: string;
+  onStartAppUpdate?: () => void;
   shopLockConfig?: ShopLockConfig;
   onUpdateShopLock?: (next: ShopLockConfig) => void;
   onLockShopNow?: () => void;
@@ -325,6 +326,7 @@ export const BoutiqueSettingsView: React.FC<{
   onBackupLocalShopToCloud,
   latestAppVersion,
   apkDownloadUrl,
+  onStartAppUpdate,
   shopLockConfig,
   onUpdateShopLock,
   onLockShopNow,
@@ -833,6 +835,7 @@ export const BoutiqueSettingsView: React.FC<{
           onBackupLocalShopToCloud={onBackupLocalShopToCloud}
           latestAppVersion={latestAppVersion}
           apkDownloadUrl={apkDownloadUrl}
+          onStartAppUpdate={onStartAppUpdate}
           onStartBlankShop={onStartBlankShop}
           onExportBackup={onExportBackup}
           onRestoreBackup={onRestoreBackup}

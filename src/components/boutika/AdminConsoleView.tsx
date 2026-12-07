@@ -663,9 +663,7 @@ export const AdminConsoleView: React.FC<Props> = ({
 
   const liveSafeUrl = sanitizeUpdateUrl(liveAppRelease?.apkDownloadUrl);
   const isLiveAlertActive = Boolean(
-    liveAppRelease &&
-      isUpdateAvailable(APP_VERSION, liveAppRelease.latestAppVersion) &&
-      liveSafeUrl !== null,
+    liveAppRelease && isUpdateAvailable(APP_VERSION, liveAppRelease.latestAppVersion),
   );
 
   const handleSavePlansDraft = async () => {
@@ -746,8 +744,10 @@ export const AdminConsoleView: React.FC<Props> = ({
         setFormDirty(false);
         setSavedNotice(
           resolvedForm.apkDownloadUrl
-            ? `Mise à jour v${resolvedForm.latestAppVersion} diffusée et configuration sauvegardée.`
-            : 'Configuration générale synchronisée avec succès.',
+            ? `Mise à jour APK v${resolvedForm.latestAppVersion} diffusée (téléchargement auto sur le site public).`
+            : isUpdateAvailable(APP_VERSION, resolvedForm.latestAppVersion)
+              ? `Mise à jour Web/PWA v${resolvedForm.latestAppVersion} diffusée (actualisation auto sur le site public).`
+              : 'Configuration générale synchronisée avec succès.',
         );
         await loadPlatformActivityAndAudit();
         window.setTimeout(() => setSavedNotice(null), 5000);
@@ -2690,7 +2690,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-[#7FD4D7] mb-1.5">
-                      Version APK publiée
+                      Version publiée (Web / APK)
                     </label>
                     <input
                       type="text"
@@ -2702,17 +2702,20 @@ export const AdminConsoleView: React.FC<Props> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#7FD4D7] mb-1.5">
-                      Lien APK HTTPS
+                      Lien APK HTTPS direct (optionnel)
                     </label>
                     <input
                       type="url"
                       value={settingsForm.apkDownloadUrl ?? ''}
                       onChange={(e) => updateSettingsField({ apkDownloadUrl: e.target.value })}
-                      placeholder="https://..."
+                      placeholder="Laisser vide pour mise à jour auto Web/PWA"
                       className="w-full min-h-[42px] px-3 py-2 text-sm rounded-xl border border-[#25476B] bg-[#102438] text-white"
                     />
                   </div>
                 </div>
+                <p className="text-[11px] leading-relaxed text-[#9DB3C7]">
+                  Laissez le lien vide pour actualiser automatiquement les commerçants sur la page publique (sans perte de données ni réinscription). Les liens d&apos;espace développeur (AI Studio, aperçu dev, console Cloud, code source GitHub) sont automatiquement bloqués.
+                </p>
 
                 <div>
                   <label className="block text-xs font-semibold text-[#7FD4D7] mb-1.5">

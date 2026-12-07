@@ -1427,7 +1427,7 @@ export async function saveCloudPlatformConfig(
     const validated = sanitizeUpdateUrl(normalizedInput);
     if (!validated || validated.length > MAX_UPDATE_URL_LENGTH) {
       throw new Error(
-        `Lien de mise à jour invalide ou trop long (max ${MAX_UPDATE_URL_LENGTH} caractères, format https://...).`,
+        `Lien de mise à jour invalide, trop long ou espace développeur bloqué (max ${MAX_UPDATE_URL_LENGTH} caractères, lien public https://... uniquement, ou vide pour mise à jour auto sur le site public).`,
       );
     }
     safeApkUrl = validated;

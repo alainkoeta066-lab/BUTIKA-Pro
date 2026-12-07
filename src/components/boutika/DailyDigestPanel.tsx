@@ -87,6 +87,7 @@ interface Props {
   onBackupLocalShopToCloud?: () => Promise<{ ok: boolean; text: string }>;
   latestAppVersion?: string;
   apkDownloadUrl?: string;
+  onStartAppUpdate?: () => void;
   onStartBlankShop?: (input: Omit<BlankShopInput, 'today'>) => void;
   onExportBackup?: () => void;
   onRestoreBackup?: (rawJson: string) => ParseBackupResult;
@@ -117,6 +118,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
   onBackupLocalShopToCloud,
   latestAppVersion,
   apkDownloadUrl,
+  onStartAppUpdate,
   onStartBlankShop,
   onExportBackup,
   onRestoreBackup,
@@ -143,7 +145,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
   const testNotifBusy = isPendingKey('test-digest-notif');
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const safeApkUrl = sanitizeUpdateUrl(apkDownloadUrl);
-  const updateAvailable = isUpdateAvailable(APP_VERSION, latestAppVersion) && safeApkUrl !== null;
+  const updateAvailable = isUpdateAvailable(APP_VERSION, latestAppVersion);
 
   useEffect(() => {
     const id = globalThis.setInterval(() => setNowTick(new Date()), 15_000);
@@ -1114,25 +1116,43 @@ export const DailyDigestPanel: React.FC<Props> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {updateAvailable && safeApkUrl ? (
-            <a
-              href={safeApkUrl}
-              target={Capacitor.isNativePlatform() ? undefined : '_blank'}
-              rel={Capacitor.isNativePlatform() ? undefined : 'noopener noreferrer'}
+          {updateAvailable ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (onStartAppUpdate) {
+                  onStartAppUpdate();
+                } else {
+                  window.location.reload();
+                }
+              }}
               className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-semibold rounded-lg bg-[#2864A5] hover:bg-[#1F538C] text-white transition-colors"
             >
               <Download className="w-4 h-4" />
-              <span>Télécharger la mise à jour (v{latestAppVersion})</span>
-            </a>
+              <span>Mettre à jour maintenant (v{latestAppVersion})</span>
+            </button>
           ) : (
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                if (onStartAppUpdate) {
+                  onStartAppUpdate();
+                } else {
+                  window.location.reload();
+                }
+              }}
               className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] hover:bg-[#E1E8EF] text-[#17324D] transition-colors"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Vérifier / actualiser l&apos;application</span>
             </button>
+          )}
+          {updateAvailable && (
+            <span className="text-[11px] text-[#218653] font-medium">
+              {safeApkUrl
+                ? 'Téléchargement auto sur le site public — sans perte de données ni réinscription.'
+                : 'Mise à jour auto sur le site public — sans perte de données ni réinscription.'}
+            </span>
           )}
         </div>
 

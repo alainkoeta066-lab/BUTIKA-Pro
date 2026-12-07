@@ -3,6 +3,8 @@ import {
   APP_VERSION,
   compareSemver,
   evaluateReleasePublishConfig,
+  isDeveloperWorkspaceUrl,
+  isDirectApkUrl,
   isUpdateAvailable,
   normalizeUpdateUrlInput,
   sanitizeUpdateUrl,
@@ -28,17 +30,49 @@ describe('appVersion (gestion des mises à jour)', () => {
     expect(isUpdateAvailable('1.1.0', undefined)).toBe(false);
   });
 
-  it('valide uniquement les liens http/https pour les mises à jour', () => {
+  it('valide uniquement les liens publics http/https et bloque les espaces développeur', () => {
     expect(sanitizeUpdateUrl('https://github.com/org/app/releases/latest')).toBe(
       'https://github.com/org/app/releases/latest',
     );
+    expect(
+      sanitizeUpdateUrl('https://github.com/org/app/releases/download/v1.2.0/boutika.apk'),
+    ).toBe('https://github.com/org/app/releases/download/v1.2.0/boutika.apk');
     expect(sanitizeUpdateUrl('  http://192.168.1.10:3000/boutika.apk  ')).toBe(
       'http://192.168.1.10:3000/boutika.apk',
     );
+
+    // Schémas dangereux
     expect(sanitizeUpdateUrl('javascript:alert(1)')).toBeNull();
     expect(sanitizeUpdateUrl('data:text/html,<script>')).toBeNull();
     expect(sanitizeUpdateUrl('')).toBeNull();
     expect(sanitizeUpdateUrl(null)).toBeNull();
+
+    // Liens d'espace développeur systématiquement bloqués
+    expect(isDeveloperWorkspaceUrl('https://aistudio.google.com/apps/drive/123')).toBe(true);
+    expect(
+      isDeveloperWorkspaceUrl(
+        'https://ais-dev-4pmzjhi5qrex6cbgffbzet-142585068757.europe-west2.run.app/',
+      ),
+    ).toBe(true);
+    expect(isDeveloperWorkspaceUrl('https://console.firebase.google.com/project/demo')).toBe(true);
+    expect(isDeveloperWorkspaceUrl('https://github.com/org/app/actions/runs/42')).toBe(true);
+    expect(isDeveloperWorkspaceUrl('https://github.com/org/app')).toBe(true);
+    expect(isDeveloperWorkspaceUrl('http://localhost:3000/')).toBe(true);
+
+    expect(sanitizeUpdateUrl('https://aistudio.google.com/apps/drive/123')).toBeNull();
+    expect(
+      sanitizeUpdateUrl(
+        'https://ais-dev-4pmzjhi5qrex6cbgffbzet-142585068757.europe-west2.run.app/',
+      ),
+    ).toBeNull();
+    expect(sanitizeUpdateUrl('https://github.com/org/app/actions')).toBeNull();
+
+    // Détection de lien APK direct
+    expect(isDirectApkUrl('https://boutika.ai/downloads/boutika-v1.2.0.apk')).toBe(true);
+    expect(
+      isDirectApkUrl('https://github.com/org/app/releases/download/v1.2.0/boutika.apk'),
+    ).toBe(true);
+    expect(isDirectApkUrl('https://boutika.ai/')).toBe(false);
   });
 
   it('normalise les liens sans protocole tout en préservant le rejet des schémas dangereux', () => {
@@ -55,6 +89,32 @@ describe('appVersion (gestion des mises à jour)', () => {
   it('propose automatiquement la version supérieure et vérifie la publication Admin', () => {
     expect(suggestNextPatchVersion('1.1.0')).toBe('1.1.1');
     expect(suggestNextPatchVersion('1.2')).toBe('1.2.1');
+
+    // Publication Web/PWA sans lien externe (mise à jour auto sur la page publique)
+    const webOnly = evaluateReleasePublishConfig({
+      currentAppVersion: '1.1.0',
+      draftVersion: '1.2.0',
+      draftUrl: '',
+    });
+    expect(webOnly.ok).toBe(true);
+    expect(webOnly.normalizedVersion).toBe('1.2.0');
+    expect(webOnly.normalizedUrl).toBe('');
+
+    // Si l'admin colle un lien d'espace développeur, publication refusée avec message clair
+    const devUrl = evaluateReleasePublishConfig({
+      currentAppVersion: '1.1.0',
+      draftVersion: '1.2.0',
+      draftUrl: 'https://aistudio.google.com/apps/drive/xyz',
+    });
+    expect(devUrl.ok).toBe(false);
+    expect(devUrl.error).toContain('développeur');
+
+    const aisDevUrl = evaluateReleasePublishConfig({
+      currentAppVersion: '1.1.0',
+      draftVersion: '1.2.0',
+      draftUrl: 'https://ais-dev-abc123.europe-west2.run.app',
+    });
+    expect(aisDevUrl.ok).toBe(false);
 
     // Si l'admin colle uniquement un nouveau lien en laissant 1.1.0, la version passe automatiquement à 1.1.1
     const bumped = evaluateReleasePublishConfig({
@@ -86,11 +146,27 @@ describe('appVersion (gestion des mises à jour)', () => {
     expect(badUrl.ok).toBe(false);
   });
 
-  it('déclenche l’alerte globale uniquement si version supérieure, lien valide et non ignorée pour cette version', () => {
+  it('déclenche l’alerte globale pour toute version supérieure (avec ou sans APK) non ignorée', () => {
     expect(
       shouldShowUpdateAlert('1.1.0', {
         latestAppVersion: '1.2.0',
         apkDownloadUrl: 'https://boutika.ai/app-v1.2.0.apk',
+      }),
+    ).toBe(true);
+
+    // Sans lien APK externe, l'alerte Web/PWA est bien déclenchée (retour auto sur le site public)
+    expect(
+      shouldShowUpdateAlert('1.1.0', {
+        latestAppVersion: '1.2.0',
+        apkDownloadUrl: '',
+      }),
+    ).toBe(true);
+
+    // Si un ancien lien développeur était enregistré en base, l'alerte bascule proprement en mode site public
+    expect(
+      shouldShowUpdateAlert('1.1.0', {
+        latestAppVersion: '1.2.0',
+        apkDownloadUrl: 'https://aistudio.google.com/apps/drive/123',
       }),
     ).toBe(true);
 
@@ -116,14 +192,6 @@ describe('appVersion (gestion des mises à jour)', () => {
         '1.2.0',
       ),
     ).toBe(true);
-
-    // Sans lien valide, pas de modale morte
-    expect(
-      shouldShowUpdateAlert('1.1.0', {
-        latestAppVersion: '1.2.0',
-        apkDownloadUrl: '',
-      }),
-    ).toBe(false);
 
     // Persistance d'une mise à jour déjà lancée / ignorée (même version + même lien)
     const dismissedRecord = {

@@ -48,6 +48,76 @@ export function normalizeUpdateUrlInput(raw?: string | null): string {
   return trimmed;
 }
 
+export const PUBLIC_UPDATE_DONE_SESSION_KEY = 'boutika-public-update-done-v1';
+
+const BLOCKED_DEV_HOSTS = new Set([
+  'aistudio.google.com',
+  'makersuite.google.com',
+  'idx.google.com',
+  'shell.cloud.google.com',
+  'console.firebase.google.com',
+  'console.cloud.google.com',
+  'stackblitz.com',
+  'codesandbox.io',
+  'replit.com',
+  'app.netlify.com',
+  'vercel.com',
+  'localhost',
+  '127.0.0.1',
+  '0.0.0.0',
+]);
+
+export function isDeveloperWorkspaceUrl(raw?: string | null): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.toLowerCase();
+
+    if (BLOCKED_DEV_HOSTS.has(host)) return true;
+    if (host.endsWith('.aistudio.google.com')) return true;
+    if (/^ais-dev-[a-z0-9.-]+\.run\.app$/i.test(host)) return true;
+
+    if (host === 'github.com' || host === 'www.github.com') {
+      // Autorise uniquement les liens publics de release / téléchargement APK sur GitHub
+      if (path.includes('/releases/download/') || /\/releases\/latest\/?$/.test(path)) {
+        return false;
+      }
+      return true;
+    }
+
+    if (host === 'gitlab.com' || host === 'www.gitlab.com') {
+      if (path.includes('/-/releases/') || path.endsWith('.apk')) {
+        return false;
+      }
+      return true;
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function isDirectApkUrl(raw?: string | null): boolean {
+  const safe = sanitizeUpdateUrl(raw);
+  if (!safe) return false;
+  try {
+    const parsed = new URL(safe);
+    const path = parsed.pathname.toLowerCase();
+    const search = parsed.search.toLowerCase();
+    return (
+      path.endsWith('.apk') ||
+      path.includes('/releases/download/') ||
+      search.includes('.apk')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function sanitizeUpdateUrl(raw?: string | null): string | null {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
@@ -57,7 +127,11 @@ export function sanitizeUpdateUrl(raw?: string | null): string | null {
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return null;
     }
-    return parsed.toString();
+    const normalized = parsed.toString();
+    if (isDeveloperWorkspaceUrl(normalized)) {
+      return null;
+    }
+    return normalized;
   } catch {
     return null;
   }
@@ -95,6 +169,17 @@ export function evaluateReleasePublishConfig(params: {
       normalizedUrl: '',
       autoBumped: false,
       error: `Le lien de mise à jour dépasse ${MAX_UPDATE_URL_LENGTH} caractères.`,
+    };
+  }
+
+  if (isDeveloperWorkspaceUrl(candidateUrl)) {
+    return {
+      ok: false,
+      normalizedVersion: rawVersion || params.currentAppVersion,
+      normalizedUrl: '',
+      autoBumped: false,
+      error:
+        'Lien d’espace développeur bloqué (AI Studio, console Cloud, aperçu dev ou code source). Laissez ce champ vide pour une mise à jour automatique sur le site public, ou indiquez un lien direct vers un fichier .apk public.',
     };
   }
 
@@ -156,8 +241,7 @@ export function shouldShowUpdateAlert(
 ): boolean {
   if (!release) return false;
   if (!isUpdateAvailable(currentVersion, release.latestAppVersion)) return false;
-  const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
-  if (safeUrl === null) return false;
+  const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl) ?? '';
 
   if (typeof dismissed === 'string') {
     if (dismissed.trim() && compareSemver(dismissed, release.latestAppVersion) >= 0) {

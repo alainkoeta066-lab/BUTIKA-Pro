@@ -4,6 +4,8 @@ import {
   Bot,
   Check,
   ChevronDown,
+  Download,
+  Loader2,
   Lock,
   Menu,
   PackageCheck,
@@ -17,11 +19,25 @@ import { BOUTIKA_HERO_IMAGE, formatFCFA } from '../../data/boutikaSeed';
 import { PlanId, SubscriptionPlan } from '../../types/boutika';
 import { BoutikaLogo } from './BoutikaLogo';
 
+export interface PublicAutoUpdateBanner {
+  version: string;
+  status: 'preparing' | 'downloading' | 'reloading' | 'ready' | 'completed';
+  mode: 'pwa' | 'apk';
+  message: string;
+  downloadUrl: string | null;
+  releaseNotes?: string;
+  canReturnToShop: boolean;
+}
+
 interface Props {
   plans: SubscriptionPlan[];
   onStartAuth: (mode: 'register' | 'login', planId?: PlanId) => void;
   onEnterMerchantDemo: () => void;
   onSecurityBadgeClick?: () => void;
+  pendingUpdate?: PublicAutoUpdateBanner | null;
+  onRetryApkDownload?: () => void;
+  onReturnToShopAfterUpdate?: () => void;
+  onDismissUpdateBanner?: () => void;
 }
 
 const FAQ_ITEMS = [
@@ -52,6 +68,10 @@ export const PublicLanding: React.FC<Props> = ({
   onStartAuth,
   onEnterMerchantDemo,
   onSecurityBadgeClick,
+  pendingUpdate,
+  onRetryApkDownload,
+  onReturnToShopAfterUpdate,
+  onDismissUpdateBanner,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [demoTab, setDemoTab] = useState<'overview' | 'ai' | 'pos'>('overview');
@@ -174,6 +194,94 @@ export const PublicLanding: React.FC<Props> = ({
           </div>
         )}
       </header>
+
+      {pendingUpdate && (
+        <section
+          role="status"
+          aria-live="polite"
+          className={
+            pendingUpdate.status === 'completed' || pendingUpdate.status === 'ready'
+              ? 'bg-[#EDF8F2] border-b border-[#BCE3CE] text-[#172B3A]'
+              : 'bg-[#EEF5FC] border-b border-[#C4D9EE] text-[#172B3A]'
+          }
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div
+                className={
+                  pendingUpdate.status === 'completed' || pendingUpdate.status === 'ready'
+                    ? 'w-10 h-10 rounded-xl bg-white border border-[#BCE3CE] text-[#218653] flex items-center justify-center shrink-0'
+                    : 'w-10 h-10 rounded-xl bg-white border border-[#C4D9EE] text-[#2864A5] flex items-center justify-center shrink-0'
+                }
+              >
+                {pendingUpdate.status === 'completed' || pendingUpdate.status === 'ready' ? (
+                  <Check className="w-5 h-5" />
+                ) : (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                )}
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-display font-bold text-[#17324D]">
+                  {pendingUpdate.status === 'completed'
+                    ? `BOUTIKA-GESTION v${pendingUpdate.version} mise à jour avec succès`
+                    : pendingUpdate.status === 'ready'
+                      ? `Téléchargement de BOUTIKA-GESTION v${pendingUpdate.version} lancé`
+                      : `Mise à jour BOUTIKA-GESTION v${pendingUpdate.version} en cours…`}
+                </p>
+                <p className="text-xs leading-relaxed text-[#172B3A]">{pendingUpdate.message}</p>
+                <p className="text-[11px] font-medium text-[#218653]">
+                  Vos produits, ventes, clients et votre compte Google restent intacts — aucune réinscription requise.
+                </p>
+                {pendingUpdate.releaseNotes && pendingUpdate.releaseNotes.trim() && (
+                  <p className="text-[11px] text-[#617282]">
+                    Nouveautés : {pendingUpdate.releaseNotes.trim()}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {pendingUpdate.mode === 'apk' &&
+                pendingUpdate.downloadUrl &&
+                (pendingUpdate.status === 'ready' || pendingUpdate.status === 'downloading') && (
+                  <a
+                    href={pendingUpdate.downloadUrl}
+                    download
+                    rel="noopener noreferrer"
+                    onClick={() => onRetryApkDownload?.()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-[#2864A5] hover:bg-[#1F538C] text-white text-xs font-semibold transition-colors"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>Relancer le téléchargement</span>
+                  </a>
+                )}
+              {pendingUpdate.canReturnToShop &&
+                onReturnToShopAfterUpdate &&
+                (pendingUpdate.status === 'completed' || pendingUpdate.status === 'ready') && (
+                  <button
+                    type="button"
+                    onClick={onReturnToShopAfterUpdate}
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#17324D] hover:bg-[#1E4163] text-white text-xs font-semibold transition-colors"
+                  >
+                    <span>Retourner à ma boutique</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+                )}
+              {onDismissUpdateBanner &&
+                (pendingUpdate.status === 'completed' || pendingUpdate.status === 'ready') && (
+                  <button
+                    type="button"
+                    onClick={onDismissUpdateBanner}
+                    aria-label="Fermer le bandeau de mise à jour"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#BCE3CE] bg-white text-[#617282] hover:bg-[#F4F7FA] transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* B. Section principale (Hero) */}
       <section id="accueil" className="bg-[#17324D] text-white border-b border-[#25476B]">

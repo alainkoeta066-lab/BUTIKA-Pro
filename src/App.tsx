@@ -79,7 +79,10 @@ import {
   type DigestReadyBannerData,
   MerchantShell,
 } from './components/boutika/MerchantShell';
-import { PublicLanding } from './components/boutika/PublicLanding';
+import {
+  type PublicAutoUpdateBanner,
+  PublicLanding,
+} from './components/boutika/PublicLanding';
 import { ShopLockScreen } from './components/boutika/ShopLockScreen';
 import { useDailyDigestScheduler } from './hooks/useDailyDigestScheduler';
 import {
@@ -88,6 +91,7 @@ import {
   DISMISSED_UPDATE_STORAGE_KEY,
   type DismissedUpdateRecord,
   isDismissedUpdateRecord,
+  PUBLIC_UPDATE_DONE_SESSION_KEY,
   sanitizeUpdateUrl,
   shouldShowUpdateAlert,
 } from './utils/appVersion';
@@ -670,6 +674,188 @@ export default function App() {
   const [appRelease, setAppRelease] = useState<AppReleaseInfo | null>(null);
   const [dismissedUpdate, setDismissedUpdate] = useState<DismissedUpdateRecord | null>(() =>
     safeLoad(DISMISSED_UPDATE_STORAGE_KEY, isDismissedUpdateRecord),
+  );
+  const [pendingPublicUpdate, setPendingPublicUpdate] = useState<PublicAutoUpdateBanner | null>(null);
+  const updateTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem(PUBLIC_UPDATE_DONE_SESSION_KEY);
+      if (!raw) return;
+      window.sessionStorage.removeItem(PUBLIC_UPDATE_DONE_SESSION_KEY);
+      const parsed = JSON.parse(raw) as { version?: string; releaseNotes?: string } | null;
+      const version =
+        typeof parsed?.version === 'string' && parsed.version.trim()
+          ? parsed.version.trim()
+          : APP_VERSION;
+      setSurface('public');
+      setPendingPublicUpdate({
+        version,
+        status: 'completed',
+        mode: 'pwa',
+        message:
+          'Votre application a été actualisée depuis la page publique. Vous pouvez retourner directement dans votre boutique sans vous reconnecter.',
+        downloadUrl: null,
+        releaseNotes: typeof parsed?.releaseNotes === 'string' ? parsed.releaseNotes : undefined,
+        canReturnToShop: true,
+      });
+    } catch {
+      // sessionStorage indisponible ou corrompu
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      updateTimersRef.current.forEach((id) => window.clearTimeout(id));
+      updateTimersRef.current = [];
+    };
+  }, []);
+
+  const triggerHiddenApkDownload = useCallback((url: string) => {
+    try {
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', '');
+      link.rel = 'noopener noreferrer';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch {
+      // Fallback manuel affiché dans le bandeau public
+    }
+  }, []);
+
+  const handleStartPublicAutoUpdate = useCallback(
+    (release: AppReleaseInfo) => {
+      updateTimersRef.current.forEach((id) => window.clearTimeout(id));
+      updateTimersRef.current = [];
+
+      const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
+      const targetVersion = (release.latestAppVersion || APP_VERSION).trim();
+      const record: DismissedUpdateRecord = {
+        version: targetVersion,
+        url: safeUrl ?? '',
+        action: 'started',
+        updatedAt: new Date().toISOString(),
+      };
+      safeSave(DISMISSED_UPDATE_STORAGE_KEY, record);
+      setDismissedUpdate(record);
+
+      // Retourne le commerçant sur le site public SANS déconnecter Google ni effacer ses données locales
+      const hasReturnableShop = Boolean(
+        firebaseUser || merchantCloud.boutique || safeLoad(ENTRY_PREF_KEY, isEntryPrefValue)?.hasOnboardedLocal,
+      );
+      setSurface('public');
+      try {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } catch {
+        // Ignore dans les environnements sans scrollTo smooth
+      }
+
+      setPendingPublicUpdate({
+        version: targetVersion,
+        status: 'preparing',
+        mode: safeUrl ? 'apk' : 'pwa',
+        message:
+          'Vérification de la nouvelle version sur le site public… Ne fermez pas cette page.',
+        downloadUrl: safeUrl,
+        releaseNotes: release.releaseNotes,
+        canReturnToShop: hasReturnableShop,
+      });
+
+      void (async () => {
+        // 1. Demander la mise à jour du Service Worker (sans toucher à localStorage ni Firebase Auth IndexedDB)
+        if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+          try {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(
+              regs.map(async (reg) => {
+                try {
+                  await reg.update();
+                  if (reg.waiting) {
+                    reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                  }
+                } catch {
+                  // Ignorer si hors ligne
+                }
+              }),
+            );
+          } catch {
+            // Ignorer
+          }
+        }
+
+        if (safeUrl) {
+          setPendingPublicUpdate({
+            version: targetVersion,
+            status: 'downloading',
+            mode: 'apk',
+            message:
+              'Téléchargement automatique en cours depuis le site public. Patientez quelques instants…',
+            downloadUrl: safeUrl,
+            releaseNotes: release.releaseNotes,
+            canReturnToShop: hasReturnableShop,
+          });
+          const t1 = window.setTimeout(() => {
+            triggerHiddenApkDownload(safeUrl);
+          }, 500);
+          const t2 = window.setTimeout(() => {
+            setPendingPublicUpdate({
+              version: targetVersion,
+              status: 'ready',
+              mode: 'apk',
+              message:
+                'Téléchargement démarré. Ouvrez le fichier téléchargé pour installer la mise à jour par-dessus votre version actuelle (ne désinstallez pas l’application). Si rien ne démarre, appuyez sur « Relancer le téléchargement ».',
+              downloadUrl: safeUrl,
+              releaseNotes: release.releaseNotes,
+              canReturnToShop: hasReturnableShop,
+            });
+          }, 1600);
+          updateTimersRef.current.push(t1, t2);
+          return;
+        }
+
+        // 2. Mise à jour Web / PWA : vider uniquement les caches statiques (les données boutique et la session restent intactes)
+        if (typeof window !== 'undefined' && 'caches' in window) {
+          try {
+            const cacheKeys = await window.caches.keys();
+            await Promise.all(cacheKeys.map((key) => window.caches.delete(key)));
+          } catch {
+            // Ignorer si Cache Storage restreint
+          }
+        }
+
+        setPendingPublicUpdate({
+          version: targetVersion,
+          status: 'reloading',
+          mode: 'pwa',
+          message:
+            'Nouvelle version prête. Rechargement automatique sur la page publique dans un instant…',
+          downloadUrl: null,
+          releaseNotes: release.releaseNotes,
+          canReturnToShop: hasReturnableShop,
+        });
+
+        try {
+          window.sessionStorage.setItem(
+            PUBLIC_UPDATE_DONE_SESSION_KEY,
+            JSON.stringify({
+              version: targetVersion,
+              releaseNotes: release.releaseNotes,
+            }),
+          );
+        } catch {
+          // Ignorer
+        }
+
+        const tReload = window.setTimeout(() => {
+          window.location.reload();
+        }, 1800);
+        updateTimersRef.current.push(tReload);
+      })();
+    },
+    [firebaseUser, merchantCloud.boutique, triggerHiddenApkDownload],
   );
   const [reminderPrefs, setReminderPrefs] = useState<SubscriptionReminderPrefs>(
     () =>
@@ -3296,6 +3482,36 @@ export default function App() {
           plans={plans}
           onStartAuth={handleStartAuth}
           onSecurityBadgeClick={openAdminPortalFromShield}
+          pendingUpdate={
+            pendingPublicUpdate
+              ? {
+                  ...pendingPublicUpdate,
+                  canReturnToShop: Boolean(
+                    pendingPublicUpdate.canReturnToShop &&
+                      (firebaseUser && merchantCloud.boutique
+                        ? true
+                        : safeLoad(ENTRY_PREF_KEY, isEntryPrefValue)?.hasOnboardedLocal ||
+                          firebaseUser !== null),
+                  ),
+                }
+              : null
+          }
+          onRetryApkDownload={() => {
+            if (pendingPublicUpdate?.downloadUrl) {
+              triggerHiddenApkDownload(pendingPublicUpdate.downloadUrl);
+            }
+          }}
+          onReturnToShopAfterUpdate={() => {
+            setPendingPublicUpdate(null);
+            if (firebaseUser && merchantCloud.boutique) {
+              enterMerchantSurface('cloud');
+            } else if (firebaseUser) {
+              setSurface('auth');
+            } else {
+              enterMerchantSurface('local');
+            }
+          }}
+          onDismissUpdateBanner={() => setPendingPublicUpdate(null)}
           onEnterMerchantDemo={() => {
             if (firebaseUser && merchantCloud.boutique) {
               enterMerchantSurface('cloud');
@@ -3539,6 +3755,15 @@ export default function App() {
             onBackupLocalShopToCloud={handleBackupLocalShopToCloud}
             latestAppVersion={appRelease?.latestAppVersion || platformSettings.latestAppVersion}
             apkDownloadUrl={appRelease?.apkDownloadUrl || platformSettings.apkDownloadUrl}
+            onStartAppUpdate={() =>
+              handleStartPublicAutoUpdate(
+                appRelease ?? {
+                  latestAppVersion: platformSettings.latestAppVersion || APP_VERSION,
+                  apkDownloadUrl: platformSettings.apkDownloadUrl ?? '',
+                  releaseNotes: platformSettings.releaseNotes,
+                },
+              )
+            }
             shopLockConfig={shopLock}
             onUpdateShopLock={setShopLock}
             onLockShopNow={handleLockShopNow}
@@ -3716,6 +3941,7 @@ export default function App() {
           return (
             <AppUpdateModal
               release={effectiveRelease}
+              onStartPublicAutoUpdate={handleStartPublicAutoUpdate}
               onAcknowledge={handleAcknowledgeUpdate}
               onClose={() => {
                 const saved = safeLoad(DISMISSED_UPDATE_STORAGE_KEY, isDismissedUpdateRecord);

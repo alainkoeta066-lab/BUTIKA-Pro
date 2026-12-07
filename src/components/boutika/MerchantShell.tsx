@@ -207,6 +207,7 @@ interface Props {
   onBackupLocalShopToCloud?: () => Promise<{ ok: boolean; text: string }>;
   latestAppVersion?: string;
   apkDownloadUrl?: string;
+  onStartAppUpdate?: () => void;
   shopLockConfig?: ShopLockConfig;
   onUpdateShopLock?: (next: ShopLockConfig) => void;
   onLockShopNow?: () => void;
@@ -896,6 +897,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onBackupLocalShopToCloud={props.onBackupLocalShopToCloud}
                   latestAppVersion={props.latestAppVersion}
                   apkDownloadUrl={props.apkDownloadUrl}
+                  onStartAppUpdate={props.onStartAppUpdate}
                   shopLockConfig={props.shopLockConfig}
                   onUpdateShopLock={props.onUpdateShopLock}
                   onLockShopNow={props.onLockShopNow}
