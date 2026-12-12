@@ -135,13 +135,13 @@ const SAMPLE_PAYMENTS: PlatformPaymentRecord[] = [
   {
     id: 'tx5',
     boutiqueId: 'BTQ-BF-9999',
-    boutiqueName: 'Demo Shop',
-    ownerName: 'Démo',
+    boutiqueName: 'Boutique Archive',
+    ownerName: 'Archive',
     planId: 'premium',
     planName: 'Formule Premium',
     amountFCFA: 5000,
     provider: 'Orange Money',
-    reference: 'DEMO-999',
+    reference: 'ARC-999',
     date: '2026-11-02',
     status: 'Confirmé (Démo)',
   },
@@ -167,7 +167,7 @@ describe('AdminConsoleMetrics — calculs déterministes & exclusions strictes',
     expect(metrics.pendingPaymentsCount).toBe(1);
     expect(metrics.pendingPaymentsRevenueFCFA).toBe(10000);
     expect(metrics.refusedOrSuspendedPaymentsCount).toBe(1);
-    expect(metrics.demoPaymentsCount).toBe(1);
+    expect(metrics.archivedExcludedPaymentsCount).toBe(1);
     expect(metrics.declaredMonthlyMerchantSalesFCFA).toBe(570000);
 
     const standardDist = metrics.planDistribution.find((d) => d.planId === 'standard');
@@ -233,7 +233,7 @@ describe('AdminConsoleMetrics — calculs déterministes & exclusions strictes',
     expect(summary.confirmedCount).toBe(1);
     expect(summary.confirmedRevenueFCFA).toBe(5000);
     expect(summary.refusedCount).toBe(1);
-    expect(summary.demoExcludedCount).toBe(1);
+    expect(summary.archivedExcludedCount).toBe(1);
 
     const searchByRef = filterPlatformPayments({
       payments: SAMPLE_PAYMENTS,

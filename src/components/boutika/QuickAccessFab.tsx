@@ -21,7 +21,7 @@ interface Props {
   today: DateKey;
   isOnline: boolean;
   quotaExhausted?: boolean;
-  isDemo?: boolean;
+  isLocalMode?: boolean;
   onNavigate: (section: MerchantSection) => void;
   onSendToAssistant: (phrase: string) => void;
 }
@@ -34,7 +34,7 @@ export const QuickAccessFab: React.FC<Props> = ({
   today,
   isOnline,
   quotaExhausted = false,
-  isDemo = false,
+  isLocalMode = false,
   onNavigate,
   onSendToAssistant,
 }) => {
@@ -62,10 +62,10 @@ export const QuickAccessFab: React.FC<Props> = ({
   const whatsappUrl = useMemo(() => {
     const msg = formatBilanMessage([dayReport], {
       boutiqueName: boutique.name,
-      isDemo,
+      isLocalMode,
     });
     return buildWhatsAppLink(boutique.phone, msg);
-  }, [dayReport, boutique.name, boutique.phone, isDemo]);
+  }, [dayReport, boutique.name, boutique.phone, isLocalMode]);
 
   useEffect(() => {
     if (open) {
@@ -115,10 +115,10 @@ export const QuickAccessFab: React.FC<Props> = ({
     onSendToAssistant(cleaned);
   };
 
-  const noAiMode = !isOnline || quotaExhausted || isDemo;
+  const noAiMode = !isOnline || quotaExhausted || isLocalMode;
   const noAiLabel = !isOnline
     ? 'Mode sans IA : commandes structurées disponibles hors ligne'
-    : isDemo
+    : isLocalMode
       ? 'Mode local : outils structurés actifs (Google requis pour IA en ligne)'
       : 'Quota IA atteint : outils structurés locaux disponibles';
 

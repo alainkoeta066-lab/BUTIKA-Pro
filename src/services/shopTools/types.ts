@@ -61,7 +61,7 @@ export type ToolResult =
     }
   | {
       ok: false;
-      reason: 'not_available_in_demo' | 'no_data' | 'ambiguous' | 'invalid';
+      reason: 'not_available_offline' | 'no_data' | 'ambiguous' | 'invalid';
       text: string;
     };
 

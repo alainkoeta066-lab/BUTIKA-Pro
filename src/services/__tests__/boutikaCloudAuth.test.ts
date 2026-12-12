@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from 'firebase/auth';
 
 const mockState = vi.hoisted(() => {
@@ -76,6 +76,7 @@ vi.mock('../nativeGoogleAuth', () => ({
 }));
 
 import {
+  canUseSameOriginAuthRedirect,
   consumeGoogleRedirectResult,
   formatAuthErrorFr,
   isPendingPromiseAssertionError,
@@ -100,6 +101,10 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     mockState.signInWithNativeGoogleMock.mockReset();
     mockState.signOutNativeGoogleMock.mockReset();
     mockState.signOutNativeGoogleMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('déduplique les appels simultanés à signInWithGoogleCloud pour éviter l’annulation Firebase PopupOperation', async () => {
@@ -188,6 +193,8 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     expect(mockState.signInWithNativeGoogleMock).toHaveBeenCalledTimes(1);
     expect(mockState.signInWithPopupMock).not.toHaveBeenCalled();
     expect(mockState.signInWithRedirectMock).not.toHaveBeenCalled();
+    expect(await consumeGoogleRedirectResult()).toBeNull();
+    expect(mockState.getRedirectResultMock).not.toHaveBeenCalled();
 
     // Déconnexion synchronisée native + JS sur APK
     mockState.signOutMock.mockResolvedValueOnce(undefined);
@@ -204,8 +211,71 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     expect(mockState.signOutMock).toHaveBeenCalledTimes(1);
   });
 
-  it('bascule sur signInWithRedirect sur navigateur web hors APK lorsque la popup est bloquée', async () => {
+  it('autorise signInWithRedirect uniquement en contexte same-origin Firebase Hosting (et jamais sur *.run.app ni en PWA standalone)', async () => {
     mockState.isNativePlatformMock.mockReturnValue(false);
+
+    // 1. Cross-origin (*.run.app) : bloque signInWithRedirect pour éviter le lancement Chrome + "The requested action is invalid."
+    vi.stubGlobal('window', {
+      self: {},
+      top: {},
+      location: {
+        hostname: 'ais-pre-4pmzjhi5qrex6cbgffbzet-142585068757.europe-west2.run.app',
+        origin: 'https://ais-pre-4pmzjhi5qrex6cbgffbzet-142585068757.europe-west2.run.app',
+        port: '',
+      },
+      navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13) Chrome/120.0 Mobile Safari/537.36' },
+      matchMedia: () => ({ matches: false }),
+    });
+    // Même référence self === top pour ne pas être considéré en iframe
+    (globalThis.window as { self: unknown; top: unknown }).top = globalThis.window.self;
+    expect(canUseSameOriginAuthRedirect()).toBe(false);
+
+    mockState.signInWithPopupMock.mockRejectedValueOnce(
+      Object.assign(new Error('popup blocked'), { code: 'auth/popup-blocked' }),
+    );
+    await expect(signInWithGoogleCloud()).rejects.toMatchObject({
+      code: 'auth/popup-blocked',
+    });
+    expect(mockState.signInWithRedirectMock).not.toHaveBeenCalled();
+
+    // 2. PWA installée en mode standalone : bloque signInWithRedirect même sur authDomain
+    vi.stubGlobal('window', {
+      self: {},
+      top: {},
+      location: {
+        hostname: 'strong-gearbox-c3bk6.firebaseapp.com',
+        origin: 'https://strong-gearbox-c3bk6.firebaseapp.com',
+        port: '',
+      },
+      navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13) Chrome/120.0 Mobile Safari/537.36' },
+      matchMedia: (q: string) => ({ matches: q.includes('standalone') }),
+    });
+    (globalThis.window as { self: unknown; top: unknown }).top = globalThis.window.self;
+    expect(canUseSameOriginAuthRedirect()).toBe(false);
+
+    mockState.signInWithPopupMock.mockRejectedValueOnce(
+      Object.assign(new Error('popup blocked'), { code: 'auth/popup-blocked' }),
+    );
+    await expect(signInWithGoogleCloud()).rejects.toMatchObject({
+      code: 'auth/popup-blocked',
+    });
+    expect(mockState.signInWithRedirectMock).not.toHaveBeenCalled();
+
+    // 3. Même origine Firebase Hosting dans un navigateur normal : repli signInWithRedirect autorisé
+    vi.stubGlobal('window', {
+      self: {},
+      top: {},
+      location: {
+        hostname: 'strong-gearbox-c3bk6.firebaseapp.com',
+        origin: 'https://strong-gearbox-c3bk6.firebaseapp.com',
+        port: '',
+      },
+      navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13) Chrome/120.0 Mobile Safari/537.36' },
+      matchMedia: () => ({ matches: false }),
+    });
+    (globalThis.window as { self: unknown; top: unknown }).top = globalThis.window.self;
+    expect(canUseSameOriginAuthRedirect()).toBe(true);
+
     mockState.signInWithPopupMock.mockRejectedValueOnce(
       Object.assign(new Error('popup blocked'), { code: 'auth/popup-blocked' }),
     );
@@ -217,6 +287,30 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
       code: 'auth/network-request-failed',
     });
     expect(mockState.signInWithRedirectMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('bloque toute tentative OAuth Web dans une WebView Android localhost même si isNativePlatform() vaut false', async () => {
+    mockState.isNativePlatformMock.mockReturnValue(false);
+    vi.stubGlobal('window', {
+      self: {},
+      top: {},
+      location: {
+        hostname: 'localhost',
+        origin: 'https://localhost',
+        port: '',
+      },
+    });
+    vi.stubGlobal('navigator', {
+      userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-A145F Build/TP1A) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36',
+    });
+
+    await expect(signInWithGoogleCloud()).rejects.toMatchObject({
+      code: 'auth/capacitor-native-oauth-unsupported',
+    });
+    expect(mockState.signInWithPopupMock).not.toHaveBeenCalled();
+    expect(mockState.signInWithRedirectMock).not.toHaveBeenCalled();
+    expect(await consumeGoogleRedirectResult()).toBeNull();
+    expect(mockState.getRedirectResultMock).not.toHaveBeenCalled();
   });
 
   it('traduit proprement tous les codes d’erreur Firebase Auth, OAuth et Firestore', () => {

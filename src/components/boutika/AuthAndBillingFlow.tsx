@@ -736,7 +736,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       </div>
 
                       {!isCloudSignedIn ? (
-                        <div>
+                        <div className="space-y-2.5">
                           <input
                             id="identity-google-email"
                             type="email"
@@ -745,6 +745,43 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                             placeholder="Ex. moncompte@gmail.com (ou choisir dans Google)"
                             className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#C4D9EE] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
                           />
+                          {onGoogleSignIn && (
+                            <button
+                              type="button"
+                              disabled={cloudAuthBusy}
+                              onClick={() => {
+                                setIdentityError(null);
+                                savePendingGoogleAuthDraft({
+                                  authMode: 'register',
+                                  step: 'auth',
+                                  planId: selectedPlanId,
+                                  provider,
+                                  fullName: fullName.trim(),
+                                  phone: phone.trim(),
+                                  city: city.trim(),
+                                  googleEmailHint: googleEmailHint.trim(),
+                                  ownerName: fullName.trim(),
+                                  boutiquePhone: phone.trim(),
+                                  savedAt: Date.now(),
+                                });
+                                void onGoogleSignIn(sanitizeOptionalEmailHint(googleEmailHint));
+                              }}
+                              className="w-full py-2.5 px-3.5 min-h-[42px] text-xs font-semibold text-[#17324D] bg-white border border-[#C4D9EE] hover:bg-[#F4F7FA] disabled:opacity-70 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
+                            >
+                              {cloudAuthBusy ? (
+                                <ValidationSpinner size="sm" />
+                              ) : (
+                                <Cloud className="w-4 h-4 text-[#2864A5]" />
+                              )}
+                              <span>
+                                {cloudAuthBusy
+                                  ? 'Connexion Google en cours…'
+                                  : cloudAuthError
+                                    ? 'Réessayer la connexion Google'
+                                    : 'Connecter mon compte Google maintenant'}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       ) : (
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -884,7 +921,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     title={`Essai gratuit de ${selectedPlan.durationDays} jours (${selectedPlan.maxDailySales ?? 100} ventes/jour max)`}
                   >
                     <p className="text-xs">
-                      Aucun paiement n’est requis pour démarrer votre test réel. À la fin des {selectedPlan.durationDays} jours, toutes vos données restent conservées dans votre compte Google.
+                      Aucun paiement n’est requis pour démarrer votre essai gratuit. À la fin des {selectedPlan.durationDays} jours, toutes vos données restent conservées dans votre compte Google.
                     </p>
                   </TrustCallout>
                 ) : (

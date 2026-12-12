@@ -697,7 +697,7 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                   )}
                 </div>
                 <p className="text-xs text-[#617282]">
-                  Ce numéro est utilisé directement par l’assistant IA pour vos bilans et rapports de fin de journée (ouverture WhatsApp manuelle en démo).
+                  Ce numéro est utilisé directement par l’assistant IA pour vos bilans et rapports de fin de journée (envoi direct via WhatsApp).
                 </p>
               </div>
 

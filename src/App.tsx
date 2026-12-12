@@ -189,7 +189,8 @@ import {
   UnsupportedQuestionEntry,
 } from './types/boutika';
 
-const DEMO_STORAGE_KEY = 'boutika-demo-state-v1';
+const LOCAL_SHOP_STORAGE_KEY = 'boutika-local-state-v1';
+const LEGACY_LOCAL_SHOP_STORAGE_KEY = 'boutika-demo-state-v1';
 const ENTRY_PREF_KEY = 'boutika-entry-pref-v1';
 const SHOP_LOCK_KEY = 'boutika-shop-lock-v1';
 
@@ -199,7 +200,7 @@ interface EntryPref {
   hasOnboardedLocal?: boolean;
 }
 
-interface PersistedDemoState {
+interface PersistedLocalState {
   sales: BoutikaSale[];
   expenses: BoutikaExpense[];
   products: BoutikaProduct[];
@@ -322,7 +323,7 @@ function isOwnerProfileValue(u: unknown): u is OwnerProfileRecord {
   );
 }
 
-function isPersistedDemoState(u: unknown): u is PersistedDemoState {
+function isPersistedLocalState(u: unknown): u is PersistedLocalState {
   if (!isPlainObj(u)) return false;
   if (
     isPlainObj(u.boutique) &&
@@ -608,7 +609,12 @@ export default function App() {
 
   const isOnline = browserOnline && !isSimulatedOffline;
 
-  const initialDemo = useMemo(() => safeLoad(DEMO_STORAGE_KEY, isPersistedDemoState), []);
+  const initialLocalShop = useMemo(
+    () =>
+      safeLoad(LOCAL_SHOP_STORAGE_KEY, isPersistedLocalState) ??
+      safeLoad(LEGACY_LOCAL_SHOP_STORAGE_KEY, isPersistedLocalState),
+    [],
+  );
 
   // Real Mode State (blank slate until merchant fills Identity + Google Cloud onboarding)
   const [plans, setPlans] = useState<SubscriptionPlan[]>(INITIAL_PLANS);
@@ -616,37 +622,37 @@ export default function App() {
     INITIAL_AI_PLATFORM_SETTINGS,
   );
   const [boutique, setBoutique] = useState<BoutiqueProfile>(
-    () => initialDemo?.boutique ?? createDefaultBlankBoutique(),
+    () => initialLocalShop?.boutique ?? createDefaultBlankBoutique(),
   );
   const [subscription, setSubscription] = useState<SubscriptionRecord>(
-    () => initialDemo?.subscription ?? createDefaultBlankSubscription(),
+    () => initialLocalShop?.subscription ?? createDefaultBlankSubscription(),
   );
   const [subscriptionPayments, setSubscriptionPayments] = useState<SubscriptionPayment[]>(
-    () => initialDemo?.subscriptionPayments ?? [],
+    () => initialLocalShop?.subscriptionPayments ?? [],
   );
   const [ownerProfile, setOwnerProfile] = useState<OwnerProfileRecord>(
-    () => initialDemo?.ownerProfile ?? defaultOwnerProfile(),
+    () => initialLocalShop?.ownerProfile ?? defaultOwnerProfile(),
   );
 
-  const [products, setProducts] = useState<BoutikaProduct[]>(() => initialDemo?.products ?? []);
-  const [movements, setMovements] = useState<StockMovement[]>(() => initialDemo?.movements ?? []);
-  const [sales, setSales] = useState<BoutikaSale[]>(() => initialDemo?.sales ?? []);
-  const [orders, setOrders] = useState<BoutikaOrder[]>(() => initialDemo?.orders ?? []);
-  const [clients, setClients] = useState<BoutikaClient[]>(() => initialDemo?.clients ?? []);
-  const [expenses, setExpenses] = useState<BoutikaExpense[]>(() => initialDemo?.expenses ?? []);
+  const [products, setProducts] = useState<BoutikaProduct[]>(() => initialLocalShop?.products ?? []);
+  const [movements, setMovements] = useState<StockMovement[]>(() => initialLocalShop?.movements ?? []);
+  const [sales, setSales] = useState<BoutikaSale[]>(() => initialLocalShop?.sales ?? []);
+  const [orders, setOrders] = useState<BoutikaOrder[]>(() => initialLocalShop?.orders ?? []);
+  const [clients, setClients] = useState<BoutikaClient[]>(() => initialLocalShop?.clients ?? []);
+  const [expenses, setExpenses] = useState<BoutikaExpense[]>(() => initialLocalShop?.expenses ?? []);
   const [suppliers] = useState<BoutiqueSupplier[]>([]);
   const [memories, setMemories] = useState<BoutiqueMemoryEntry[]>(
-    () => initialDemo?.memories ?? [],
+    () => initialLocalShop?.memories ?? [],
   );
   const [conversations, setConversations] = useState<AiConversationThread[]>([]);
   const [usageLogs, setUsageLogs] = useState<AiUsageLogEntry[]>([]);
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
 
   const [digestSettings, setDigestSettings] = useState<DailyDigestSettings>(
-    () => initialDemo?.digestSettings ?? defaultDigestSettings(),
+    () => initialLocalShop?.digestSettings ?? defaultDigestSettings(),
   );
   const [digestLogs, setDigestLogs] = useState<DigestLogEntry[]>(
-    () => initialDemo?.digestLogs ?? [],
+    () => initialLocalShop?.digestLogs ?? [],
   );
   const lastTriggeredDigestSlotRef = useRef<string | null>(null);
   const [digestReadyBanner, setDigestReadyBanner] = useState<DigestReadyBannerData | null>(null);
@@ -661,7 +667,7 @@ export default function App() {
   const [merchants, setMerchants] = useState<AdminMerchantRecord[]>([]);
   const [platformPayments, setPlatformPayments] = useState<PlatformPaymentRecord[]>([]);
   const [unsupportedQuestions, setUnsupportedQuestions] = useState<UnsupportedQuestionEntry[]>(
-    () => initialDemo?.unsupportedQuestions ?? [],
+    () => initialLocalShop?.unsupportedQuestions ?? [],
   );
 
   // Firebase Auth + Firestore Cloud State (étape vraie base connectée vers Console Admin)
@@ -1613,7 +1619,7 @@ export default function App() {
   // Sauvegarde locale différée (500 ms) sans bloquer l'application en cas d'échec
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const ok = safeSave(DEMO_STORAGE_KEY, {
+      const ok = safeSave(LOCAL_SHOP_STORAGE_KEY, {
         sales,
         expenses,
         products,
@@ -1628,7 +1634,7 @@ export default function App() {
         subscription,
         subscriptionPayments,
         unsupportedQuestions: unsupportedQuestions.slice(0, 30),
-      } satisfies PersistedDemoState);
+      } satisfies PersistedLocalState);
       setStorageWarning(!ok);
     }, 500);
 
@@ -1879,7 +1885,7 @@ export default function App() {
     );
     const msg = formatBilanMessage(reports, {
       boutiqueName: activeBoutique.name,
-      isDemo: !isCloudMerchantActive,
+      isLocalMode: !isCloudMerchantActive,
     });
     const waUrl = normalizeBfPhone(activeDigestSettings.recipientPhone)
       ? buildWhatsAppLink(activeDigestSettings.recipientPhone, msg)
@@ -1940,8 +1946,9 @@ export default function App() {
     [isCloudMerchantActive, activeBoutique, activeSales, activeProducts],
   );
 
-  const handleResetDemo = () => {
-    safeRemove(DEMO_STORAGE_KEY);
+  const handleResetLocalShop = () => {
+    safeRemove(LOCAL_SHOP_STORAGE_KEY);
+    safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
     setBoutique(createDefaultBlankBoutique());
     setSubscription(createDefaultBlankSubscription());
     setSubscriptionPayments([]);
@@ -1967,7 +1974,8 @@ export default function App() {
       const today = todayDate();
       const blank = createBlankShopState({ ...input, today });
       const stamp = nowTimestamp();
-      safeRemove(DEMO_STORAGE_KEY);
+      safeRemove(LOCAL_SHOP_STORAGE_KEY);
+      safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       setBoutique(blank.boutique);
       setSubscription(blank.subscription);
       setSubscriptionPayments(blank.subscriptionPayments);
@@ -2217,7 +2225,8 @@ export default function App() {
             // Passer en chargement Cloud avant d'ouvrir l'espace marchand pour éviter tout retour vers l'étape 1
             startMerchantCloudSubscription(activeUser.uid);
           }
-          safeRemove(DEMO_STORAGE_KEY);
+          safeRemove(LOCAL_SHOP_STORAGE_KEY);
+          safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
           enterMerchantSurface('cloud');
           return;
         }
@@ -2249,7 +2258,8 @@ export default function App() {
           severity: 'info',
           message: `Nouvelle boutique créée (${plan.name})`,
         });
-        safeRemove(DEMO_STORAGE_KEY);
+        safeRemove(LOCAL_SHOP_STORAGE_KEY);
+        safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
         setOwnerProfile({
           fullName: params.boutique.ownerName,
           whatsappPhone: params.boutique.phone,
@@ -2319,7 +2329,8 @@ export default function App() {
     };
     const stamp = nowTimestamp();
 
-    safeRemove(DEMO_STORAGE_KEY);
+    safeRemove(LOCAL_SHOP_STORAGE_KEY);
+    safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
     setBoutique(createdBoutique);
     setOwnerProfile(blank.ownerProfile);
     setDigestSettings(blank.digestSettings);
@@ -2369,7 +2380,7 @@ export default function App() {
       amountFCFA: plan.priceFCFA,
       provider: params.provider,
       reference,
-      status: 'Confirmé (Démo)',
+      status: 'Confirmé',
     };
     setSubscriptionPayments([newPayment]);
 
@@ -2382,7 +2393,7 @@ export default function App() {
       provider: params.provider,
       reference,
       date: stamp,
-      status: 'Confirmé (Démo)',
+      status: 'Confirmé',
     };
     setPlatformPayments((prev) => [newPlatformTx, ...prev]);
 
@@ -3303,7 +3314,7 @@ export default function App() {
         amountFCFA: plan.priceFCFA,
         provider,
         reference,
-        status: 'Confirmé (Démo)',
+        status: 'Confirmé',
       },
       ...prev,
     ]);
@@ -3318,7 +3329,7 @@ export default function App() {
         provider,
         reference,
         date: nowTimestamp(),
-        status: 'Confirmé (Démo)',
+        status: 'Confirmé',
       },
       ...prev,
     ]);
@@ -3572,7 +3583,7 @@ export default function App() {
             }
           }}
           onDismissUpdateBanner={() => setPendingPublicUpdate(null)}
-          onEnterMerchantDemo={() => {
+          onEnterMerchantSpace={() => {
             if (firebaseUser && merchantCloud.boutique) {
               enterMerchantSurface('cloud');
             } else {
@@ -3799,7 +3810,7 @@ export default function App() {
             }}
             onChangeDigestSettings={setDigestSettings}
             onRecordDigestAction={handleRecordDigestAction}
-            onResetDemo={handleResetDemo}
+            onResetLocalShop={handleResetLocalShop}
             storageWarning={storageWarning}
             assistantPrefill={assistantPrefill}
             onQuickSendToAssistant={handleQuickSendToAssistant}

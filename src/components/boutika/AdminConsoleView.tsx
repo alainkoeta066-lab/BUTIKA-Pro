@@ -2075,9 +2075,9 @@ export const AdminConsoleView: React.FC<Props> = ({
               </div>
             </div>
 
-            {paymentTotals.demoExcludedCount > 0 && (
+            {paymentTotals.archivedExcludedCount > 0 && (
               <div className="rounded-xl border border-[#2864A5] bg-[#173A63] px-4 py-2.5 text-xs text-[#B8D6F4]">
-                {paymentTotals.demoExcludedCount} écriture(s) marquée(s) « Confirmé (Démo) » sont
+                {paymentTotals.archivedExcludedCount} écriture(s) d’archive non confirmées sont
                 strictement exclues du chiffre d’affaires réel de la plateforme.
               </div>
             )}

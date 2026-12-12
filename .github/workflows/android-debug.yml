@@ -1,4 +1,4 @@
-name: BOUTIKA-GESTION Démo — Build Android Debug APK
+name: BOUTIKA-GESTION — Build Android Debug APK
 
 on:
   push:
@@ -28,6 +28,64 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
+      - name: Décoder le keystore fixe (identique à Release pour éviter tout conflit de mise à jour)
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Secrets de signature manquants. Pour éviter l'erreur Android 'Le package est en conflit avec la version existante', tous les APK doivent être signés avec le même keystore (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+            exit 1
+          fi
+          KEYSTORE_PATH="${{ runner.temp }}/boutika-signing.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" | grep -E "Alias name:|SHA1:|SHA256:" || {
+            echo "::error::Alias ou mot de passe du keystore invalide."
+            exit 1
+          }
+          echo "ANDROID_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Préparer google-services.json (si fourni par secret)
+        if: secrets.GOOGLE_SERVICES_JSON_BASE64 != ''
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/google-services.json
+
+      - name: Vérifier google-services.json et SDK Google Sign-In natif
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            const gs = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
+            const clients = Array.isArray(gs.client) ? gs.client : [];
+            const boutikaClient = clients.find(c => c?.client_info?.android_client_info?.package_name === "com.boutika");
+            if (!boutikaClient) {
+              console.error("::error::android/app/google-services.json ne contient pas le package com.boutika (vérifiez ou supprimez l’ancien secret GOOGLE_SERVICES_JSON_BASE64 si vous aviez com.boutika.demo).");
+              process.exit(1);
+            }
+            const oauth = Array.isArray(boutikaClient.oauth_client) ? boutikaClient.oauth_client : [];
+            if (!oauth.some(o => o.client_type === 1 && o.android_info?.certificate_hash)) {
+              console.error("::error::android/app/google-services.json ne contient pas le client OAuth Android (client_type 1 + certificate_hash SHA-1).");
+              process.exit(1);
+            }
+            if (!oauth.some(o => o.client_type === 3 && o.client_id)) {
+              console.error("::error::android/app/google-services.json ne contient pas le Web client OAuth (client_type 3 / default_web_client_id).");
+              process.exit(1);
+            }
+            const vars = fs.readFileSync("android/variables.gradle", "utf8");
+            if (!/rgcfaIncludeGoogle\s*=\s*true/.test(vars)) {
+              console.error("::error::rgcfaIncludeGoogle = true manquant dans android/variables.gradle.");
+              process.exit(1);
+            }
+            console.log("Configuration Firebase Android & Google Sign-In OK pour com.boutika.");
+          '
+
       - name: Installer les dépendances npm
         run: npm ci
 
@@ -44,13 +102,32 @@ jobs:
 
       - name: Compiler app-debug.apk avec Gradle
         working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
+      - name: Vérifier la signature de app-debug.apk avec apksigner
+        shell: bash
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+          fi
+
+      - name: Nettoyer le keystore temporaire
+        if: always()
+        shell: bash
+        run: |
+          rm -f "${{ runner.temp }}/boutika-signing.jks"
+
       - name: Publier l'artefact APK de test
         uses: actions/upload-artifact@v4
         with:
-          name: boutika-ai-demo-debug-apk
+          name: boutika-gestion-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14

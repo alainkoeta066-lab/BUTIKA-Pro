@@ -46,6 +46,7 @@ import {
   isSubscriptionPeriodExpired,
   toSubscriptionIsoUtc,
 } from '../utils/trialLimits';
+import firebaseConfig from '../../firebase-applet-config.json';
 import {
   auth,
   db,
@@ -119,10 +120,66 @@ export function isNativeCapacitorWebView(): boolean {
   }
 }
 
+export function isAndroidCapacitorLocalhostWebView(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  try {
+    const hostname = (window.location?.hostname || '').toLowerCase();
+    const port = window.location?.port || '';
+    const ua = navigator.userAgent || '';
+    return hostname === 'localhost' && !port && /Android/i.test(ua);
+  } catch {
+    return false;
+  }
+}
+
+export function isStandalonePwaMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const nav = window.navigator as Navigator & { standalone?: boolean };
+    if (nav?.standalone === true) return true;
+    return (
+      typeof window.matchMedia === 'function' &&
+      (window.matchMedia('(display-mode: standalone)').matches ||
+        window.matchMedia('(display-mode: fullscreen)').matches ||
+        window.matchMedia('(display-mode: minimal-ui)').matches)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function isEmbeddedSocialBrowser(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
   return /\b(FBAN|FBAV|Instagram|Line\/|TikTok|Snapchat|MicroMessenger|WhatsApp)\b/i.test(ua);
+}
+
+/**
+ * `signInWithRedirect` vers `strong-gearbox-c3bk6.firebaseapp.com/__/auth/handler` échoue sur les
+ * navigateurs mobiles modernes et PWA installées dès que l'application tourne sur un autre domaine
+ * (ex. `*.run.app`) à cause du partitionnement du stockage (`The requested action is invalid.`).
+ * On n'autorise donc le repli `signInWithRedirect` qu'en contexte strictement same-origin Firebase Hosting.
+ */
+export function canUseSameOriginAuthRedirect(): boolean {
+  if (
+    isNativeCapacitorWebView() ||
+    isAndroidCapacitorLocalhostWebView() ||
+    isRunningInsideIframe() ||
+    isEmbeddedSocialBrowser() ||
+    isStandalonePwaMode()
+  ) {
+    return false;
+  }
+  if (typeof window === 'undefined') return false;
+  const host = (window.location?.hostname || '').trim().toLowerCase();
+  if (!host) return false;
+  const authDomainHost = (firebaseConfig.authDomain || '').trim().toLowerCase().split(':')[0];
+  const projectId = (firebaseConfig.projectId || '').trim().toLowerCase();
+  if (authDomainHost && host === authDomainHost) return true;
+  if (projectId && (host === `${projectId}.firebaseapp.com` || host === `${projectId}.web.app`)) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -133,6 +190,9 @@ export function isEmbeddedSocialBrowser(): boolean {
 export async function consumeGoogleRedirectResult(
   onError?: (err: unknown) => void,
 ): Promise<User | null> {
+  if (isNativeCapacitorWebView() || isAndroidCapacitorLocalhostWebView()) {
+    return null;
+  }
   if (typeof getRedirectResult !== 'function') return null;
   if (activeRedirectResultPromise) {
     return activeRedirectResultPromise;
@@ -183,6 +243,13 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
     }
   }
 
+  // Sécurité supplémentaire : ne jamais lancer OAuth Web dans une WebView Android localhost non native
+  if (isAndroidCapacitorLocalhostWebView()) {
+    throw Object.assign(new Error('capacitor-native-oauth-unsupported'), {
+      code: 'auth/capacitor-native-oauth-unsupported',
+    });
+  }
+
   const cleanHint = typeof emailHint === 'string' ? emailHint.trim() : '';
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters(
@@ -229,13 +296,11 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
         });
       }
 
-      // Sur navigateur mobile / PWA hors iframe et hors WebView bloquée, si la popup est bloquée,
-      // basculer proprement sur signInWithRedirect.
+      // Ne basculer sur signInWithRedirect que si l'origine est strictement same-origin avec Firebase Hosting
+      // (évite l'ouverture forcée du navigateur + "The requested action is invalid." sur *.run.app / PWA).
       if (
         code.includes('popup-blocked') &&
-        !isNativeApk &&
-        !isRunningInsideIframe() &&
-        !isEmbeddedSocialBrowser() &&
+        canUseSameOriginAuthRedirect() &&
         typeof signInWithRedirect === 'function'
       ) {
         redirectNavigationPending = true;

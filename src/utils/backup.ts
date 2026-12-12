@@ -85,7 +85,7 @@ function addDaysYmd(ymd: string, days: number): string {
 }
 
 export function createBlankShopState(input: BlankShopInput): BlankShopState {
-  const cleanName = input.name.trim() || 'Ma Boutique Test';
+  const cleanName = input.name.trim() || 'Ma Boutique';
   const cleanOwner = input.ownerName.trim() || 'Commerçant';
   const cleanPhone = input.phone.trim() || '+226 70 00 00 00';
   const cleanCity = input.city.trim() || 'Ouahigouya';

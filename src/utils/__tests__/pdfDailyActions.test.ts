@@ -74,7 +74,7 @@ describe('pdfDailyActions', () => {
       city: 'Ouagadougou',
       whatsappPhone: '+226 70 45 18 92',
       generatedAtStamp: '2026-11-27 18:00',
-      isDemo: true,
+      isLocalMode: true,
     });
 
     expect(validatePdfBytes(bytes)).toBe(true);
@@ -110,7 +110,7 @@ describe('pdfDailyActions', () => {
       city: 'Ouagadougou',
       whatsappPhone: '+226 70 45 18 92',
       generatedAtStamp: '2026-11-27 19:00',
-      isDemo: false,
+      isLocalMode: false,
       bilan,
       stockSummary: {
         totalProductsCount: 8,
@@ -166,7 +166,7 @@ describe('pdfDailyActions', () => {
         city: 'Ouahigouya',
         whatsappPhone: '+226 70 12 34 56',
         generatedAtStamp: '2026-11-27 19:00',
-        isDemo: false,
+        isLocalMode: false,
       },
     );
 
@@ -176,7 +176,7 @@ describe('pdfDailyActions', () => {
   });
 
   it('formats WhatsApp summary within 1500 characters', () => {
-    const msg = formatDailyActionsWhatsAppText(SAMPLE_REPORT, { isDemo: true });
+    const msg = formatDailyActionsWhatsAppText(SAMPLE_REPORT, { isLocalMode: true });
     expect(msg.length).toBeLessThanOrEqual(WHATSAPP_MAX_CHARS);
     expect(msg).toContain('24 000 F CFA');
     expect(msg).toContain('Ami Traoré');

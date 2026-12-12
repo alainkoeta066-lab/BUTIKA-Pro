@@ -394,7 +394,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                     <Plus className="w-4 h-4" />
                     <span>
                       {activeTab === 'documentary'
-                        ? 'Enregistrer le document (Démo)'
+                        ? 'Enregistrer le document'
                         : 'Enregistrer dans la mémoire'}
                     </span>
                   </>

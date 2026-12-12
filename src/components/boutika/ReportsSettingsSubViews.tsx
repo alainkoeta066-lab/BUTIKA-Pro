@@ -74,7 +74,7 @@ export const ReportsView: React.FC<{
   ownerName?: string;
   today: DateKey;
   digestRecipientPhone?: string;
-  isDemo?: boolean;
+  isLocalMode?: boolean;
 }> = ({
   boutique,
   products,
@@ -86,7 +86,7 @@ export const ReportsView: React.FC<{
   ownerName,
   today,
   digestRecipientPhone,
-  isDemo = false,
+  isLocalMode = false,
 }) => {
   const validSales = useMemo(() => sales.filter((s) => s.status === 'Validée'), [sales]);
   const financials = useMemo(
@@ -130,7 +130,7 @@ export const ReportsView: React.FC<{
         ownerName={ownerName}
         today={today}
         recipientPhone={digestRecipientPhone}
-        isDemo={isDemo}
+        isLocalMode={isLocalMode}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
@@ -271,7 +271,7 @@ export const BoutiqueSettingsView: React.FC<{
     permission: NormalizedPermissionState;
     message: string;
   }>;
-  onResetDemo: () => void;
+  onResetLocalShop: () => void;
   isCloudMode?: boolean;
   cloudUserEmail?: string | null;
   isOnline?: boolean;
@@ -316,7 +316,7 @@ export const BoutiqueSettingsView: React.FC<{
   onRecordDigestAction,
   onSyncDigestSchedule,
   onTestDigestNotification,
-  onResetDemo,
+  onResetLocalShop,
   isCloudMode = false,
   cloudUserEmail = null,
   isOnline = true,
@@ -828,7 +828,7 @@ export const BoutiqueSettingsView: React.FC<{
           onRecordDigestAction={onRecordDigestAction}
           onSyncDigestSchedule={onSyncDigestSchedule}
           onTestDigestNotification={onTestDigestNotification}
-          onResetDemo={onResetDemo}
+          onResetLocalShop={onResetLocalShop}
           isCloudMode={isCloudMode}
           cloudUserEmail={cloudUserEmail}
           isOnline={isOnline}
@@ -877,8 +877,8 @@ export const SubscriptionView: React.FC<{
   onOptOutReminders?: () => void;
   onEnableReminders?: () => void;
   onRequestNotificationPermission?: () => void;
-  onChangeStatusDemo: (status: SubscriptionStatus) => void;
-  onRenewPlanDemo: (
+  onChangeSubscriptionStatus: (status: SubscriptionStatus) => void;
+  onRenewSubscription: (
     planId: PlanId,
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
   ) => Promise<{ ok: boolean; text: string }> | void;
@@ -893,8 +893,8 @@ export const SubscriptionView: React.FC<{
   onOptOutReminders,
   onEnableReminders,
   onRequestNotificationPermission,
-  onChangeStatusDemo,
-  onRenewPlanDemo,
+  onChangeSubscriptionStatus,
+  onRenewSubscription,
 }) => {
   const [selectedPlan, setSelectedPlan] = useState<PlanId>(
     subscription.planId === 'decouverte' ? 'standard' : subscription.planId,
@@ -937,7 +937,7 @@ export const SubscriptionView: React.FC<{
     if (submitting) return;
     setRenewFeedback(null);
     await runWithMinDelay('renew-plan', async () => {
-      const result = await onRenewPlanDemo(selectedPlan, provider);
+      const result = await onRenewSubscription(selectedPlan, provider);
       if (result) {
         setRenewFeedback(result);
       } else {
@@ -978,22 +978,22 @@ export const SubscriptionView: React.FC<{
         <TrustCallout tone="warning" icon={<Info className="w-4 h-4" />}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
             <p className="text-xs">
-              <strong>Contrôle d’abonnement (Mode local) :</strong> vous pouvez simuler ici l’expiration de l’abonnement pour vérifier que l’accès aux pages privées est bloqué tout en conservant vos données.
+              <strong>Gestion de formule (Mode local) :</strong> sur cet appareil sans compte Google, vous pouvez gérer l’état local de votre abonnement. Connectez un compte Google pour la synchronisation et l’activation Cloud.
             </p>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => onChangeStatusDemo('Expiré')}
+                onClick={() => onChangeSubscriptionStatus('Expiré')}
                 className="px-3 py-2 min-h-[38px] text-xs font-semibold bg-[#C34242] hover:bg-[#A63535] text-white rounded-lg transition-colors"
               >
-                Simuler expiration
+                Passer en Expiré
               </button>
               <button
                 type="button"
-                onClick={() => onChangeStatusDemo('Actif')}
+                onClick={() => onChangeSubscriptionStatus('Actif')}
                 className="px-3 py-2 min-h-[38px] text-xs font-semibold bg-[#218653] hover:bg-[#1B6E44] text-white rounded-lg transition-colors"
               >
-                Rétablir Actif
+                Activer l’abonnement
               </button>
             </div>
           </div>
@@ -1073,7 +1073,7 @@ export const SubscriptionView: React.FC<{
               ) : isCloudMode ? (
                 `Envoyer demande de paiement (${provider})`
               ) : (
-                `Simuler renouvellement (${provider})`
+                `Activer le renouvellement (${provider})`
               )}
             </button>
 

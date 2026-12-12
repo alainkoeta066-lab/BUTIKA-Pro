@@ -45,7 +45,7 @@ describe('backup — boutique vierge et export/import JSON', () => {
       today: '2026-11-28',
     });
 
-    expect(blank.boutique.name).toBe('Ma Boutique Test');
+    expect(blank.boutique.name).toBe('Ma Boutique');
     expect(blank.boutique.ownerName).toBe('Commerçant');
     expect(blank.boutique.city).toBe('Ouahigouya');
   });

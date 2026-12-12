@@ -192,7 +192,7 @@ export interface DailyPdfContext {
   city: string;
   whatsappPhone: string;
   generatedAtStamp: string;
-  isDemo: boolean;
+  isLocalMode: boolean;
   bilan?: BilanReport;
   stockSummary?: DailyPdfStockSummary;
   creditsSummary?: ClientDebtsSummary;
@@ -295,11 +295,11 @@ class PdfCanvasBuilder {
         7.8,
         [0.796, 0.835, 0.882],
       );
-      const badgeColor: Rgb = this.ctx.isDemo ? COLOR_GOLD_BRIGHT : [0.204, 0.827, 0.6];
+      const badgeColor: Rgb = this.ctx.isLocalMode ? COLOR_GOLD_BRIGHT : [0.204, 0.827, 0.6];
       this.drawText(
         boxX + 10,
         boxY + 15,
-        this.ctx.isDemo ? 'MODE DÉMO (DONNÉES FICTIVES)' : 'BOUTIQUE CERTIFIÉE • BOUTIKA-GESTION',
+        this.ctx.isLocalMode ? 'MODE LOCAL • BOUTIKA-GESTION' : 'BOUTIQUE CERTIFIÉE • BOUTIKA-GESTION',
         'F2',
         7.4,
         badgeColor,
@@ -1017,7 +1017,7 @@ export function generateDailyActionsPdf(
 
 export function formatDailyActionsWhatsAppText(
   report: DailyActionsReport,
-  ctx: { isDemo: boolean },
+  ctx: { isLocalMode: boolean },
 ): string {
   const lines: string[] = [
     `📄 *Actions du jour (${report.date}) : ${report.boutiqueName}*`,
@@ -1055,8 +1055,8 @@ export function formatDailyActionsWhatsAppText(
   lines.push('');
   lines.push('📎 Joignez le fichier PDF téléchargé pour l’historique complet.');
 
-  if (ctx.isDemo) {
-    lines.push('BOUTIKA-GESTION (démo : données fictives)');
+  if (ctx.isLocalMode) {
+    lines.push('BOUTIKA-GESTION (Mode local)');
   }
 
   const joined = lines.join('\n');

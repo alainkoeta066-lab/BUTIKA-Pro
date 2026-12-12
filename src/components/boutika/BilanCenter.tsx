@@ -47,7 +47,7 @@ interface Props {
   ownerName?: string;
   today: DateKey;
   recipientPhone?: string;
-  isDemo?: boolean;
+  isLocalMode?: boolean;
 }
 
 type PeriodKind = BilanPeriod['kind'];
@@ -102,7 +102,7 @@ export const BilanCenter: React.FC<Props> = ({
   ownerName,
   today,
   recipientPhone,
-  isDemo = false,
+  isLocalMode = false,
 }) => {
   const [period, setPeriod] = useState<BilanPeriod>({ kind: 'day', date: today });
   const [copied, setCopied] = useState(false);
@@ -124,9 +124,9 @@ export const BilanCenter: React.FC<Props> = ({
     () =>
       formatBilanMessage([report], {
         boutiqueName: boutique.name,
-        isDemo,
+        isLocalMode,
       }),
-    [report, boutique.name, isDemo],
+    [report, boutique.name, isLocalMode],
   );
 
   const targetPhone = (recipientPhone ?? boutique.phone).trim();
@@ -470,7 +470,7 @@ export const BilanCenter: React.FC<Props> = ({
               city: boutique.city,
               whatsappPhone: targetPhone,
               generatedAtStamp: today,
-              isDemo,
+              isLocalMode,
               bilan: dayBilan,
               stockSummary: {
                 totalProductsCount: stockStatus.totalProductsCount,
@@ -513,7 +513,7 @@ export const BilanCenter: React.FC<Props> = ({
             );
             const stockStatus = analyzeStockStatus(scopedProducts);
             const creditsSummary = summarizeClientDebts(scopedClients, scopedSales);
-            const waSummary = formatDailyActionsWhatsAppText(daily, { isDemo });
+            const waSummary = formatDailyActionsWhatsAppText(daily, { isLocalMode });
             void shareDailyActionsPdf(
               daily,
               {
@@ -522,7 +522,7 @@ export const BilanCenter: React.FC<Props> = ({
                 city: boutique.city,
                 whatsappPhone: targetPhone,
                 generatedAtStamp: today,
-                isDemo,
+                isLocalMode,
                 bilan: dayBilan,
                 stockSummary: {
                   totalProductsCount: stockStatus.totalProductsCount,

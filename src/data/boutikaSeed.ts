@@ -152,7 +152,7 @@ export const INITIAL_SUBSCRIPTION_PAYMENTS: SubscriptionPayment[] = [
     amountFCFA: 5000,
     provider: 'Orange Money',
     reference: 'OM-261101-88412',
-    status: 'Confirmé (Démo)',
+    status: 'Confirmé',
   },
   {
     id: 'PAY-BF-8410',
@@ -161,7 +161,7 @@ export const INITIAL_SUBSCRIPTION_PAYMENTS: SubscriptionPayment[] = [
     amountFCFA: 2000,
     provider: 'Moov Money',
     reference: 'MM-261001-33109',
-    status: 'Confirmé (Démo)',
+    status: 'Confirmé',
   },
 ];
 
@@ -531,7 +531,7 @@ export const INITIAL_PLATFORM_PAYMENTS: PlatformPaymentRecord[] = [
     provider: 'Orange Money',
     reference: 'OM-261101-88412',
     date: '2026-11-26 09:14',
-    status: 'Confirmé (Démo)',
+    status: 'Confirmé',
   },
   {
     id: 'TX-BF-9938',
@@ -542,7 +542,7 @@ export const INITIAL_PLATFORM_PAYMENTS: PlatformPaymentRecord[] = [
     provider: 'Agrégateur UEMOA',
     reference: 'AG-261125-10294',
     date: '2026-11-25 16:40',
-    status: 'Confirmé (Démo)',
+    status: 'Confirmé',
   },
   {
     id: 'TX-BF-9931',
@@ -759,7 +759,7 @@ export const INITIAL_AI_PLATFORM_SETTINGS: AiPlatformSettings = {
   maxSimultaneousSessions: 2,
   orangeMerchantCode: 'Non configuré (Phase 4)',
   moovPartnerId: 'Non configuré (Phase 4)',
-  latestAppVersion: '1.1.1',
+  latestAppVersion: '1.1.3',
   apkDownloadUrl: '',
 };
 

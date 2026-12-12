@@ -191,7 +191,7 @@ interface Props {
     message: string;
     status: DigestLogStatus;
   }) => void;
-  onResetDemo: () => void;
+  onResetLocalShop: () => void;
   storageWarning: boolean;
   assistantPrefill: { id: number; text: string } | null;
   onQuickSendToAssistant: (phrase: string) => void;
@@ -789,7 +789,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   ownerProfile={props.ownerProfile}
                   ownerWhatsAppPhone={props.digestSettings.recipientPhone}
                   today={props.today}
-                  isDemo={!props.cloudUserEmail}
+                  isLocalMode={!props.cloudUserEmail}
                   onRecordUnsupportedQuestion={props.onRecordUnsupportedQuestion}
                 />
               )}
@@ -857,7 +857,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   ownerName={props.ownerProfile.fullName || props.boutique.ownerName}
                   today={props.today}
                   digestRecipientPhone={props.digestSettings.recipientPhone}
-                  isDemo={!props.cloudUserEmail}
+                  isLocalMode={!props.cloudUserEmail}
                 />
               )}
               {section === 'settings' && (
@@ -887,7 +887,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onRecordDigestAction={props.onRecordDigestAction}
                   onSyncDigestSchedule={props.onSyncDigestSchedule}
                   onTestDigestNotification={props.onTestDigestNotification}
-                  onResetDemo={props.onResetDemo}
+                  onResetLocalShop={props.onResetLocalShop}
                   isCloudMode={Boolean(props.cloudUserEmail)}
                   cloudUserEmail={props.cloudUserEmail}
                   isOnline={props.isOnline}
@@ -920,8 +920,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onOptOutReminders={props.onOptOutReminders}
                   onEnableReminders={props.onEnableReminders}
                   onRequestNotificationPermission={props.onRequestNotificationPermission}
-                  onChangeStatusDemo={props.onChangeSubscriptionStatus}
-                  onRenewPlanDemo={props.onRenewSubscription}
+                  onChangeSubscriptionStatus={props.onChangeSubscriptionStatus}
+                  onRenewSubscription={props.onRenewSubscription}
                 />
               )}
             </>
@@ -938,7 +938,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
           today={props.today}
           isOnline={props.isOnline}
           quotaExhausted={quotaExhausted}
-          isDemo={!props.cloudUserEmail}
+          isLocalMode={!props.cloudUserEmail}
           onNavigate={selectSection}
           onSendToAssistant={props.onQuickSendToAssistant}
         />

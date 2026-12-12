@@ -28,7 +28,7 @@ describe('whatsapp — normalisation téléphone BF et lien', () => {
 });
 
 describe('whatsapp — formatBilanMessage', () => {
-  it('respecte WHATSAPP_MAX_CHARS même avec 50 produits en stock bas et affiche la mention démo', () => {
+  it('respecte WHATSAPP_MAX_CHARS même avec 50 produits en stock bas et affiche la mention Mode local', () => {
     const fiftyProducts: BoutikaProduct[] = Array.from({ length: 50 }, (_, idx) => ({
       id: `P-${idx}`,
       boutiqueId: 'BTQ',
@@ -50,11 +50,11 @@ describe('whatsapp — formatBilanMessage', () => {
 
     const msg = formatBilanMessage([dayReport], {
       boutiqueName: 'Boutique Wend-Panga',
-      isDemo: true,
+      isLocalMode: true,
     });
 
     expect(msg.length).toBeLessThanOrEqual(WHATSAPP_MAX_CHARS);
-    expect(msg.toLowerCase()).toContain('démo');
+    expect(msg).toContain('Mode local');
     expect(msg).toContain('Ventes : 0 F CFA');
   });
 });

@@ -76,7 +76,7 @@ function renderExtraReport(report: BilanReport): string {
 function renderMessageVariant(
   primary: BilanReport,
   extras: BilanReport[],
-  ctx: { boutiqueName: string; isDemo: boolean },
+  ctx: { boutiqueName: string; isLocalMode: boolean },
   topLimit: number,
   lowStockLimit: number,
   includeDetails: boolean,
@@ -108,9 +108,9 @@ function renderMessageVariant(
     lines.push(renderExtraReport(extra));
   }
 
-  if (ctx.isDemo) {
+  if (ctx.isLocalMode) {
     lines.push('');
-    lines.push('BOUTIKA-GESTION (démo : données fictives)');
+    lines.push('BOUTIKA-GESTION (Mode local)');
   }
 
   return lines.join('\n');
@@ -118,11 +118,11 @@ function renderMessageVariant(
 
 export function formatBilanMessage(
   reports: BilanReport[],
-  ctx: { boutiqueName: string; isDemo: boolean },
+  ctx: { boutiqueName: string; isLocalMode: boolean },
 ): string {
   const primary = reports[0];
   if (!primary) {
-    return ctx.isDemo ? 'Aucun bilan disponible.\n\nBOUTIKA-GESTION (démo : données fictives)' : 'Aucun bilan disponible.';
+    return ctx.isLocalMode ? 'Aucun bilan disponible.\n\nBOUTIKA-GESTION (Mode local)' : 'Aucun bilan disponible.';
   }
 
   const extras = reports.slice(1);

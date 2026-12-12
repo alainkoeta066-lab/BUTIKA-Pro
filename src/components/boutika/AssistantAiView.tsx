@@ -103,7 +103,7 @@ interface Props {
   ownerProfile?: OwnerProfileRecord;
   ownerWhatsAppPhone?: string;
   today?: DateKey;
-  isDemo?: boolean;
+  isLocalMode?: boolean;
   onRecordUnsupportedQuestion?: (text: string, closestSamples: string[]) => void;
 }
 
@@ -229,7 +229,7 @@ export const AssistantAiView: React.FC<Props> = ({
   ownerProfile,
   ownerWhatsAppPhone,
   today,
-  isDemo = false,
+  isLocalMode = false,
   onRecordUnsupportedQuestion,
 }) => {
   const [subTab, setSubTab] = useState<AssistantSubTab>('chat');
@@ -482,7 +482,7 @@ export const AssistantAiView: React.FC<Props> = ({
         reply.isUnsupported === true && reply.toolName !== 'security.isolation';
 
       if (shouldEscalateToGemini) {
-        if (isDemo) {
+        if (isLocalMode) {
           onRecordUnsupportedQuestion?.(content, reply.unsupportedLogEntry?.closestSamples ?? []);
           const offlineAuthMsg: AiMessage = {
             id: `ai-local-auth-${Date.now()}`,
@@ -598,18 +598,18 @@ export const AssistantAiView: React.FC<Props> = ({
           <div
             className="flex items-center gap-2"
             style={{
-              color: isDemo ? '#B7791F' : quotaExhausted ? '#C34242' : '#218653',
+              color: isLocalMode ? '#B7791F' : quotaExhausted ? '#C34242' : '#218653',
             }}
           >
             <Gauge
               className="w-4 h-4 shrink-0"
               style={{
-                color: isDemo ? '#B7791F' : quotaExhausted ? '#C34242' : '#218653',
+                color: isLocalMode ? '#B7791F' : quotaExhausted ? '#C34242' : '#218653',
               }}
             />
             <span className="font-semibold">
-              {isDemo
-                ? 'Hors ligne / local · Google requis pour IA Gemini'
+              {isLocalMode
+                ? 'Mode local · Compte Google requis pour IA Gemini'
                 : `Quota IA : ${quotaStatus.usedToday}/${quotaStatus.dailyLimit} ajd. · ${quotaStatus.usedThisMonth}/${quotaStatus.monthlyLimit} mois`}
             </span>
           </div>
@@ -674,7 +674,7 @@ export const AssistantAiView: React.FC<Props> = ({
         </TrustCallout>
       )}
 
-      {isOnline && isDemo && (
+      {isOnline && isLocalMode && (
         <TrustCallout tone="warning">
           <p className="text-xs">
             <strong>Mode local sans compte Google :</strong> les commandes métier locales (bilans, ruptures de stock, dettes clients, PDF WhatsApp) répondent gratuitement (0 crédit IA). Connectez un compte Google pour activer l’assistant IA Gemini en ligne.
@@ -682,7 +682,7 @@ export const AssistantAiView: React.FC<Props> = ({
         </TrustCallout>
       )}
 
-      {isOnline && !isDemo && quotaExhausted && quotaStatus.reason && (
+      {isOnline && !isLocalMode && quotaExhausted && quotaStatus.reason && (
         <TrustCallout tone="danger">
           <p className="text-xs">
             <strong>Quota IA atteint :</strong> {quotaStatus.reason}
@@ -693,7 +693,7 @@ export const AssistantAiView: React.FC<Props> = ({
       {language !== 'fr' && (
         <TrustCallout tone="warning">
           <p className="text-xs">
-            Le support vocal et textuel en <strong>{language === 'mos' ? 'Mooré' : 'Dioula'}</strong> est prévu dans l’architecture Phase 5. Les démonstrations actuelles utilisent le français.
+            Le support vocal et textuel en <strong>{language === 'mos' ? 'Mooré' : 'Dioula'}</strong> arrive dans une prochaine mise à jour. L’interface actuelle utilise le français.
           </p>
         </TrustCallout>
       )}
@@ -972,7 +972,7 @@ export const AssistantAiView: React.FC<Props> = ({
                         boutique.phone;
                       const waText = formatBilanMessage([msg.bilanReport], {
                         boutiqueName: boutique.name,
-                        isDemo,
+                        isLocalMode,
                       });
                       const waUrl = buildWhatsAppLink(targetPhone, waText);
                       return (
@@ -1075,9 +1075,9 @@ export const AssistantAiView: React.FC<Props> = ({
                         city: boutique.city,
                         whatsappPhone: targetPhone,
                         generatedAtStamp: `${report.date} ${msg.timestamp || ''}`.trim(),
-                        isDemo,
+                        isLocalMode,
                       };
-                      const waSummary = formatDailyActionsWhatsAppText(report, { isDemo });
+                      const waSummary = formatDailyActionsWhatsAppText(report, { isLocalMode });
                       const waUrl = buildWhatsAppLink(targetPhone, waSummary);
                       const pdfStatus = pdfFeedbackByMsg[msg.id];
 

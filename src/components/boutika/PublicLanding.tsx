@@ -32,7 +32,7 @@ export interface PublicAutoUpdateBanner {
 interface Props {
   plans: SubscriptionPlan[];
   onStartAuth: (mode: 'register' | 'login', planId?: PlanId) => void;
-  onEnterMerchantDemo: () => void;
+  onEnterMerchantSpace: () => void;
   onSecurityBadgeClick?: () => void;
   pendingUpdate?: PublicAutoUpdateBanner | null;
   onRetryApkDownload?: () => void;
@@ -66,7 +66,7 @@ const FAQ_ITEMS = [
 export const PublicLanding: React.FC<Props> = ({
   plans,
   onStartAuth,
-  onEnterMerchantDemo,
+  onEnterMerchantSpace,
   onSecurityBadgeClick,
   pendingUpdate,
   onRetryApkDownload,
@@ -74,7 +74,7 @@ export const PublicLanding: React.FC<Props> = ({
   onDismissUpdateBanner,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [demoTab, setDemoTab] = useState<'overview' | 'ai' | 'pos'>('overview');
+  const [previewTab, setPreviewTab] = useState<'overview' | 'ai' | 'pos'>('overview');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   return (
@@ -184,7 +184,7 @@ export const PublicLanding: React.FC<Props> = ({
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
-                  onEnterMerchantDemo();
+                  onEnterMerchantSpace();
                 }}
                 className="w-full py-2.5 px-3 min-h-[44px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl text-center"
               >
@@ -434,8 +434,8 @@ export const PublicLanding: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* D. Démonstration visuelle du tableau de bord */}
-      <section id="demonstration" className="bg-[#F4F7FA] border-b border-[#E1E8EF] py-16 lg:py-20">
+      {/* D. Aperçu visuel du tableau de bord */}
+      <section id="apercu" className="bg-[#F4F7FA] border-b border-[#E1E8EF] py-16 lg:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-2">
@@ -477,27 +477,27 @@ export const PublicLanding: React.FC<Props> = ({
               <div className="flex items-center gap-1 p-1 bg-[#102438] rounded-xl border border-[#25476B]">
                 <button
                   type="button"
-                  onClick={() => setDemoTab('overview')}
+                  onClick={() => setPreviewTab('overview')}
                   className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors ${
-                    demoTab === 'overview' ? 'bg-[#087E83] text-white' : 'text-[#C6DAEE] hover:text-white'
+                    previewTab === 'overview' ? 'bg-[#087E83] text-white' : 'text-[#C6DAEE] hover:text-white'
                   }`}
                 >
                   Chiffres du jour
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDemoTab('ai')}
+                  onClick={() => setPreviewTab('ai')}
                   className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors ${
-                    demoTab === 'ai' ? 'bg-[#087E83] text-white' : 'text-[#C6DAEE] hover:text-white'
+                    previewTab === 'ai' ? 'bg-[#087E83] text-white' : 'text-[#C6DAEE] hover:text-white'
                   }`}
                 >
                   Assistant IA
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDemoTab('pos')}
+                  onClick={() => setPreviewTab('pos')}
                   className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors ${
-                    demoTab === 'pos' ? 'bg-[#087E83] text-white' : 'text-[#C6DAEE] hover:text-white'
+                    previewTab === 'pos' ? 'bg-[#087E83] text-white' : 'text-[#C6DAEE] hover:text-white'
                   }`}
                 >
                   Caisse &amp; Stock
@@ -506,7 +506,7 @@ export const PublicLanding: React.FC<Props> = ({
             </div>
 
             <div className="p-6">
-              {demoTab === 'overview' && (
+              {previewTab === 'overview' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="p-4 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA]">
@@ -541,7 +541,7 @@ export const PublicLanding: React.FC<Props> = ({
                 </div>
               )}
 
-              {demoTab === 'ai' && (
+              {previewTab === 'ai' && (
                 <div className="space-y-3 max-w-2xl">
                   <div className="flex justify-end">
                     <div className="bg-[#17324D] text-white text-sm px-4 py-2.5 rounded-xl">
@@ -560,7 +560,7 @@ export const PublicLanding: React.FC<Props> = ({
                 </div>
               )}
 
-              {demoTab === 'pos' && (
+              {previewTab === 'pos' && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
                   <div className="p-4 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] space-y-1">
                     <p className="font-semibold text-[#17324D]">Pagne Wax Prestige</p>
@@ -670,7 +670,7 @@ export const PublicLanding: React.FC<Props> = ({
                       </button>
                     ) : (
                       <a
-                        href="#demonstration"
+                        href="#apercu"
                         className="w-full py-2.5 min-h-[44px] text-sm font-semibold rounded-xl border border-[#E1E8EF] text-[#17324D] hover:bg-[#F4F7FA] flex items-center justify-center"
                       >
                         Voir l’aperçu public
@@ -799,7 +799,7 @@ export const PublicLanding: React.FC<Props> = ({
             <div className="space-y-2 pt-1">
               <button
                 type="button"
-                onClick={onEnterMerchantDemo}
+                onClick={onEnterMerchantSpace}
                 className="block text-left text-[#7FD4D7] hover:text-white font-medium"
               >
                 Ouvrir mon espace Commerçant

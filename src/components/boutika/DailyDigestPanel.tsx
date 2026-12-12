@@ -80,7 +80,7 @@ interface Props {
     permission: NormalizedPermissionState;
     message: string;
   }>;
-  onResetDemo: () => void;
+  onResetLocalShop: () => void;
   isCloudMode?: boolean;
   cloudUserEmail?: string | null;
   isOnline?: boolean;
@@ -111,7 +111,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
   onRecordDigestAction,
   onSyncDigestSchedule,
   onTestDigestNotification,
-  onResetDemo,
+  onResetLocalShop,
   isCloudMode = false,
   cloudUserEmail = null,
   isOnline = true,
@@ -198,7 +198,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
     const creditsSummary = summarizeClientDebts(scopedClients, scopedSales);
     const message = formatBilanMessage(reports, {
       boutiqueName: boutique.name,
-      isDemo: !isCloudMode,
+      isLocalMode: !isCloudMode,
     });
     const dailyReport = collectDailyActions(today, {
       boutiqueName: boutique.name,
@@ -254,7 +254,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
     city: boutique.city,
     whatsappPhone: settings.recipientPhone,
     generatedAtStamp: today,
-    isDemo: !isCloudMode,
+    isLocalMode: !isCloudMode,
     bilan: previewData.dayBilan,
     stockSummary: previewData.stockSummary,
     creditsSummary: previewData.creditsSummary,
@@ -705,7 +705,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                 type="button"
                 onClick={() => {
                   const waSummary = formatDailyActionsWhatsAppText(previewData.dailyReport, {
-                    isDemo: !isCloudMode,
+                    isLocalMode: !isCloudMode,
                   });
                   void shareDailyActionsPdf(previewData.dailyReport, pdfCtx, waSummary).then(
                     (res) => {
@@ -926,10 +926,10 @@ export const DailyDigestPanel: React.FC<Props> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <h2 className="text-sm font-display font-bold text-[#17324D]">
-                Données locales : boutique vierge ou remise à zéro démo
+                Données locales : nouvelle boutique ou réinitialisation
               </h2>
               <p className="text-xs text-[#617282] leading-relaxed">
-                Pour démarrer le test réel d’une boutique (0 produit, 0 vente) sans fausses données, choisissez « Nouvelle boutique vierge ».
+                Pour ouvrir une nouvelle boutique vierge sur cet appareil (0 produit, 0 vente), choisissez « Nouvelle boutique vierge ».
               </p>
             </div>
 
@@ -958,7 +958,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#C34242] bg-[#FDF1F1] hover:bg-[#FCE6E6] border border-[#EFC2C2] rounded-xl shrink-0 transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>Réinitialiser la démo</span>
+                  <span>Réinitialiser l’espace local</span>
                 </button>
               ) : (
                 <div className="flex items-center gap-2 shrink-0">
@@ -966,15 +966,15 @@ export const DailyDigestPanel: React.FC<Props> = ({
                     type="button"
                     disabled={isPending}
                     onClick={() =>
-                      runDelayed('reset-demo', () => {
-                        onResetDemo();
+                      runDelayed('reset-local-shop', () => {
+                        onResetLocalShop();
                         setConfirmReset(false);
                         setPreviewOpen(false);
                       })
                     }
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#C34242] hover:bg-[#A63535] disabled:opacity-75 rounded-lg transition-colors"
                   >
-                    {isPendingKey('reset-demo') ? (
+                    {isPendingKey('reset-local-shop') ? (
                       <>
                         <ValidationSpinner size="xs" />
                         <span>Réinitialisation…</span>
@@ -1023,7 +1023,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
               className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-4 space-y-3"
             >
               <p className="text-xs font-semibold text-[#17324D]">
-                Créer une boutique vierge (efface les fausses données de démonstration sur cet appareil)
+                Créer une boutique vierge (réinitialise les données locales de cet appareil)
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input
@@ -1031,7 +1031,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   required
                   value={blankName}
                   onChange={(e) => setBlankName(e.target.value)}
-                  placeholder="Nom de la boutique test *"
+                  placeholder="Nom de la boutique *"
                   className="px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
                 />
                 <input

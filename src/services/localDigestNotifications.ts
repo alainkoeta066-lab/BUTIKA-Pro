@@ -720,7 +720,7 @@ export async function prepareLiveDailyDigestBundle(params: {
 
   const baseMessage = formatBilanMessage(reports, {
     boutiqueName: boutique.name,
-    isDemo: !isCloudMode,
+    isLocalMode: !isCloudMode,
   });
   const fullMessage = dataStatusNotice
     ? `⚠️ ${dataStatusNotice}\n\n${baseMessage}`
@@ -735,7 +735,7 @@ export async function prepareLiveDailyDigestBundle(params: {
   });
 
   const baseShort = formatDailyActionsWhatsAppText(dailyReport, {
-    isDemo: !isCloudMode,
+    isLocalMode: !isCloudMode,
   });
   const shortLines = [
     `📊 *Bilan du ${today} — ${boutique.name || 'Ma boutique'}*`,
@@ -750,7 +750,7 @@ export async function prepareLiveDailyDigestBundle(params: {
     dataStatusNotice ? `⚠️ ${dataStatusNotice}` : null,
     '',
     '📎 Veuillez trouver le bilan PDF complet ci-joint.',
-    !isCloudMode ? 'BOUTIKA-GESTION (mode local / démo)' : null,
+    !isCloudMode ? 'BOUTIKA-GESTION (Mode local)' : null,
   ].filter((x): x is string => Boolean(x !== null));
 
   const shortWhatsAppText = shortLines.join('\n') || baseShort;
@@ -796,7 +796,7 @@ export async function prepareLiveDailyDigestBundle(params: {
       city: boutique.city || 'Burkina Faso',
       whatsappPhone: settings.recipientPhone,
       generatedAtStamp,
-      isDemo: !isCloudMode,
+      isLocalMode: !isCloudMode,
       bilan: dayBilan,
       stockSummary: {
         totalProductsCount: stockSummary.totalProductsCount,

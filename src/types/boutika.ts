@@ -342,7 +342,7 @@ export type DigestLogStatus =
   | 'Envoi auto texte OK (PDF non envoyé)'
   | 'Échec envoi auto (API WhatsApp non configurée)'
   | 'Échec envoi auto (hors ligne ou compte Google requis)'
-  | 'Envoi automatique (simulation en démo)'
+  | 'Envoi automatique programmé'
   | 'Lancé vers WhatsApp'
   | 'PDF partagé sur WhatsApp'
   | 'Notification envoyée (en attente WhatsApp)'

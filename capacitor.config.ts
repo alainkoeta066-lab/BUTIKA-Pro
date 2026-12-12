@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.boutika',
-  appName: 'BOUTIKA-GESTION Démo',
+  appName: 'BOUTIKA-GESTION',
   webDir: 'dist',
   plugins: {
     SplashScreen: {

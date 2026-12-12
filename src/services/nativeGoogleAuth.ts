@@ -37,21 +37,31 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
   try {
     let result;
     try {
-      result = await FirebaseAuthentication.signInWithGoogle();
+      result = await FirebaseAuthentication.signInWithGoogle({
+        skipNativeAuth: true,
+      });
     } catch (primaryError: unknown) {
+      const primaryCode =
+        typeof primaryError === 'object' && primaryError !== null && 'code' in primaryError
+          ? String((primaryError as { code?: unknown }).code)
+          : '';
       const primaryMsg = primaryError instanceof Error ? primaryError.message : String(primaryError ?? '');
-      if (
-        /no credentials? available|cannot find a matching credential|NoCredentialException|GetCredentialUnsupportedException/i.test(
-          primaryMsg,
-        )
-      ) {
-        // Repli vers le sélecteur de compte Google Play Services classique sur Android
-        result = await FirebaseAuthentication.signInWithGoogle({
-          useCredentialManager: false,
-        });
-      } else {
+      const combinedPrimary = `${primaryCode} ${primaryMsg}`;
+      const isUserCanceled = /cancel|dismissed|aborted|\b12501\b|\b16:/i.test(combinedPrimary);
+      const isPluginMissing = /not implemented|unimplemented|plugin is not installed/i.test(
+        combinedPrimary,
+      );
+
+      if (isUserCanceled || isPluginMissing) {
         throw primaryError;
       }
+
+      // Repli automatique vers le sélecteur de compte Google Play Services classique
+      // (couvre Android < 14, Tecno/Infinix/Itel sans Credential Manager, NoCredentialException, etc.)
+      result = await FirebaseAuthentication.signInWithGoogle({
+        skipNativeAuth: true,
+        useCredentialManager: false,
+      });
     }
 
     const googleIdToken = result.credential?.idToken;
@@ -97,19 +107,20 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
         ? String((error as { code?: unknown }).code)
         : '';
     const rawMsg = error instanceof Error ? error.message : String(error ?? '');
-    if (/cancel|dismissed|aborted|\b12501\b|\b16:/i.test(rawMsg)) {
+    const combinedErr = `${rawCode} ${rawMsg}`;
+    if (/cancel|dismissed|aborted|\b12501\b|\b16:/i.test(combinedErr)) {
       throw Object.assign(new Error('Connexion Google annulée.'), {
         code: 'auth/popup-closed-by-user',
       });
     }
-    if (/not implemented|unimplemented|plugin is not installed/i.test(rawMsg)) {
+    if (/not implemented|unimplemented|plugin is not installed/i.test(combinedErr)) {
       throw Object.assign(new Error('Plugin natif Google Sign-In non synchronisé dans l’APK.'), {
         code: 'auth/capacitor-native-oauth-unsupported',
       });
     }
     if (
       /DEVELOPER_ERROR|\b10:\b|\b12500\b|sha-?1|google-services|default_web_client_id|WILL_BE_OVERRIDDEN/i.test(
-        rawMsg,
+        combinedErr,
       )
     ) {
       throw Object.assign(
@@ -119,7 +130,7 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
     }
     if (
       rawCode.includes('network-request-failed') ||
-      /\b7:\s*network|network error|timeout|offline/i.test(rawMsg)
+      /\b7:\s*network|network error|timeout|offline/i.test(combinedErr)
     ) {
       throw Object.assign(new Error('Erreur réseau lors de la connexion Google Android.'), {
         code: 'auth/network-request-failed',

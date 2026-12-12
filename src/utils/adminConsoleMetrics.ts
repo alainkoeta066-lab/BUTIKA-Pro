@@ -27,7 +27,7 @@ export interface AdminOverviewMetrics {
   confirmedPaymentsCount: number;
   pendingPaymentsCount: number;
   refusedOrSuspendedPaymentsCount: number;
-  demoPaymentsCount: number;
+  archivedExcludedPaymentsCount: number;
   declaredMonthlyMerchantSalesFCFA: number;
   totalCatalogProducts: number;
   totalPlatformSalesCount: number;
@@ -55,7 +55,7 @@ export interface PaymentSummaryTotals {
   pendingAmountFCFA: number;
   pendingCount: number;
   refusedCount: number;
-  demoExcludedCount: number;
+  archivedExcludedCount: number;
 }
 
 export function isRealConfirmedPayment(tx: Pick<PlatformPaymentRecord, 'status' | 'amountFCFA'>): boolean {
@@ -102,7 +102,7 @@ export function computeAdminOverviewMetrics(params: {
   let confirmedPaymentsCount = 0;
   let pendingPaymentsCount = 0;
   let refusedOrSuspendedPaymentsCount = 0;
-  let demoPaymentsCount = 0;
+  let archivedExcludedPaymentsCount = 0;
 
   for (const tx of payments) {
     const amount = Number.isFinite(tx.amountFCFA) ? Math.max(0, tx.amountFCFA) : 0;
@@ -115,7 +115,7 @@ export function computeAdminOverviewMetrics(params: {
     } else if (tx.status === 'Refusé' || tx.status === 'Suspendu') {
       refusedOrSuspendedPaymentsCount += 1;
     } else if (tx.status === 'Confirmé (Démo)') {
-      demoPaymentsCount += 1;
+      archivedExcludedPaymentsCount += 1;
     }
   }
 
@@ -175,7 +175,7 @@ export function computeAdminOverviewMetrics(params: {
     confirmedPaymentsCount,
     pendingPaymentsCount,
     refusedOrSuspendedPaymentsCount,
-    demoPaymentsCount,
+    archivedExcludedPaymentsCount,
     declaredMonthlyMerchantSalesFCFA,
     totalCatalogProducts,
     totalPlatformSalesCount,
@@ -238,7 +238,7 @@ export function summarizePlatformPayments(
   let pendingAmountFCFA = 0;
   let pendingCount = 0;
   let refusedCount = 0;
-  let demoExcludedCount = 0;
+  let archivedExcludedCount = 0;
 
   for (const tx of payments) {
     const amount = Number.isFinite(tx.amountFCFA) ? Math.max(0, tx.amountFCFA) : 0;
@@ -251,7 +251,7 @@ export function summarizePlatformPayments(
     } else if (tx.status === 'Refusé' || tx.status === 'Suspendu') {
       refusedCount += 1;
     } else if (tx.status === 'Confirmé (Démo)') {
-      demoExcludedCount += 1;
+      archivedExcludedCount += 1;
     }
   }
 
@@ -262,6 +262,6 @@ export function summarizePlatformPayments(
     pendingAmountFCFA,
     pendingCount,
     refusedCount,
-    demoExcludedCount,
+    archivedExcludedCount,
   };
 }
