@@ -78,7 +78,7 @@ async function maybeDispatchReminderNotification(forceCheck) {
     return false;
   }
 
-  await self.registration.showNotification('BOUTIKA AI — Renouvellement abonnement', {
+  await self.registration.showNotification('BOUTIKA-GESTION — Renouvellement abonnement', {
     body: formatReminderBody(state),
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
@@ -130,7 +130,7 @@ async function maybeDispatchDigestNotification() {
   }
 
   const shop = state.boutiqueName ? `${state.boutiqueName} : ` : '';
-  await self.registration.showNotification(`BOUTIKA AI — Bilan quotidien (${state.time})`, {
+  await self.registration.showNotification(`BOUTIKA-GESTION — Bilan quotidien (${state.time})`, {
     body: `${shop}Votre bilan quotidien est prêt. Touchez pour le partager.`,
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',

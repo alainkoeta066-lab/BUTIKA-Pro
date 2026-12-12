@@ -759,7 +759,7 @@ export const INITIAL_AI_PLATFORM_SETTINGS: AiPlatformSettings = {
   maxSimultaneousSessions: 2,
   orangeMerchantCode: 'Non configuré (Phase 4)',
   moovPartnerId: 'Non configuré (Phase 4)',
-  latestAppVersion: '1.1.0',
+  latestAppVersion: '1.1.1',
   apkDownloadUrl: '',
 };
 

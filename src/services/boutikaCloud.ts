@@ -53,6 +53,7 @@ import {
   OperationType,
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
+import { signInWithNativeGoogle, signOutNativeGoogle } from './nativeGoogleAuth';
 import type {
   AdminMerchantRecord,
   AiPlatformSettings,
@@ -167,6 +168,21 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
   }
 
   const isNativeApk = isNativeCapacitorWebView();
+
+  // Sur APK Android (Capacitor), utiliser exclusivement le plugin natif Google Sign-In
+  // synchronisé avec l'instance Firebase JS unique via signInWithCredential (jamais de WebView OAuth).
+  if (isNativeApk) {
+    const nativeRun = signInWithNativeGoogle().then((res) => res.user);
+    activeGoogleSignInPromise = nativeRun;
+    try {
+      return await nativeRun;
+    } finally {
+      if (activeGoogleSignInPromise === nativeRun) {
+        activeGoogleSignInPromise = null;
+      }
+    }
+  }
+
   const cleanHint = typeof emailHint === 'string' ? emailHint.trim() : '';
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters(
@@ -250,6 +266,9 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
 }
 
 export async function signOutCloud(): Promise<void> {
+  if (isNativeCapacitorWebView()) {
+    await signOutNativeGoogle();
+  }
   await signOut(auth);
 }
 
@@ -270,29 +289,36 @@ export async function verifyGoogleAccountForShopLock(params: {
 
   if (currentUser) {
     try {
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters(
-        cleanExpectedEmail
-          ? { prompt: 'select_account', login_hint: cleanExpectedEmail }
-          : { prompt: 'select_account' },
-      );
-      const cred = browserPopupRedirectResolver
-        ? await reauthenticateWithPopup(currentUser, provider, browserPopupRedirectResolver)
-        : await reauthenticateWithPopup(currentUser, provider);
+      let verifiedUser: User;
+      if (isNativeCapacitorWebView()) {
+        const nativeResult = await signInWithNativeGoogle();
+        verifiedUser = nativeResult.user;
+      } else {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters(
+          cleanExpectedEmail
+            ? { prompt: 'select_account', login_hint: cleanExpectedEmail }
+            : { prompt: 'select_account' },
+        );
+        const cred = browserPopupRedirectResolver
+          ? await reauthenticateWithPopup(currentUser, provider, browserPopupRedirectResolver)
+          : await reauthenticateWithPopup(currentUser, provider);
+        verifiedUser = cred.user;
+      }
 
-      if (!cred.user.emailVerified) {
+      if (!verifiedUser.emailVerified) {
         return {
           ok: false,
           error: 'Votre adresse Google n’est pas vérifiée. Utilisez un compte Google vérifié.',
         };
       }
-      if (cleanExpectedUid && cred.user.uid !== cleanExpectedUid) {
+      if (cleanExpectedUid && verifiedUser.uid !== cleanExpectedUid) {
         return {
           ok: false,
           error: 'Ce compte Google ne correspond pas au propriétaire de cette boutique.',
         };
       }
-      const verifiedEmail = (cred.user.email || '').trim();
+      const verifiedEmail = (verifiedUser.email || '').trim();
       if (cleanExpectedEmail && verifiedEmail.toLowerCase() !== cleanExpectedEmail) {
         return {
           ok: false,
@@ -377,8 +403,11 @@ export function formatAuthErrorFr(error: unknown): string {
   const rawMessage = unwrapErrorMessage(error);
   const lowerMessage = rawMessage.toLowerCase();
 
+  if (code.includes('native-sync-failed')) {
+    return 'Connexion Google Android réussie mais la synchronisation de session Firebase a échoué. Vérifiez votre connexion internet puis réessayez.';
+  }
   if (code.includes('capacitor-native-oauth-unsupported')) {
-    return 'Connexion Google indisponible dans la WebView de l’APK Android (domaine localhost / OAuth Web bloqué par Google). Ouvrez BOUTIKA-GESTION dans Google Chrome pour vous connecter et installer la version PWA, ou ajoutez le plugin natif Google Sign-In dans l’APK.';
+    return 'Connexion Google native indisponible dans cet APK Android (plugin non synchronisé). Mettez à jour l’APK ou ouvrez BOUTIKA-GESTION dans Google Chrome.';
   }
   if (code.includes('redirect-operation-pending')) {
     return 'Une redirection de connexion Google est déjà en cours. Patientez quelques secondes puis réessayez.';

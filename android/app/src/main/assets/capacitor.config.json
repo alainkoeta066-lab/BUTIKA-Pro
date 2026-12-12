@@ -1,6 +1,6 @@
 {
-	"appId": "com.boutika.demo",
-	"appName": "BOUTIKA AI Démo",
+	"appId": "com.boutika",
+	"appName": "BOUTIKA-GESTION Démo",
 	"webDir": "dist",
 	"plugins": {
 		"SplashScreen": {
@@ -20,6 +20,12 @@
 		},
 		"LocalNotifications": {
 			"iconColor": "#17324D"
+		},
+		"FirebaseAuthentication": {
+			"skipNativeAuth": true,
+			"providers": [
+				"google.com"
+			]
 		}
 	}
 }

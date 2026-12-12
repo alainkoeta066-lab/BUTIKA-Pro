@@ -1,4 +1,4 @@
-package com.boutika.demo;
+package com.boutika;
 
 import com.getcapacitor.BridgeActivity;
 

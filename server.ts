@@ -306,6 +306,10 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     const whatsappConfigured = Boolean(getWhatsAppCloudConfig());
     res.json({
       ok: true,
+      success: true,
+      service: 'BOUTIKA-GESTION API',
+      status: 'online',
+      timestamp: new Date().toISOString(),
       aiConfigured,
       authConfigured,
       firebaseConfigLoaded,

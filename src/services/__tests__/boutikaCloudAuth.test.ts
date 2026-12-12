@@ -9,6 +9,8 @@ const mockState = vi.hoisted(() => {
   const signOutMock = vi.fn();
   const isNativePlatformMock = vi.fn(() => false);
   const authStateReadyMock = vi.fn(() => Promise.resolve());
+  const signInWithNativeGoogleMock = vi.fn();
+  const signOutNativeGoogleMock = vi.fn(() => Promise.resolve());
   const resolverSentinel = { type: 'mock-browser-popup-redirect-resolver' };
   return {
     createdProviders,
@@ -18,6 +20,8 @@ const mockState = vi.hoisted(() => {
     signOutMock,
     isNativePlatformMock,
     authStateReadyMock,
+    signInWithNativeGoogleMock,
+    signOutNativeGoogleMock,
     resolverSentinel,
   };
 });
@@ -66,13 +70,20 @@ vi.mock('../../firebase', () => ({
   }),
 }));
 
+vi.mock('../nativeGoogleAuth', () => ({
+  signInWithNativeGoogle: mockState.signInWithNativeGoogleMock,
+  signOutNativeGoogle: mockState.signOutNativeGoogleMock,
+}));
+
 import {
   consumeGoogleRedirectResult,
   formatAuthErrorFr,
   isPendingPromiseAssertionError,
   resetGoogleAuthStateForTests,
   signInWithGoogleCloud,
+  signOutCloud,
 } from '../boutikaCloud';
+import { normalizeApiBaseUrl } from '../../utils/apiBaseUrl';
 
 describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth & erreurs', () => {
   beforeEach(() => {
@@ -86,6 +97,9 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     mockState.isNativePlatformMock.mockReset();
     mockState.isNativePlatformMock.mockReturnValue(false);
     mockState.authStateReadyMock.mockClear();
+    mockState.signInWithNativeGoogleMock.mockReset();
+    mockState.signOutNativeGoogleMock.mockReset();
+    mockState.signOutNativeGoogleMock.mockResolvedValue(undefined);
   });
 
   it('déduplique les appels simultanés à signInWithGoogleCloud pour éviter l’annulation Firebase PopupOperation', async () => {
@@ -158,23 +172,36 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     expect(onError).toHaveBeenCalledWith(redirectErr);
   });
 
-  it('ne lance JAMAIS signInWithRedirect dans la WebView APK Android Capacitor (évite "The requested action is invalid.")', async () => {
+  it('utilise signInWithNativeGoogle dans l’APK Android Capacitor et ne lance JAMAIS signInWithPopup ni signInWithRedirect', async () => {
     mockState.isNativePlatformMock.mockReturnValue(true);
-    mockState.signInWithPopupMock.mockRejectedValueOnce(
-      Object.assign(new Error('popup blocked'), { code: 'auth/popup-blocked' }),
-    );
-
-    await expect(signInWithGoogleCloud()).rejects.toMatchObject({
-      code: 'auth/capacitor-native-oauth-unsupported',
+    const nativeUser = { uid: 'u-native-1', email: 'apk@gmail.com' } as User;
+    mockState.signInWithNativeGoogleMock.mockResolvedValueOnce({
+      user: nativeUser,
+      uid: 'u-native-1',
+      email: 'apk@gmail.com',
+      displayName: 'Commerçant APK',
+      photoUrl: null,
     });
+
+    const user = await signInWithGoogleCloud('apk@gmail.com');
+    expect(user).toBe(nativeUser);
+    expect(mockState.signInWithNativeGoogleMock).toHaveBeenCalledTimes(1);
+    expect(mockState.signInWithPopupMock).not.toHaveBeenCalled();
     expect(mockState.signInWithRedirectMock).not.toHaveBeenCalled();
 
-    mockState.signInWithPopupMock.mockRejectedValueOnce(
-      Object.assign(new Error('unauthorized domain'), { code: 'auth/unauthorized-domain' }),
-    );
-    await expect(signInWithGoogleCloud()).rejects.toMatchObject({
-      code: 'auth/capacitor-native-oauth-unsupported',
-    });
+    // Déconnexion synchronisée native + JS sur APK
+    mockState.signOutMock.mockResolvedValueOnce(undefined);
+    await signOutCloud();
+    expect(mockState.signOutNativeGoogleMock).toHaveBeenCalledTimes(1);
+    expect(mockState.signOutMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('ne déconnecte pas le plugin natif sur navigateur web', async () => {
+    mockState.isNativePlatformMock.mockReturnValue(false);
+    mockState.signOutMock.mockResolvedValueOnce(undefined);
+    await signOutCloud();
+    expect(mockState.signOutNativeGoogleMock).not.toHaveBeenCalled();
+    expect(mockState.signOutMock).toHaveBeenCalledTimes(1);
   });
 
   it('bascule sur signInWithRedirect sur navigateur web hors APK lorsque la popup est bloquée', async () => {
@@ -236,6 +263,9 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     );
     expect(formatAuthErrorFr({ code: 'auth/capacitor-native-oauth-unsupported' })).toContain(
       'APK Android',
+    );
+    expect(formatAuthErrorFr({ code: 'auth/native-sync-failed' })).toContain(
+      'synchronisation de session Firebase',
     );
     expect(formatAuthErrorFr({ code: 'auth/web-storage-unsupported' })).toContain(
       'stockage du navigateur',
@@ -321,5 +351,25 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
       }),
     };
     expect(pickPrimaryBoutiqueDoc([activeZero, olderActive])?.id).toBe('btk-older');
+  });
+
+  it('normalizeApiBaseUrl interdit http:// et localhost/127.0.0.1 en production tout en les autorisant en dev', () => {
+    expect(normalizeApiBaseUrl('http://localhost:3000/')).toBe('http://localhost:3000');
+    expect(normalizeApiBaseUrl('https://api.boutika.app/')).toBe('https://api.boutika.app');
+    expect(normalizeApiBaseUrl('https://api.boutika.app/', { isProd: true })).toBe(
+      'https://api.boutika.app',
+    );
+    expect(normalizeApiBaseUrl('http://api.boutika.app', { isProd: true })).toBe('');
+    expect(normalizeApiBaseUrl('https://localhost:3000', { isProd: true })).toBe('');
+    expect(normalizeApiBaseUrl('https://127.0.0.1:3000', { isProd: true })).toBe('');
+    expect(() =>
+      normalizeApiBaseUrl('http://api.boutika.app', { isProd: true, throwOnInvalidProd: true }),
+    ).toThrow(/HTTPS/i);
+    expect(() =>
+      normalizeApiBaseUrl('https://localhost:3000', { isProd: true, throwOnInvalidProd: true }),
+    ).toThrow(/locale interdite/i);
+    expect(() =>
+      normalizeApiBaseUrl('https://127.0.0.1:3000', { isProd: true, throwOnInvalidProd: true }),
+    ).toThrow(/locale interdite/i);
   });
 });

@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.boutika.demo',
+  appId: 'com.boutika',
   appName: 'BOUTIKA-GESTION Démo',
   webDir: 'dist',
   plugins: {
@@ -22,6 +22,10 @@ const config: CapacitorConfig = {
     },
     LocalNotifications: {
       iconColor: '#17324D',
+    },
+    FirebaseAuthentication: {
+      skipNativeAuth: true,
+      providers: ['google.com'],
     },
   },
 };
