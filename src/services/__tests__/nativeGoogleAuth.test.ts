@@ -51,9 +51,11 @@ vi.mock('../../firebase', () => ({
 }));
 
 import { signInWithNativeGoogle, signOutNativeGoogle } from '../nativeGoogleAuth';
+import { clearAuthDiagnosticsForTests, getRecentAuthDiagnostics } from '../authDiagnostics';
 
 describe('nativeGoogleAuth — SDK natif Android & repli GoogleSignIn', () => {
   beforeEach(() => {
+    clearAuthDiagnosticsForTests();
     mockNativeState.isNativePlatformMock.mockReset();
     mockNativeState.isNativePlatformMock.mockReturnValue(true);
     mockNativeState.pluginSignInWithGoogleMock.mockReset();
@@ -147,14 +149,27 @@ describe('nativeGoogleAuth — SDK natif Android & repli GoogleSignIn', () => {
     expect(mockNativeState.pluginSignInWithGoogleMock).toHaveBeenCalledTimes(1);
   });
 
-  it('mappe les erreurs SHA-1 / DEVELOPER_ERROR vers auth/app-not-authorized et gère signOutNativeGoogle', async () => {
+  it('mappe les erreurs SHA-1 / DEVELOPER_ERROR vers auth/android-sha1-mismatch, enregistre un diagnostic sans secrets et gère signOutNativeGoogle', async () => {
     mockNativeState.pluginSignInWithGoogleMock
-      .mockRejectedValueOnce(new Error('Credential Manager unavailable'))
-      .mockRejectedValueOnce(new Error('ApiException: 10: DEVELOPER_ERROR'));
+      .mockRejectedValueOnce(new Error('Credential Manager unavailable for marchand@gmail.com'))
+      .mockRejectedValueOnce(new Error('ApiException: 10: DEVELOPER_ERROR token=ya29.secret123'));
 
     await expect(signInWithNativeGoogle()).rejects.toMatchObject({
-      code: 'auth/app-not-authorized',
+      code: 'auth/android-sha1-mismatch',
     });
+
+    const diagnostics = getRecentAuthDiagnostics();
+    expect(diagnostics.length).toBeGreaterThanOrEqual(2);
+    const lastEntry = diagnostics[diagnostics.length - 1];
+    expect(lastEntry).toMatchObject({
+      code: 'auth/android-sha1-mismatch',
+      platform: 'android-capacitor',
+      flow: 'native',
+      step: 'native-google-signin-fallback',
+      suspectedSource: 'android-sha1-or-google-services',
+    });
+    expect(lastEntry.message).not.toContain('ya29.secret123');
+    expect(JSON.stringify(diagnostics)).not.toContain('marchand@gmail.com');
 
     await signOutNativeGoogle();
     expect(mockNativeState.pluginSignOutMock).toHaveBeenCalledTimes(1);

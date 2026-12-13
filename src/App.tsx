@@ -48,6 +48,7 @@ import {
   upsertCloudProduct,
   verifyGoogleAccountForShopLock,
 } from './services/boutikaCloud';
+import { recordAuthDiagnosticEvent } from './services/authDiagnostics';
 import {
   changeShopStatusServer,
   isAdminSessionInvalidCode,
@@ -2131,9 +2132,15 @@ export default function App() {
         try {
           const signedUser = await signInPromise;
           if (!signedUser.emailVerified) {
-            setCloudAuthError(
-              'Votre adresse Google n’est pas vérifiée. Veuillez choisir un compte Gmail vérifié.',
-            );
+            const unverifiedErr = Object.assign(new Error('Google account email not verified'), {
+              code: 'auth/unverified-email',
+            });
+            recordAuthDiagnosticEvent({
+              flow: Capacitor.isNativePlatform() ? 'native' : 'popup',
+              step: 'verify-email',
+              error: unverifiedErr,
+            });
+            setCloudAuthError(formatAuthErrorFr(unverifiedErr));
             return false;
           }
           // Si le commerçant resélectionne le même compte Google, onAuthStateChanged ne se relance pas :
@@ -2204,218 +2211,136 @@ export default function App() {
     const plan = plans.find((p) => p.id === params.planId) || plans[1];
     const nowMs = Date.now();
     const start = toSubscriptionIsoUtc(nowMs);
-    const startDay = todayDate();
     const rawExp = addExactDurationIso(nowMs, plan.durationDays || 30);
     const exp = plan.id === 'decouverte' ? clampTrialExpirationDate(start, rawExp) : rawExp;
 
     const activeUser = firebaseUser ?? auth.currentUser;
-    if (activeUser) {
-      setCloudAuthError(null);
-      try {
-        const existingCloudId =
-          merchantCloud.boutique?.id ?? (await findExistingMerchantBoutiqueId(activeUser.uid));
-        if (existingCloudId) {
-          // Ce compte Google possède déjà une boutique Cloud : on la rouvre sans créer de doublon
-          if (merchantCloud.boutique && merchantCloud.boutique.id === existingCloudId) {
-            await updateCloudBoutiqueProfile(
-              { ...params.boutique, id: merchantCloud.boutique.id },
-              computeBoutiqueMetrics(activeSales, activeProducts),
-            );
-          } else {
-            // Passer en chargement Cloud avant d'ouvrir l'espace marchand pour éviter tout retour vers l'étape 1
-            startMerchantCloudSubscription(activeUser.uid);
-          }
-          safeRemove(LOCAL_SHOP_STORAGE_KEY);
-          safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
-          enterMerchantSurface('cloud');
-          return;
-        }
-        const createdId = await createCloudBoutique({
-          user: activeUser,
-          boutiqueInput: {
-            name: params.boutique.name,
-            logoPreset: params.boutique.logoPreset,
-            ownerName: params.boutique.ownerName,
-            phone: params.boutique.phone,
-            city: params.boutique.city,
-            address: params.boutique.address,
-            openingHours: params.boutique.openingHours,
-            category: params.boutique.category,
-            acceptedPayments: params.boutique.acceptedPayments,
-            currency: params.boutique.currency,
-          },
-          plan,
-          provider: params.provider,
-          startDate: start,
-          expirationDate: exp,
-          skipDuplicateCheck: true,
-        });
-        clearPendingGoogleAuthDraft();
-        void postPlatformEvent({
-          boutiqueId: createdId,
-          boutiqueName: params.boutique.name,
-          type: 'shop_created',
-          severity: 'info',
-          message: `Nouvelle boutique créée (${plan.name})`,
-        });
-        safeRemove(LOCAL_SHOP_STORAGE_KEY);
-        safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
-        setOwnerProfile({
-          fullName: params.boutique.ownerName,
-          whatsappPhone: params.boutique.phone,
-          secondaryPhone: '',
-          email: activeUser.email || '',
-          notes: '',
-          passwordHash: null,
-          passwordSalt: null,
-          updatedAt: start,
-        });
-        setDigestSettings((prev) => ({
-          ...prev,
-          recipientPhone: params.boutique.phone,
-        }));
-        const optimisticBoutique: BoutiqueProfile = {
-          ...params.boutique,
-          id: createdId,
-          subdomainSlug: params.boutique.subdomainSlug || 'ma-boutique',
-        };
-        const optimisticSub: SubscriptionRecord = {
-          planId: plan.id,
-          status: plan.id === 'decouverte' ? 'Actif' : 'En attente de paiement',
-          startDate: start,
-          expirationDate: exp,
-          autoRenew: false,
-        };
-        setMerchantCloud({
-          ...emptyMerchantCloudState(),
-          loading: false,
-          error: null,
-          boutique: optimisticBoutique,
-          subscription: optimisticSub,
-        });
-        startMerchantCloudSubscription(activeUser.uid, { preserveCurrent: true });
-        enterMerchantSurface('cloud');
-      } catch (err) {
-        setCloudAuthError(formatAuthErrorFr(err));
-      }
+    if (!activeUser) {
+      const missingAuthErr = Object.assign(
+        new Error('Connexion Google requise avant de créer votre boutique Cloud.'),
+        { code: 'auth/invalid-credential' },
+      );
+      recordAuthDiagnosticEvent({
+        flow: 'onboarding',
+        step: 'require-authenticated-user',
+        error: missingAuthErr,
+      });
+      setCloudAuthError(
+        'Connexion Google requise pour créer votre boutique Cloud. Connectez votre compte Google puis réessayez sans perdre vos informations.',
+      );
       return;
     }
 
-    const refPrefix =
-      params.provider === 'Orange Money'
-        ? 'OM'
-        : params.provider === 'Moov Money'
-          ? 'MM'
-          : 'AG';
-    const reference = `${refPrefix}-${Date.now().toString().slice(-6)}`;
+    if (!activeUser.emailVerified) {
+      const unverifiedErr = Object.assign(new Error('Google account email not verified'), {
+        code: 'auth/unverified-email',
+      });
+      recordAuthDiagnosticEvent({
+        flow: 'onboarding',
+        step: 'verify-owner-email',
+        error: unverifiedErr,
+      });
+      setCloudAuthError(formatAuthErrorFr(unverifiedErr));
+      return;
+    }
 
-    const blank = createBlankShopState({
-      name: params.boutique.name,
-      ownerName: params.boutique.ownerName,
-      phone: params.boutique.phone,
-      city: params.boutique.city,
-      today: startDay,
-    });
-    const createdBoutique: BoutiqueProfile = {
-      ...blank.boutique,
-      id: params.boutique.id,
-      subdomainSlug: params.boutique.subdomainSlug,
-      logoPreset: params.boutique.logoPreset,
-      address: params.boutique.address,
-      category: params.boutique.category,
-      openingHours: params.boutique.openingHours,
-      acceptedPayments: params.boutique.acceptedPayments,
-      currency: params.boutique.currency,
-    };
-    const stamp = nowTimestamp();
-
-    safeRemove(LOCAL_SHOP_STORAGE_KEY);
-    safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
-    setBoutique(createdBoutique);
-    setOwnerProfile(blank.ownerProfile);
-    setDigestSettings(blank.digestSettings);
-    setProducts([]);
-    setMovements([]);
-    setSales([]);
-    setOrders([]);
-    setClients([]);
-    setExpenses([]);
-    setMemories([]);
-    setUnsupportedQuestions([]);
-    setDigestLogs([]);
-    setDigestReadyBanner(null);
-    setUsageLogs([]);
-    setConversations([
-      {
-        id: `CONV-NEW-${Date.now().toString().slice(-4)}`,
-        boutiqueId: createdBoutique.id,
-        title: `Assistant · ${createdBoutique.name}`,
-        createdAt: stamp,
-        updatedAt: stamp,
-        messages: [
-          {
-            id: `ai-new-${Date.now()}`,
-            sender: 'assistant',
-            timestamp: stamp.slice(11, 16),
-            executionMode: 'structured_function',
-            sources: [`Profil ${createdBoutique.name}`],
-            text: `Bienvenue ${createdBoutique.ownerName}. Votre espace vierge « ${createdBoutique.name} » est prêt (0 produit, 0 vente). Commencez par ajouter vos vrais articles.`,
-          },
-        ],
-      },
-    ]);
-
-    setSubscription({
-      planId: plan.id,
-      status: 'Actif',
-      startDate: start,
-      expirationDate: exp,
-      autoRenew: false,
-    });
-
-    const newPayment: SubscriptionPayment = {
-      id: `PAY-BF-${Date.now().toString().slice(-4)}`,
-      date: startDay,
-      planName: plan.name,
-      amountFCFA: plan.priceFCFA,
-      provider: params.provider,
-      reference,
-      status: 'Confirmé',
-    };
-    setSubscriptionPayments([newPayment]);
-
-    const newPlatformTx: PlatformPaymentRecord = {
-      id: `TX-BF-${Date.now().toString().slice(-4)}`,
-      boutiqueName: createdBoutique.name,
-      ownerName: createdBoutique.ownerName,
-      planName: plan.name,
-      amountFCFA: plan.priceFCFA,
-      provider: params.provider,
-      reference,
-      date: stamp,
-      status: 'Confirmé',
-    };
-    setPlatformPayments((prev) => [newPlatformTx, ...prev]);
-
-    setMerchants((prev) => [
-      {
-        id: `MRC-${createdBoutique.id.slice(-6)}`,
-        boutiqueId: createdBoutique.id,
-        boutiqueName: createdBoutique.name,
-        ownerName: createdBoutique.ownerName,
-        phone: createdBoutique.phone,
-        city: createdBoutique.city,
-        planId: plan.id,
-        status: 'Actif',
+    setCloudAuthError(null);
+    try {
+      if (typeof activeUser.getIdToken === 'function') {
+        await activeUser.getIdToken(false);
+      }
+      const existingCloudId =
+        merchantCloud.boutique?.id ?? (await findExistingMerchantBoutiqueId(activeUser.uid));
+      if (existingCloudId) {
+        // Ce compte Google possède déjà une boutique Cloud : on la rouvre sans créer de doublon
+        if (merchantCloud.boutique && merchantCloud.boutique.id === existingCloudId) {
+          await updateCloudBoutiqueProfile(
+            { ...params.boutique, id: merchantCloud.boutique.id },
+            computeBoutiqueMetrics(activeSales, activeProducts),
+          );
+        } else {
+          // Passer en chargement Cloud avant d'ouvrir l'espace marchand pour éviter tout retour vers l'étape 1
+          startMerchantCloudSubscription(activeUser.uid);
+        }
+        clearPendingGoogleAuthDraft();
+        safeRemove(LOCAL_SHOP_STORAGE_KEY);
+        safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
+        enterMerchantSurface('cloud');
+        return;
+      }
+      const createdId = await createCloudBoutique({
+        user: activeUser,
+        boutiqueInput: {
+          name: params.boutique.name,
+          logoPreset: params.boutique.logoPreset,
+          ownerName: params.boutique.ownerName,
+          phone: params.boutique.phone,
+          city: params.boutique.city,
+          address: params.boutique.address,
+          openingHours: params.boutique.openingHours,
+          category: params.boutique.category,
+          acceptedPayments: params.boutique.acceptedPayments,
+          currency: params.boutique.currency,
+        },
+        plan,
+        provider: params.provider,
+        startDate: start,
         expirationDate: exp,
-        monthlyRevenueFCFA: plan.priceFCFA,
-        productsCount: 0,
-        salesCount: 0,
-      },
-      ...prev.filter((m) => m.boutiqueId !== createdBoutique.id),
-    ]);
-
-    enterMerchantSurface('local', true);
+        skipDuplicateCheck: false,
+      });
+      clearPendingGoogleAuthDraft();
+      void postPlatformEvent({
+        boutiqueId: createdId,
+        boutiqueName: params.boutique.name,
+        type: 'shop_created',
+        severity: 'info',
+        message: `Nouvelle boutique créée (${plan.name})`,
+      });
+      safeRemove(LOCAL_SHOP_STORAGE_KEY);
+      safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
+      setOwnerProfile({
+        fullName: params.boutique.ownerName,
+        whatsappPhone: params.boutique.phone,
+        secondaryPhone: '',
+        email: activeUser.email || '',
+        notes: '',
+        passwordHash: null,
+        passwordSalt: null,
+        updatedAt: start,
+      });
+      setDigestSettings((prev) => ({
+        ...prev,
+        recipientPhone: params.boutique.phone,
+      }));
+      const optimisticBoutique: BoutiqueProfile = {
+        ...params.boutique,
+        id: createdId,
+        subdomainSlug: params.boutique.subdomainSlug || 'ma-boutique',
+      };
+      const optimisticSub: SubscriptionRecord = {
+        planId: plan.id,
+        status: plan.id === 'decouverte' ? 'Actif' : 'En attente de paiement',
+        startDate: start,
+        expirationDate: exp,
+        autoRenew: false,
+      };
+      setMerchantCloud({
+        ...emptyMerchantCloudState(),
+        loading: false,
+        error: null,
+        boutique: optimisticBoutique,
+        subscription: optimisticSub,
+      });
+      startMerchantCloudSubscription(activeUser.uid, { preserveCurrent: true });
+      enterMerchantSurface('cloud');
+    } catch (err) {
+      recordAuthDiagnosticEvent({
+        flow: 'onboarding',
+        step: 'boutique-create',
+        error: err,
+      });
+      setCloudAuthError(formatAuthErrorFr(err));
+    }
   };
 
   const handleUpdateBoutique = (next: BoutiqueProfile) => {

@@ -55,6 +55,7 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
 import { signInWithNativeGoogle, signOutNativeGoogle } from './nativeGoogleAuth';
+import { recordAuthDiagnosticEvent } from './authDiagnostics';
 import type {
   AdminMerchantRecord,
   AiPlatformSettings,
@@ -204,9 +205,11 @@ export async function consumeGoogleRedirectResult(
         : await getRedirectResult(auth);
       return res?.user ?? null;
     } catch (err) {
-      if (import.meta.env.DEV) {
-        console.warn('[boutika-auth] Échec getRedirectResult:', err);
-      }
+      recordAuthDiagnosticEvent({
+        flow: 'redirect-result',
+        step: 'web-redirect-result',
+        error: err,
+      });
       onError?.(err);
       return null;
     } finally {
@@ -222,9 +225,15 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
     return activeGoogleSignInPromise;
   }
   if (redirectNavigationPending) {
-    throw Object.assign(new Error('redirect-operation-pending'), {
+    const pendingErr = Object.assign(new Error('redirect-operation-pending'), {
       code: 'auth/redirect-operation-pending',
     });
+    recordAuthDiagnosticEvent({
+      flow: 'redirect',
+      step: 'web-redirect-pending-guard',
+      error: pendingErr,
+    });
+    throw pendingErr;
   }
 
   const isNativeApk = isNativeCapacitorWebView();
@@ -245,9 +254,15 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
 
   // Sécurité supplémentaire : ne jamais lancer OAuth Web dans une WebView Android localhost non native
   if (isAndroidCapacitorLocalhostWebView()) {
-    throw Object.assign(new Error('capacitor-native-oauth-unsupported'), {
+    const webviewErr = Object.assign(new Error('capacitor-native-oauth-unsupported'), {
       code: 'auth/capacitor-native-oauth-unsupported',
     });
+    recordAuthDiagnosticEvent({
+      flow: 'native',
+      step: 'android-localhost-webview-guard',
+      error: webviewErr,
+    });
+    throw webviewErr;
   }
 
   const cleanHint = typeof emailHint === 'string' ? emailHint.trim() : '';
@@ -273,13 +288,11 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
           : '';
       const rawMsg = err instanceof Error ? err.message : String(err);
 
-      if (import.meta.env.DEV) {
-        console.warn('[boutika-auth] Échec signInWithPopup:', {
-          code,
-          isNativeApk,
-          origin: typeof window !== 'undefined' ? window.location?.origin : 'unknown',
-        });
-      }
+      recordAuthDiagnosticEvent({
+        flow: 'popup',
+        step: 'web-popup',
+        error: err,
+      });
 
       // Dans l'APK Android (WebView Capacitor https://localhost), Google bloque l'OAuth Web
       // et signInWithRedirect vers /__/auth/handler produit "The requested action is invalid.".
@@ -314,6 +327,11 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
           return new Promise<User>(() => {});
         } catch (redirectErr) {
           redirectNavigationPending = false;
+          recordAuthDiagnosticEvent({
+            flow: 'redirect',
+            step: 'web-redirect',
+            error: redirectErr,
+          });
           throw redirectErr;
         }
       }
@@ -392,6 +410,11 @@ export async function verifyGoogleAccountForShopLock(params: {
       }
       return { ok: true, email: verifiedEmail || 'Compte Google vérifié' };
     } catch (err) {
+      recordAuthDiagnosticEvent({
+        flow: 'reauth',
+        step: isNativeCapacitorWebView() ? 'native-reauth' : 'web-reauth',
+        error: err,
+      });
       const code =
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code?: unknown }).code)
@@ -432,6 +455,11 @@ export async function verifyGoogleAccountForShopLock(params: {
 
     return { ok: true, email: verifiedEmail || 'Compte Google vérifié' };
   } catch (err) {
+    recordAuthDiagnosticEvent({
+      flow: 'reauth',
+      step: 'signed-out-reauth',
+      error: err,
+    });
     await signOutCloud().catch(() => {});
     return { ok: false, error: formatAuthErrorFr(err) };
   }
@@ -468,6 +496,12 @@ export function formatAuthErrorFr(error: unknown): string {
   const rawMessage = unwrapErrorMessage(error);
   const lowerMessage = rawMessage.toLowerCase();
 
+  if (code.includes('android-sha1-mismatch')) {
+    return 'Empreinte SHA-1 ou fichier google-services.json non reconnu par Firebase pour l’APK Android (com.boutika). Vérifiez l’empreinte SHA-1/SHA-256 du certificat de signature dans Firebase Console puis recompilez l’APK.';
+  }
+  if (code.includes('unverified-email') || lowerMessage.includes('email not verified')) {
+    return 'Votre adresse Google n’est pas vérifiée. Utilisez un compte Gmail vérifié pour créer ou retrouver votre boutique Cloud.';
+  }
   if (code.includes('native-sync-failed')) {
     return 'Connexion Google Android réussie mais la synchronisation de session Firebase a échoué. Vérifiez votre connexion internet puis réessayez.';
   }
@@ -495,7 +529,7 @@ export function formatAuthErrorFr(error: unknown): string {
     return 'Connexion annulée avant la fin.';
   }
   if (code.includes('popup-blocked')) {
-    return 'Fenêtre de connexion bloquée par le navigateur : autorisez l’ouverture puis réessayez.';
+    return 'Fenêtre de connexion Google bloquée par le navigateur : autorisez les fenêtres pop-up pour ce site puis réessayez.';
   }
   if (code.includes('web-storage-unsupported')) {
     return 'Le stockage du navigateur bloque la connexion Google (autorisez les cookies tiers ou quittez la navigation privée).';

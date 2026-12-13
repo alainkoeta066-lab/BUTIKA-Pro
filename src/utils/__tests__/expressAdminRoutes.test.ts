@@ -4,6 +4,21 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const mockFirebaseAuth = vi.hoisted(() => ({
+  authStateReady: async () => undefined,
+  currentUser: null as {
+    uid: string;
+    email: string;
+    getIdToken: () => Promise<string>;
+  } | null,
+}));
+
+vi.mock('../../firebase', () => ({
+  auth: mockFirebaseAuth,
+  db: {},
+}));
+
 import {
   createBoutikaApiApp,
   inspectRegisteredApiRoutes,
@@ -171,17 +186,11 @@ describe('BOUTIKA-GESTION — Tests Express réels & Contrôle Admin (HTTP 200, 
       expect(parsedPlain.error).toContain('non JSON');
     }
 
-    vi.resetModules();
-    vi.doMock('../../firebase', () => ({
-      auth: {
-        authStateReady: async () => undefined,
-        currentUser: {
-          uid: 'uid-owner-1',
-          email: 'alainkoeta066@gmail.com',
-          getIdToken: async () => 'mock-firebase-id-token',
-        },
-      },
-    }));
+    mockFirebaseAuth.currentUser = {
+      uid: 'uid-owner-1',
+      email: 'alainkoeta066@gmail.com',
+      getIdToken: async () => 'mock-firebase-id-token',
+    };
 
     const originalFetch = globalThis.fetch;
     globalThis.fetch = vi.fn(async () =>
@@ -201,8 +210,7 @@ describe('BOUTIKA-GESTION — Tests Express réels & Contrôle Admin (HTTP 200, 
       expect(result.error).toContain('HTML');
     } finally {
       globalThis.fetch = originalFetch;
-      vi.doUnmock('../../firebase');
-      vi.resetModules();
+      mockFirebaseAuth.currentUser = null;
     }
   });
 

@@ -85,9 +85,17 @@ import {
   signOutCloud,
 } from '../boutikaCloud';
 import { normalizeApiBaseUrl } from '../../utils/apiBaseUrl';
+import {
+  classifyAuthFailureSource,
+  clearAuthDiagnosticsForTests,
+  getRecentAuthDiagnostics,
+  recordAuthDiagnosticEvent,
+  sanitizeDiagnosticMessage,
+} from '../authDiagnostics';
 
 describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth & erreurs', () => {
   beforeEach(() => {
+    clearAuthDiagnosticsForTests();
     resetGoogleAuthStateForTests();
     mockState.createdProviders.length = 0;
     mockState.signInWithPopupMock.mockReset();
@@ -384,6 +392,47 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     expect(
       formatAuthErrorFr(new Error('{"error":"Document already exists"}')),
     ).toContain('existe déjà');
+    expect(formatAuthErrorFr({ code: 'auth/android-sha1-mismatch' })).toContain('SHA-1');
+    expect(formatAuthErrorFr({ code: 'auth/unverified-email' })).toContain('pas vérifiée');
+  });
+
+  it('enregistre des diagnostics sécurisés sans jamais exposer de tokens ni d’e-mails', () => {
+    expect(
+      sanitizeDiagnosticMessage(
+        'Failed for user@example.com with ya29.a0AfH6SMC123 and AIzaSyDummyKeyValue1234567890 and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig',
+      ),
+    ).toBe(
+      'Failed for [EMAIL_REDACTED] with [OAUTH_TOKEN_REDACTED] and [API_KEY_REDACTED] and [JWT_REDACTED]',
+    );
+
+    expect(
+      classifyAuthFailureSource('auth/invalid-action-code', 'The requested action is invalid.'),
+    ).toBe('firebase-auth-handler');
+    expect(classifyAuthFailureSource('auth/unauthorized-domain', '')).toBe('unauthorized-domain');
+    expect(classifyAuthFailureSource('auth/android-sha1-mismatch', '10: DEVELOPER_ERROR')).toBe(
+      'android-sha1-or-google-services',
+    );
+    expect(classifyAuthFailureSource('auth/app-not-authorized', 'redirect_uri_mismatch')).toBe(
+      'google-oauth-config',
+    );
+    expect(classifyAuthFailureSource('auth/native-sync-failed', '')).toBe(
+      'native-js-session-sync',
+    );
+
+    const entry = recordAuthDiagnosticEvent({
+      flow: 'redirect-result',
+      step: 'web-redirect-result',
+      error: Object.assign(
+        new Error('The requested action is invalid for owner@boutika.bf'),
+        { code: 'auth/invalid-action-code' },
+      ),
+    });
+
+    expect(entry.code).toBe('auth/invalid-action-code');
+    expect(entry.authDomain).toBe('strong-gearbox-c3bk6.firebaseapp.com');
+    expect(entry.suspectedSource).toBe('firebase-auth-handler');
+    expect(entry.message).not.toContain('owner@boutika.bf');
+    expect(getRecentAuthDiagnostics()).toHaveLength(1);
   });
 
   it('pickPrimaryBoutiqueDoc sélectionne la vraie boutique active et ignore un doublon vide', async () => {

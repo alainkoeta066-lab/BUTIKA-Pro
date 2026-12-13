@@ -1,1 +1,0 @@
-import{Z as e}from"./index-D_mv-vUg.js";var t=class extends e{async show(e){}async hide(e){}};export{t as SplashScreenWeb};

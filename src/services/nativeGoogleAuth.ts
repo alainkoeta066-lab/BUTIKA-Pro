@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { GoogleAuthProvider, signInWithCredential, type User } from 'firebase/auth';
 import { auth } from '../firebase';
+import { recordAuthDiagnosticEvent } from './authDiagnostics';
 
 export interface NativeGoogleSignInResult {
   user: User;
@@ -29,11 +30,19 @@ export interface NativeGoogleSignInResult {
  */
 export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult> {
   if (!Capacitor.isNativePlatform()) {
-    throw Object.assign(new Error('Cette méthode est réservée à l’application native Android.'), {
-      code: 'auth/operation-not-supported-in-this-environment',
+    const envErr = Object.assign(
+      new Error('Cette méthode est réservée à l’application native Android.'),
+      { code: 'auth/operation-not-supported-in-this-environment' },
+    );
+    recordAuthDiagnosticEvent({
+      flow: 'native',
+      step: 'native-platform-guard',
+      error: envErr,
     });
+    throw envErr;
   }
 
+  let currentStep = 'native-credential-manager';
   try {
     let result;
     try {
@@ -41,6 +50,12 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
         skipNativeAuth: true,
       });
     } catch (primaryError: unknown) {
+      recordAuthDiagnosticEvent({
+        flow: 'native',
+        step: 'native-credential-manager',
+        error: primaryError,
+      });
+
       const primaryCode =
         typeof primaryError === 'object' && primaryError !== null && 'code' in primaryError
           ? String((primaryError as { code?: unknown }).code)
@@ -58,12 +73,14 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
 
       // Repli automatique vers le sélecteur de compte Google Play Services classique
       // (couvre Android < 14, Tecno/Infinix/Itel sans Credential Manager, NoCredentialException, etc.)
+      currentStep = 'native-google-signin-fallback';
       result = await FirebaseAuthentication.signInWithGoogle({
         skipNativeAuth: true,
         useCredentialManager: false,
       });
     }
 
+    currentStep = 'native-credential-extract';
     const googleIdToken = result.credential?.idToken;
     const googleAccessToken = result.credential?.accessToken;
     if (!googleIdToken && !googleAccessToken) {
@@ -75,6 +92,7 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
       );
     }
 
+    currentStep = 'native-firebase-sync';
     const credential = GoogleAuthProvider.credential(googleIdToken ?? null, googleAccessToken ?? null);
     const userCredential = await signInWithCredential(auth, credential);
 
@@ -86,6 +104,7 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
     }
 
     // Valide qu'un jeton Firebase JS authentifié est bien émis pour Firestore & le backend Express
+    currentStep = 'native-id-token';
     const firebaseIdToken = await auth.currentUser.getIdToken();
     if (!firebaseIdToken) {
       throw Object.assign(
@@ -108,35 +127,40 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
         : '';
     const rawMsg = error instanceof Error ? error.message : String(error ?? '');
     const combinedErr = `${rawCode} ${rawMsg}`;
+
+    let mappedError: unknown = error;
     if (/cancel|dismissed|aborted|\b12501\b|\b16:/i.test(combinedErr)) {
-      throw Object.assign(new Error('Connexion Google annulée.'), {
+      mappedError = Object.assign(new Error('Connexion Google annulée.'), {
         code: 'auth/popup-closed-by-user',
       });
-    }
-    if (/not implemented|unimplemented|plugin is not installed/i.test(combinedErr)) {
-      throw Object.assign(new Error('Plugin natif Google Sign-In non synchronisé dans l’APK.'), {
+    } else if (/not implemented|unimplemented|plugin is not installed/i.test(combinedErr)) {
+      mappedError = Object.assign(new Error('Plugin natif Google Sign-In non synchronisé dans l’APK.'), {
         code: 'auth/capacitor-native-oauth-unsupported',
       });
-    }
-    if (
+    } else if (
       /DEVELOPER_ERROR|\b10:\b|\b12500\b|sha-?1|google-services|default_web_client_id|WILL_BE_OVERRIDDEN/i.test(
         combinedErr,
       )
     ) {
-      throw Object.assign(
-        new Error('Configuration Android Firebase incomplète (google-services.json / SHA-1).'),
-        { code: 'auth/app-not-authorized' },
+      mappedError = Object.assign(
+        new Error('Empreinte SHA-1 ou fichier google-services.json non reconnu pour l’APK com.boutika.'),
+        { code: 'auth/android-sha1-mismatch' },
       );
-    }
-    if (
+    } else if (
       rawCode.includes('network-request-failed') ||
       /\b7:\s*network|network error|timeout|offline/i.test(combinedErr)
     ) {
-      throw Object.assign(new Error('Erreur réseau lors de la connexion Google Android.'), {
+      mappedError = Object.assign(new Error('Erreur réseau lors de la connexion Google Android.'), {
         code: 'auth/network-request-failed',
       });
     }
-    throw error;
+
+    recordAuthDiagnosticEvent({
+      flow: 'native',
+      step: currentStep,
+      error: mappedError,
+    });
+    throw mappedError;
   }
 }
 
