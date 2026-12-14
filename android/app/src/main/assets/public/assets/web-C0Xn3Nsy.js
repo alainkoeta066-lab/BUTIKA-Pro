@@ -1,1 +1,0 @@
-import{Z as e}from"./index-DMFv5CYN.js";var t=class extends e{async show(e){}async hide(e){}};export{t as SplashScreenWeb};

@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 
 const mockNativeState = vi.hoisted(() => {
   const isNativePlatformMock = vi.fn(() => true);
+  const getPlatformMock = vi.fn(() => 'android');
   const pluginSignInWithGoogleMock = vi.fn();
   const pluginSignOutMock = vi.fn(() => Promise.resolve());
   const googleCredentialMock = vi.fn((idToken: string | null, accessToken: string | null) => ({
@@ -14,9 +15,16 @@ const mockNativeState = vi.hoisted(() => {
   const getIdTokenMock = vi.fn(() => Promise.resolve('firebase-jwt-token'));
   const authMock = {
     currentUser: null as User | null,
+    app: {
+      options: {
+        authDomain: 'strong-gearbox-c3bk6.firebaseapp.com',
+        projectId: 'strong-gearbox-c3bk6',
+      },
+    },
   };
   return {
     isNativePlatformMock,
+    getPlatformMock,
     pluginSignInWithGoogleMock,
     pluginSignOutMock,
     googleCredentialMock,
@@ -29,6 +37,7 @@ const mockNativeState = vi.hoisted(() => {
 vi.mock('@capacitor/core', () => ({
   Capacitor: {
     isNativePlatform: mockNativeState.isNativePlatformMock,
+    getPlatform: mockNativeState.getPlatformMock,
   },
 }));
 
@@ -58,6 +67,8 @@ describe('nativeGoogleAuth — SDK natif Android & repli GoogleSignIn', () => {
     clearAuthDiagnosticsForTests();
     mockNativeState.isNativePlatformMock.mockReset();
     mockNativeState.isNativePlatformMock.mockReturnValue(true);
+    mockNativeState.getPlatformMock.mockReset();
+    mockNativeState.getPlatformMock.mockReturnValue('android');
     mockNativeState.pluginSignInWithGoogleMock.mockReset();
     mockNativeState.pluginSignOutMock.mockReset();
     mockNativeState.pluginSignOutMock.mockResolvedValue(undefined);
@@ -163,7 +174,9 @@ describe('nativeGoogleAuth — SDK natif Android & repli GoogleSignIn', () => {
     const lastEntry = diagnostics[diagnostics.length - 1];
     expect(lastEntry).toMatchObject({
       code: 'auth/android-sha1-mismatch',
-      platform: 'android-capacitor',
+      platform: 'android-apk',
+      capacitorNativePlatform: true,
+      capacitorPlatform: 'android',
       flow: 'native',
       step: 'native-google-signin-fallback',
       suspectedSource: 'android-sha1-or-google-services',

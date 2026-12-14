@@ -8,6 +8,7 @@ const mockState = vi.hoisted(() => {
   const getRedirectResultMock = vi.fn();
   const signOutMock = vi.fn();
   const isNativePlatformMock = vi.fn(() => false);
+  const getPlatformMock = vi.fn(() => 'web');
   const authStateReadyMock = vi.fn(() => Promise.resolve());
   const signInWithNativeGoogleMock = vi.fn();
   const signOutNativeGoogleMock = vi.fn(() => Promise.resolve());
@@ -19,6 +20,7 @@ const mockState = vi.hoisted(() => {
     getRedirectResultMock,
     signOutMock,
     isNativePlatformMock,
+    getPlatformMock,
     authStateReadyMock,
     signInWithNativeGoogleMock,
     signOutNativeGoogleMock,
@@ -29,6 +31,7 @@ const mockState = vi.hoisted(() => {
 vi.mock('@capacitor/core', () => ({
   Capacitor: {
     isNativePlatform: mockState.isNativePlatformMock,
+    getPlatform: mockState.getPlatformMock,
   },
 }));
 
@@ -55,6 +58,12 @@ vi.mock('../../firebase', () => ({
   auth: {
     authStateReady: mockState.authStateReadyMock,
     currentUser: null,
+    app: {
+      options: {
+        authDomain: 'strong-gearbox-c3bk6.firebaseapp.com',
+        projectId: 'strong-gearbox-c3bk6',
+      },
+    },
   },
   db: {},
   OperationType: {
@@ -83,11 +92,13 @@ import {
   resetGoogleAuthStateForTests,
   signInWithGoogleCloud,
   signOutCloud,
+  validatePublicWebOAuthOrigin,
 } from '../boutikaCloud';
 import { normalizeApiBaseUrl } from '../../utils/apiBaseUrl';
 import {
   classifyAuthFailureSource,
   clearAuthDiagnosticsForTests,
+  collectAuthEnvironmentSnapshot,
   getRecentAuthDiagnostics,
   recordAuthDiagnosticEvent,
   sanitizeDiagnosticMessage,
@@ -105,6 +116,8 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     mockState.signOutMock.mockReset();
     mockState.isNativePlatformMock.mockReset();
     mockState.isNativePlatformMock.mockReturnValue(false);
+    mockState.getPlatformMock.mockReset();
+    mockState.getPlatformMock.mockReturnValue('web');
     mockState.authStateReadyMock.mockClear();
     mockState.signInWithNativeGoogleMock.mockReset();
     mockState.signOutNativeGoogleMock.mockReset();
@@ -162,8 +175,13 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     });
   });
 
-  it('déduplique getRedirectResult pour éviter les doubles appels et remonte les erreurs OAuth', async () => {
-    const fakeUser = { uid: 'u-redirect', email: 'redirect@gmail.com' } as User;
+  it('déduplique getRedirectResult, valide getIdToken() au retour OAuth et remonte les erreurs OAuth', async () => {
+    const getIdTokenMock = vi.fn().mockResolvedValue('valid-firebase-jwt');
+    const fakeUser = {
+      uid: 'u-redirect',
+      email: 'redirect@gmail.com',
+      getIdToken: getIdTokenMock,
+    } as unknown as User;
     mockState.getRedirectResultMock.mockResolvedValueOnce({ user: fakeUser });
 
     const [r1, r2] = await Promise.all([
@@ -171,6 +189,7 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
       consumeGoogleRedirectResult(),
     ]);
     expect(mockState.getRedirectResultMock).toHaveBeenCalledTimes(1);
+    expect(getIdTokenMock).toHaveBeenCalledTimes(1);
     expect(r1).toBe(fakeUser);
     expect(r2).toBe(fakeUser);
 
@@ -187,6 +206,7 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
 
   it('utilise signInWithNativeGoogle dans l’APK Android Capacitor et ne lance JAMAIS signInWithPopup ni signInWithRedirect', async () => {
     mockState.isNativePlatformMock.mockReturnValue(true);
+    mockState.getPlatformMock.mockReturnValue('android');
     const nativeUser = { uid: 'u-native-1', email: 'apk@gmail.com' } as User;
     mockState.signInWithNativeGoogleMock.mockResolvedValueOnce({
       user: nativeUser,
@@ -269,20 +289,48 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     });
     expect(mockState.signInWithRedirectMock).not.toHaveBeenCalled();
 
-    // 3. Même origine Firebase Hosting dans un navigateur normal : repli signInWithRedirect autorisé
+    // 3. Même origine Firebase Hosting dans Chrome Android : appelle directement signInWithRedirect (jamais 2 mécanismes en même temps)
+    mockState.signInWithPopupMock.mockClear();
     vi.stubGlobal('window', {
       self: {},
       top: {},
       location: {
         hostname: 'strong-gearbox-c3bk6.firebaseapp.com',
         origin: 'https://strong-gearbox-c3bk6.firebaseapp.com',
+        protocol: 'https:',
         port: '',
       },
       navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 13) Chrome/120.0 Mobile Safari/537.36' },
-      matchMedia: () => ({ matches: false }),
+      matchMedia: (q: string) => ({ matches: q.includes('coarse') }),
     });
     (globalThis.window as { self: unknown; top: unknown }).top = globalThis.window.self;
     expect(canUseSameOriginAuthRedirect()).toBe(true);
+
+    mockState.signInWithRedirectMock.mockRejectedValueOnce(
+      Object.assign(new Error('network fail'), { code: 'auth/network-request-failed' }),
+    );
+
+    await expect(signInWithGoogleCloud()).rejects.toMatchObject({
+      code: 'auth/network-request-failed',
+    });
+    expect(mockState.signInWithPopupMock).not.toHaveBeenCalled();
+    expect(mockState.signInWithRedirectMock).toHaveBeenCalledTimes(1);
+
+    // 4. Navigateur de bureau same-origin : tente popup puis bascule en redirect uniquement si popup bloquée
+    mockState.signInWithPopupMock.mockClear();
+    vi.stubGlobal('window', {
+      self: {},
+      top: {},
+      location: {
+        hostname: 'strong-gearbox-c3bk6.firebaseapp.com',
+        origin: 'https://strong-gearbox-c3bk6.firebaseapp.com',
+        protocol: 'https:',
+        port: '',
+      },
+      navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36' },
+      matchMedia: () => ({ matches: false }),
+    });
+    (globalThis.window as { self: unknown; top: unknown }).top = globalThis.window.self;
 
     mockState.signInWithPopupMock.mockRejectedValueOnce(
       Object.assign(new Error('popup blocked'), { code: 'auth/popup-blocked' }),
@@ -294,22 +342,79 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     await expect(signInWithGoogleCloud()).rejects.toMatchObject({
       code: 'auth/network-request-failed',
     });
-    expect(mockState.signInWithRedirectMock).toHaveBeenCalledTimes(1);
+    expect(mockState.signInWithPopupMock).toHaveBeenCalledTimes(1);
+    expect(mockState.signInWithRedirectMock).toHaveBeenCalledTimes(2);
   });
 
-  it('bloque toute tentative OAuth Web dans une WebView Android localhost même si isNativePlatform() vaut false', async () => {
+  it('distingue les 4 contextes (Chrome public, WebView Capacitor, APK Android, Bureau) et interdit redirectUrl=https://localhost/ hors dev/APK', async () => {
+    // A. Site public ouvert dans Chrome Android : origine publique vérifiée, jamais https://localhost/
     mockState.isNativePlatformMock.mockReturnValue(false);
+    mockState.getPlatformMock.mockReturnValue('web');
+    vi.stubGlobal('window', {
+      self: {},
+      top: {},
+      location: {
+        hostname: 'ais-pre-4pmzjhi5qrex6cbgffbzet-142585068757.europe-west2.run.app',
+        origin: 'https://ais-pre-4pmzjhi5qrex6cbgffbzet-142585068757.europe-west2.run.app',
+        protocol: 'https:',
+        port: '',
+      },
+      navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/125.0 Mobile Safari/537.36' },
+      matchMedia: (q: string) => ({ matches: q.includes('coarse') }),
+    });
+    (globalThis.window as { self: unknown; top: unknown }).top = globalThis.window.self;
+
+    const chromePublicSnap = collectAuthEnvironmentSnapshot();
+    expect(chromePublicSnap).toMatchObject({
+      runtimeContext: 'public-chrome-web',
+      origin: 'https://ais-pre-4pmzjhi5qrex6cbgffbzet-142585068757.europe-west2.run.app',
+      authDomain: 'strong-gearbox-c3bk6.firebaseapp.com',
+      projectId: 'strong-gearbox-c3bk6',
+      matchesExpectedFirebaseProject: true,
+      localhostRedirectRisk: false,
+    });
+    const publicValidation = validatePublicWebOAuthOrigin();
+    expect(publicValidation.ok).toBe(true);
+    expect(publicValidation.snapshot.origin).not.toContain('localhost');
+
+    // B. Serveur local de développement http://localhost:3000 : autorisé pour le dev local
+    vi.stubGlobal('window', {
+      self: {},
+      top: {},
+      location: {
+        hostname: 'localhost',
+        origin: 'http://localhost:3000',
+        protocol: 'http:',
+        port: '3000',
+      },
+      navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/125.0' },
+      matchMedia: () => ({ matches: false }),
+    });
+    (globalThis.window as { self: unknown; top: unknown }).top = globalThis.window.self;
+    expect(collectAuthEnvironmentSnapshot().runtimeContext).toBe('desktop-browser');
+    expect(validatePublicWebOAuthOrigin().ok).toBe(true);
+
+    // C. WebView Capacitor https://localhost/ : détection immédiate + blocage OAuth Web avant toute URL /__/auth/handler
     vi.stubGlobal('window', {
       self: {},
       top: {},
       location: {
         hostname: 'localhost',
         origin: 'https://localhost',
+        protocol: 'https:',
         port: '',
       },
+      navigator: { userAgent: 'Mozilla/5.0 Chrome/120.0' },
+      matchMedia: () => ({ matches: false }),
     });
-    vi.stubGlobal('navigator', {
-      userAgent: 'Mozilla/5.0 (Linux; Android 13; SM-A145F Build/TP1A) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36',
+    (globalThis.window as { self: unknown; top: unknown }).top = globalThis.window.self;
+
+    const webviewSnap = collectAuthEnvironmentSnapshot();
+    expect(webviewSnap.runtimeContext).toBe('capacitor-webview');
+    expect(webviewSnap.localhostRedirectRisk).toBe(true);
+    expect(validatePublicWebOAuthOrigin()).toMatchObject({
+      ok: false,
+      reason: 'android-localhost-webview',
     });
 
     await expect(signInWithGoogleCloud()).rejects.toMatchObject({
@@ -319,6 +424,17 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     expect(mockState.signInWithRedirectMock).not.toHaveBeenCalled();
     expect(await consumeGoogleRedirectResult()).toBeNull();
     expect(mockState.getRedirectResultMock).not.toHaveBeenCalled();
+
+    // D. APK Android natif (Capacitor.isNativePlatform() === true, getPlatform() === 'android')
+    mockState.isNativePlatformMock.mockReturnValue(true);
+    mockState.getPlatformMock.mockReturnValue('android');
+    const apkSnap = collectAuthEnvironmentSnapshot();
+    expect(apkSnap).toMatchObject({
+      runtimeContext: 'android-apk',
+      capacitorNativePlatform: true,
+      capacitorPlatform: 'android',
+      localhostRedirectRisk: false,
+    });
   });
 
   it('traduit proprement tous les codes d’erreur Firebase Auth, OAuth et Firestore', () => {

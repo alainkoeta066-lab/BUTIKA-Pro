@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { auth } from '../firebase';
 
 export type AuthDiagnosticFlow =
   | 'native'
@@ -9,13 +10,20 @@ export type AuthDiagnosticFlow =
   | 'reauth'
   | 'onboarding';
 
+export type AuthRuntimeContext =
+  | 'public-chrome-web'
+  | 'capacitor-webview'
+  | 'android-apk'
+  | 'desktop-browser'
+  | 'server-or-test';
+
 export type AuthDiagnosticPlatform =
+  | AuthRuntimeContext
   | 'android-capacitor'
   | 'android-localhost-webview'
   | 'standalone-pwa'
   | 'mobile-web'
-  | 'desktop-web'
-  | 'server-or-test';
+  | 'desktop-web';
 
 export type AuthFailureSource =
   | 'firebase-auth-handler'
@@ -31,13 +39,35 @@ export type AuthFailureSource =
   | 'redirect-pending'
   | 'unknown';
 
+export interface AuthEnvironmentSnapshot {
+  runtimeContext: AuthRuntimeContext;
+  runtimeLabel: string;
+  origin: string;
+  hostname: string;
+  protocol: string;
+  port: string;
+  capacitorNativePlatform: boolean;
+  capacitorPlatform: string;
+  authDomain: string;
+  projectId: string;
+  matchesExpectedFirebaseProject: boolean;
+  localhostRedirectRisk: boolean;
+}
+
 export interface AuthDiagnosticEntry {
   timestamp: string;
   code: string;
   message: string;
-  platform: AuthDiagnosticPlatform;
+  platform: AuthRuntimeContext;
+  runtimeLabel: string;
   origin: string;
+  hostname: string;
+  protocol: string;
+  capacitorNativePlatform: boolean;
+  capacitorPlatform: string;
   authDomain: string;
+  projectId: string;
+  localhostRedirectRisk: boolean;
   flow: AuthDiagnosticFlow;
   step: string;
   suspectedSource: AuthFailureSource;
@@ -46,41 +76,153 @@ export interface AuthDiagnosticEntry {
 const MAX_DIAGNOSTIC_ENTRIES = 20;
 const recentAuthDiagnostics: AuthDiagnosticEntry[] = [];
 
-export function detectAuthDiagnosticPlatform(): AuthDiagnosticPlatform {
+function readCapacitorRuntime(): { isNative: boolean; platform: string } {
+  let isNative = false;
+  let platform = 'web';
   try {
-    if (typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform()) {
-      return 'android-capacitor';
+    if (typeof Capacitor?.isNativePlatform === 'function') {
+      isNative = Boolean(Capacitor.isNativePlatform());
+    }
+    if (typeof Capacitor?.getPlatform === 'function') {
+      platform = String(Capacitor.getPlatform() || (isNative ? 'android' : 'web'));
+    } else if (isNative) {
+      platform = 'android';
+    }
+  } catch {
+    // Ignore si le bridge Capacitor n'est pas disponible en test Node
+  }
+  return { isNative, platform };
+}
+
+function readFirebaseRuntimeOptions(): {
+  authDomain: string;
+  projectId: string;
+  matchesExpected: boolean;
+} {
+  const opts = (
+    auth as { app?: { options?: { authDomain?: string; projectId?: string } } } | undefined
+  )?.app?.options;
+  const authDomain = (opts?.authDomain || firebaseConfig.authDomain || 'unknown').trim();
+  const projectId = (opts?.projectId || firebaseConfig.projectId || 'unknown').trim();
+  const matchesExpected =
+    authDomain === firebaseConfig.authDomain && projectId === firebaseConfig.projectId;
+  return { authDomain, projectId, matchesExpected };
+}
+
+function isLikelyMobileFormFactor(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+      return true;
     }
   } catch {
     // Ignore
   }
-  if (typeof window === 'undefined') {
-    return 'server-or-test';
-  }
-  const hostname = (window.location?.hostname || '').toLowerCase();
-  const port = window.location?.port || '';
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  if (hostname === 'localhost' && !port && /Android/i.test(ua)) {
-    return 'android-localhost-webview';
-  }
-  try {
-    const nav = window.navigator as Navigator & { standalone?: boolean };
-    if (
-      nav?.standalone === true ||
-      (typeof window.matchMedia === 'function' &&
-        (window.matchMedia('(display-mode: standalone)').matches ||
-          window.matchMedia('(display-mode: fullscreen)').matches ||
-          window.matchMedia('(display-mode: minimal-ui)').matches))
-    ) {
-      return 'standalone-pwa';
+  if (typeof navigator !== 'undefined') {
+    const navWithUaData = navigator as Navigator & {
+      userAgentData?: { mobile?: boolean };
+    };
+    if (typeof navWithUaData.userAgentData?.mobile === 'boolean') {
+      return navWithUaData.userAgentData.mobile;
     }
-  } catch {
-    // Ignore
+    const ua = navigator.userAgent || '';
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
+      return true;
+    }
   }
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) {
-    return 'mobile-web';
+  return false;
+}
+
+/**
+ * Analyse l'environnement réel d'exécution sans jamais déduire la plateforme uniquement du User-Agent.
+ * Distingue explicitement :
+ * 1. Site public ouvert dans Chrome / navigateur mobile (`public-chrome-web`)
+ * 2. WebView Capacitor (`capacitor-webview`)
+ * 3. APK Android (`android-apk`)
+ * 4. Navigateur de bureau (`desktop-browser`)
+ */
+export function collectAuthEnvironmentSnapshot(): AuthEnvironmentSnapshot {
+  const { isNative, platform: capacitorPlatform } = readCapacitorRuntime();
+  const { authDomain, projectId, matchesExpected } = readFirebaseRuntimeOptions();
+
+  if (typeof window === 'undefined' && !isNative) {
+    return {
+      runtimeContext: 'server-or-test',
+      runtimeLabel: 'Serveur / Environnement de test',
+      origin: 'unknown',
+      hostname: 'unknown',
+      protocol: 'unknown',
+      port: '',
+      capacitorNativePlatform: false,
+      capacitorPlatform,
+      authDomain,
+      projectId,
+      matchesExpectedFirebaseProject: matchesExpected,
+      localhostRedirectRisk: false,
+    };
   }
-  return 'desktop-web';
+
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'unknown';
+  const hostname =
+    typeof window !== 'undefined' && window.location?.hostname
+      ? window.location.hostname.toLowerCase()
+      : '';
+  const protocol =
+    typeof window !== 'undefined' && window.location?.protocol
+      ? window.location.protocol.toLowerCase()
+      : '';
+  const port = typeof window !== 'undefined' && window.location?.port ? window.location.port : '';
+
+  const isCapacitorWebViewScheme =
+    protocol === 'capacitor:' ||
+    protocol === 'file:' ||
+    (hostname === 'localhost' && !port && (protocol === 'https:' || capacitorPlatform !== 'web')) ||
+    (hostname === 'localhost' && !port && typeof window !== 'undefined' && /Android/i.test(navigator?.userAgent || ''));
+
+  // Détection de risque : une session Web (non native) utilisant https://localhost (origine WebView Capacitor)
+  const localhostRedirectRisk =
+    !isNative &&
+    (protocol === 'capacitor:' ||
+      protocol === 'file:' ||
+      (hostname === 'localhost' && !port && protocol === 'https:') ||
+      isCapacitorWebViewScheme);
+
+  let runtimeContext: AuthRuntimeContext;
+  let runtimeLabel: string;
+
+  if (isNative && capacitorPlatform === 'android') {
+    runtimeContext = 'android-apk';
+    runtimeLabel = 'APK Android natif (Capacitor)';
+  } else if (isNative || capacitorPlatform !== 'web' || isCapacitorWebViewScheme) {
+    runtimeContext = 'capacitor-webview';
+    runtimeLabel = 'WebView Capacitor (origine locale embarquée)';
+  } else if (isLikelyMobileFormFactor()) {
+    runtimeContext = 'public-chrome-web';
+    runtimeLabel = 'Site public ouvert dans navigateur mobile (Chrome/Safari)';
+  } else {
+    runtimeContext = 'desktop-browser';
+    runtimeLabel = 'Navigateur de bureau';
+  }
+
+  return {
+    runtimeContext,
+    runtimeLabel,
+    origin,
+    hostname,
+    protocol,
+    port,
+    capacitorNativePlatform: isNative,
+    capacitorPlatform,
+    authDomain,
+    projectId,
+    matchesExpectedFirebaseProject: matchesExpected,
+    localhostRedirectRisk,
+  };
+}
+
+export function detectAuthDiagnosticPlatform(): AuthRuntimeContext {
+  return collectAuthEnvironmentSnapshot().runtimeContext;
 }
 
 export function sanitizeDiagnosticMessage(raw: string): string {
@@ -164,19 +306,23 @@ export function recordAuthDiagnosticEvent(params: {
         ? String((params.error as { message?: unknown }).message)
         : String(params.error ?? '');
   const message = sanitizeDiagnosticMessage(rawMessage);
-  const origin =
-    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'unknown';
-  const authDomain = (firebaseConfig.authDomain || 'unknown').trim();
-  const platform = detectAuthDiagnosticPlatform();
+  const env = collectAuthEnvironmentSnapshot();
   const suspectedSource = classifyAuthFailureSource(code, rawMessage);
 
   const entry: AuthDiagnosticEntry = {
     timestamp: new Date().toISOString(),
     code,
     message,
-    platform,
-    origin,
-    authDomain,
+    platform: env.runtimeContext,
+    runtimeLabel: env.runtimeLabel,
+    origin: env.origin,
+    hostname: env.hostname,
+    protocol: env.protocol,
+    capacitorNativePlatform: env.capacitorNativePlatform,
+    capacitorPlatform: env.capacitorPlatform,
+    authDomain: env.authDomain,
+    projectId: env.projectId,
+    localhostRedirectRisk: env.localhostRedirectRisk,
     flow: params.flow,
     step: params.step,
     suspectedSource,

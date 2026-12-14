@@ -55,7 +55,11 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
 import { signInWithNativeGoogle, signOutNativeGoogle } from './nativeGoogleAuth';
-import { recordAuthDiagnosticEvent } from './authDiagnostics';
+import {
+  collectAuthEnvironmentSnapshot,
+  recordAuthDiagnosticEvent,
+  type AuthEnvironmentSnapshot,
+} from './authDiagnostics';
 import type {
   AdminMerchantRecord,
   AiPlatformSettings,
@@ -122,15 +126,23 @@ export function isNativeCapacitorWebView(): boolean {
 }
 
 export function isAndroidCapacitorLocalhostWebView(): boolean {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
-  try {
-    const hostname = (window.location?.hostname || '').toLowerCase();
-    const port = window.location?.port || '';
-    const ua = navigator.userAgent || '';
-    return hostname === 'localhost' && !port && /Android/i.test(ua);
-  } catch {
-    return false;
+  const env = collectAuthEnvironmentSnapshot();
+  return env.runtimeContext === 'capacitor-webview' || env.localhostRedirectRisk;
+}
+
+export function validatePublicWebOAuthOrigin(): {
+  ok: boolean;
+  reason?: 'android-localhost-webview' | 'auth-domain-mismatch';
+  snapshot: AuthEnvironmentSnapshot;
+} {
+  const snapshot = collectAuthEnvironmentSnapshot();
+  if (!snapshot.capacitorNativePlatform && (snapshot.localhostRedirectRisk || snapshot.runtimeContext === 'capacitor-webview')) {
+    return { ok: false, reason: 'android-localhost-webview', snapshot };
   }
+  if (!snapshot.authDomain || snapshot.authDomain === 'unknown') {
+    return { ok: false, reason: 'auth-domain-mismatch', snapshot };
+  }
+  return { ok: true, snapshot };
 }
 
 export function isStandalonePwaMode(): boolean {
@@ -203,7 +215,13 @@ export async function consumeGoogleRedirectResult(
       const res = browserPopupRedirectResolver
         ? await getRedirectResult(auth, browserPopupRedirectResolver)
         : await getRedirectResult(auth);
-      return res?.user ?? null;
+      if (res?.user) {
+        if (typeof res.user.getIdToken === 'function') {
+          await res.user.getIdToken();
+        }
+        return res.user;
+      }
+      return null;
     } catch (err) {
       recordAuthDiagnosticEvent({
         flow: 'redirect-result',
@@ -236,11 +254,8 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
     throw pendingErr;
   }
 
-  const isNativeApk = isNativeCapacitorWebView();
-
-  // Sur APK Android (Capacitor), utiliser exclusivement le plugin natif Google Sign-In
-  // synchronisé avec l'instance Firebase JS unique via signInWithCredential (jamais de WebView OAuth).
-  if (isNativeApk) {
+  // 1. APK Android Capacitor : exclusivement Google Sign-In natif (jamais de popup/redirect Web)
+  if (isNativeCapacitorWebView()) {
     const nativeRun = signInWithNativeGoogle().then((res) => res.user);
     activeGoogleSignInPromise = nativeRun;
     try {
@@ -252,14 +267,28 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
     }
   }
 
-  // Sécurité supplémentaire : ne jamais lancer OAuth Web dans une WebView Android localhost non native
-  if (isAndroidCapacitorLocalhostWebView()) {
-    const webviewErr = Object.assign(new Error('capacitor-native-oauth-unsupported'), {
-      code: 'auth/capacitor-native-oauth-unsupported',
-    });
+  // 2. Garde anti-https://localhost : empêche l'envoi de redirectUrl=https://localhost/ depuis une WebView Capacitor
+  const originValidation = validatePublicWebOAuthOrigin();
+  if (!originValidation.ok) {
+    const webviewErr = Object.assign(
+      new Error(
+        originValidation.reason === 'auth-domain-mismatch'
+          ? 'app-not-authorized'
+          : 'capacitor-native-oauth-unsupported',
+      ),
+      {
+        code:
+          originValidation.reason === 'auth-domain-mismatch'
+            ? 'auth/app-not-authorized'
+            : 'auth/capacitor-native-oauth-unsupported',
+      },
+    );
     recordAuthDiagnosticEvent({
-      flow: 'native',
-      step: 'android-localhost-webview-guard',
+      flow: originValidation.reason === 'auth-domain-mismatch' ? 'popup' : 'native',
+      step:
+        originValidation.reason === 'auth-domain-mismatch'
+          ? 'web-auth-domain-guard'
+          : 'android-localhost-webview-guard',
       error: webviewErr,
     });
     throw webviewErr;
@@ -273,8 +302,45 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
       : { prompt: 'select_account' },
   );
 
-  // IMPORTANT MOBILE : appeler signInWithPopup SYNCHRONEMENT dans le geste utilisateur
-  // (sans `await` préalable) pour éviter que Safari iOS / Chrome Android ne bloquent la popup.
+  const env = originValidation.snapshot;
+  const sameOriginRedirectAllowed =
+    canUseSameOriginAuthRedirect() && typeof signInWithRedirect === 'function';
+
+  // 3a. Navigateur mobile sur même origine Firebase Hosting : redirection Web directe (un seul mécanisme)
+  if (env.runtimeContext === 'public-chrome-web' && sameOriginRedirectAllowed) {
+    const redirectRun = (async (): Promise<User> => {
+      redirectNavigationPending = true;
+      try {
+        if (browserPopupRedirectResolver) {
+          await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
+        } else {
+          await signInWithRedirect(auth, provider);
+        }
+        return new Promise<User>(() => {});
+      } catch (redirectErr) {
+        redirectNavigationPending = false;
+        recordAuthDiagnosticEvent({
+          flow: 'redirect',
+          step: 'web-mobile-redirect',
+          error: redirectErr,
+        });
+        throw redirectErr;
+      }
+    })();
+
+    activeGoogleSignInPromise = redirectRun;
+    try {
+      return await redirectRun;
+    } finally {
+      if (activeGoogleSignInPromise === redirectRun) {
+        activeGoogleSignInPromise = null;
+      }
+    }
+  }
+
+  // 3b. Navigateur mobile sur hôte externe (*.run.app / PWA) ou navigateur de bureau :
+  // appeler signInWithPopup SYNCHRONEMENT dans le geste utilisateur.
+  // Sur hôte externe, Firebase interdit signInWithRedirect cross-origin (partitionnement tiers).
   const popupPromise = browserPopupRedirectResolver
     ? signInWithPopup(auth, provider, browserPopupRedirectResolver)
     : signInWithPopup(auth, provider);
@@ -286,7 +352,6 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
         typeof err === 'object' && err !== null && 'code' in err
           ? String((err as { code?: unknown }).code)
           : '';
-      const rawMsg = err instanceof Error ? err.message : String(err);
 
       recordAuthDiagnosticEvent({
         flow: 'popup',
@@ -294,27 +359,11 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
         error: err,
       });
 
-      // Dans l'APK Android (WebView Capacitor https://localhost), Google bloque l'OAuth Web
-      // et signInWithRedirect vers /__/auth/handler produit "The requested action is invalid.".
+      // Sur navigateur de bureau même origine uniquement, repli vers signInWithRedirect si popup bloquée
       if (
-        isNativeApk &&
-        (code.includes('popup-blocked') ||
-          code.includes('unauthorized-domain') ||
-          code.includes('operation-not-supported-in-this-environment') ||
-          /disallowed_useragent/i.test(rawMsg))
-      ) {
-        throw Object.assign(new Error('capacitor-native-oauth-unsupported'), {
-          code: 'auth/capacitor-native-oauth-unsupported',
-          originalCode: code,
-        });
-      }
-
-      // Ne basculer sur signInWithRedirect que si l'origine est strictement same-origin avec Firebase Hosting
-      // (évite l'ouverture forcée du navigateur + "The requested action is invalid." sur *.run.app / PWA).
-      if (
+        env.runtimeContext !== 'public-chrome-web' &&
         code.includes('popup-blocked') &&
-        canUseSameOriginAuthRedirect() &&
-        typeof signInWithRedirect === 'function'
+        sameOriginRedirectAllowed
       ) {
         redirectNavigationPending = true;
         try {
@@ -323,13 +372,12 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
           } else {
             await signInWithRedirect(auth, provider);
           }
-          // La page redirige vers Google ; on retourne une promesse en attente pour éviter un faux message d'erreur.
           return new Promise<User>(() => {});
         } catch (redirectErr) {
           redirectNavigationPending = false;
           recordAuthDiagnosticEvent({
             flow: 'redirect',
-            step: 'web-redirect',
+            step: 'web-desktop-redirect-fallback',
             error: redirectErr,
           });
           throw redirectErr;
@@ -376,6 +424,12 @@ export async function verifyGoogleAccountForShopLock(params: {
       if (isNativeCapacitorWebView()) {
         const nativeResult = await signInWithNativeGoogle();
         verifiedUser = nativeResult.user;
+      } else if (isAndroidCapacitorLocalhostWebView()) {
+        return {
+          ok: false,
+          error:
+            'Connexion Google native requise dans la WebView Android. Mettez à jour l’APK ou utilisez Chrome.',
+        };
       } else {
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters(
