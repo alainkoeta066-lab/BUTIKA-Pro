@@ -404,13 +404,13 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                   required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full pl-3.5 pr-10 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                  className="w-full pl-3.5 pr-12 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowSetupPwd((v) => !v)}
                   aria-label="Afficher le mot de passe"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#617282] hover:text-[#172B3A]"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#617282] hover:text-[#172B3A]"
                 >
                   {showSetupPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -491,13 +491,13 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                 value={unlockPassword}
                 onChange={(e) => setUnlockPassword(e.target.value)}
                 placeholder="Saisissez votre mot de passe"
-                className="w-full pl-3.5 pr-10 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                className="w-full pl-3.5 pr-12 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
               />
               <button
                 type="button"
                 onClick={() => setShowUnlockPwd((v) => !v)}
                 aria-label="Afficher le mot de passe"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#617282] hover:text-[#172B3A]"
+                className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#617282] hover:text-[#172B3A]"
               >
                 {showUnlockPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>

@@ -187,4 +187,89 @@ describe('nativeGoogleAuth — SDK natif Android & repli GoogleSignIn', () => {
     await signOutNativeGoogle();
     expect(mockNativeState.pluginSignOutMock).toHaveBeenCalledTimes(1);
   });
+
+  it('reconnaît les chaînes exactes Google Play Services ("10: ", "7: ", "13: ", "16: ", "28444") sans mot-clé texte', async () => {
+    // 1. "10: " (DEVELOPER_ERROR exact sans libellé) -> auth/android-sha1-mismatch
+    mockNativeState.pluginSignInWithGoogleMock
+      .mockRejectedValueOnce(new Error('com.google.android.gms.common.api.ApiException: 10: '))
+      .mockRejectedValueOnce(new Error('10: '));
+
+    await expect(signInWithNativeGoogle()).rejects.toMatchObject({
+      code: 'auth/android-sha1-mismatch',
+    });
+
+    // 2. "28444 Developer console is not set up correctly" -> auth/android-sha1-mismatch
+    mockNativeState.pluginSignInWithGoogleMock.mockReset();
+    mockNativeState.pluginSignInWithGoogleMock
+      .mockRejectedValueOnce(new Error('28444 Developer console is not set up correctly.'))
+      .mockRejectedValueOnce(new Error('28444 Developer console is not set up correctly.'));
+
+    await expect(signInWithNativeGoogle()).rejects.toMatchObject({
+      code: 'auth/android-sha1-mismatch',
+    });
+
+    // 3. "7: " (NETWORK_ERROR exact) -> auth/network-request-failed
+    mockNativeState.pluginSignInWithGoogleMock.mockReset();
+    mockNativeState.pluginSignInWithGoogleMock
+      .mockRejectedValueOnce(new Error('ApiException: 7: '))
+      .mockRejectedValueOnce(new Error('7: '));
+
+    await expect(signInWithNativeGoogle()).rejects.toMatchObject({
+      code: 'auth/network-request-failed',
+    });
+
+    // 4. "13: " annule immédiatement sans repli
+    mockNativeState.pluginSignInWithGoogleMock.mockReset();
+    mockNativeState.pluginSignInWithGoogleMock.mockRejectedValueOnce(new Error('13: '));
+    await expect(signInWithNativeGoogle()).rejects.toMatchObject({
+      code: 'auth/popup-closed-by-user',
+    });
+    expect(mockNativeState.pluginSignInWithGoogleMock).toHaveBeenCalledTimes(1);
+
+    // 5. Code 16 / "Cannot find a matching credential" sur Credential Manager DOIT déclencher le repli GoogleSignInClient
+    const fakeFallbackUser = {
+      uid: 'u-android-16-fallback',
+      email: 'commercant@gmail.com',
+      displayName: 'Issa',
+      photoURL: null,
+      getIdToken: mockNativeState.getIdTokenMock,
+    } as unknown as User;
+    mockNativeState.pluginSignInWithGoogleMock.mockReset();
+    mockNativeState.pluginSignInWithGoogleMock
+      .mockRejectedValueOnce(new Error('ApiException: 16: Cannot find a matching credential.'))
+      .mockResolvedValueOnce({
+        credential: { idToken: 'google-id-token-16', accessToken: null },
+        user: { email: 'commercant@gmail.com', displayName: 'Issa', photoUrl: null },
+      });
+    mockNativeState.signInWithCredentialMock.mockImplementationOnce(async () => {
+      mockNativeState.authMock.currentUser = fakeFallbackUser;
+      return { user: fakeFallbackUser };
+    });
+
+    const recovered = await signInWithNativeGoogle();
+    expect(mockNativeState.pluginSignInWithGoogleMock).toHaveBeenCalledTimes(2);
+    expect(mockNativeState.pluginSignInWithGoogleMock).toHaveBeenNthCalledWith(2, {
+      skipNativeAuth: true,
+      useCredentialManager: false,
+    });
+    expect(recovered.uid).toBe('u-android-16-fallback');
+
+    // 6. Services Google Play absents ou obsolètes -> auth/android-play-services-unavailable
+    mockNativeState.pluginSignInWithGoogleMock.mockReset();
+    mockNativeState.pluginSignInWithGoogleMock
+      .mockRejectedValueOnce(new Error('Credential Manager failed'))
+      .mockRejectedValueOnce(new Error('SERVICE_VERSION_UPDATE_REQUIRED'));
+    await expect(signInWithNativeGoogle()).rejects.toMatchObject({
+      code: 'auth/android-play-services-unavailable',
+    });
+
+    // 7. Aucun compte Google actif sur le téléphone -> auth/android-no-google-account
+    mockNativeState.pluginSignInWithGoogleMock.mockReset();
+    mockNativeState.pluginSignInWithGoogleMock
+      .mockRejectedValueOnce(new Error('NoCredentialException: No credentials available'))
+      .mockRejectedValueOnce(new Error('4: SIGN_IN_REQUIRED'));
+    await expect(signInWithNativeGoogle()).rejects.toMatchObject({
+      code: 'auth/android-no-google-account',
+    });
+  });
 });

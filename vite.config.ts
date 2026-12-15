@@ -20,6 +20,123 @@ function sanitizeViteApiBaseUrl(raw: string | undefined): string {
   }
 }
 
+function splitCssWhitespaceTokens(value: string): string[] {
+  const tokens: string[] = [];
+  let current = '';
+  let depth = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
+    if (depth === 0 && /\s/.test(ch)) {
+      if (current) {
+        tokens.push(current);
+        current = '';
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+function unwrapAtLayerBlocks(css: string): string {
+  let result = '';
+  let i = 0;
+  const len = css.length;
+
+  while (i < len) {
+    // Skip comments
+    if (css[i] === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      if (end === -1) {
+        result += css.slice(i);
+        break;
+      }
+      result += css.slice(i, end + 2);
+      i = end + 2;
+      continue;
+    }
+
+    // Check @layer
+    if (css[i] === '@' && css.slice(i, i + 6) === '@layer' && /[\s{;]/.test(css[i + 6] || '')) {
+      let j = i + 6;
+      while (j < len && css[j] !== '{' && css[j] !== ';') {
+        j += 1;
+      }
+      if (j < len && css[j] === ';') {
+        // Bare @layer declaration (e.g. @layer properties, base, components, utilities;)
+        i = j + 1;
+        continue;
+      }
+      if (j < len && css[j] === '{') {
+        let depth = 1;
+        let k = j + 1;
+        let inQuote: string | null = null;
+        while (k < len && depth > 0) {
+          const ch = css[k];
+          if (inQuote) {
+            if (ch === '\\') {
+              k += 2;
+              continue;
+            }
+            if (ch === inQuote) inQuote = null;
+          } else {
+            if (ch === '"' || ch === "'") {
+              inQuote = ch;
+            } else if (ch === '/' && css[k + 1] === '*') {
+              const commentEnd = css.indexOf('*/', k + 2);
+              if (commentEnd === -1) break;
+              k = commentEnd + 2;
+              continue;
+            } else if (ch === '{') {
+              depth += 1;
+            } else if (ch === '}') {
+              depth -= 1;
+              if (depth === 0) break;
+            }
+          }
+          k += 1;
+        }
+        if (depth === 0) {
+          const inner = css.slice(j + 1, k);
+          result += unwrapAtLayerBlocks(inner);
+          i = k + 1;
+          continue;
+        }
+      }
+    }
+
+    result += css[i];
+    i += 1;
+  }
+
+  return result;
+}
+
+function patchCssForOlderAndroidWebView(css: string): string {
+  const unlayered = unwrapAtLayerBlocks(css);
+  return unlayered
+    .replace(/(^|[{;])\s*translate\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) => {
+      const val = rawVal.trim();
+      if (val === 'none') {
+        return `${prefix}-webkit-transform:none;transform:none`;
+      }
+      const tokens = splitCssWhitespaceTokens(val);
+      const x = tokens[0] || '0';
+      const y = tokens[1] || '0';
+      return `${prefix}-webkit-transform:translate3d(${x},${y},0);transform:translate3d(${x},${y},0)`;
+    })
+    .replace(/(^|[{;])\s*rotate\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) => {
+      const val = rawVal.trim();
+      if (val === 'none') {
+        return `${prefix}-webkit-transform:none;transform:none`;
+      }
+      return `${prefix}-webkit-transform:rotate(${val});transform:rotate(${val})`;
+    });
+}
+
 export default defineConfig(() => {
   const safeApiBaseUrl = sanitizeViteApiBaseUrl(process.env.VITE_API_BASE_URL);
   return {
@@ -37,8 +154,8 @@ export default defineConfig(() => {
           name: 'BOUTIKA-GESTION — Assistant commercial intelligent',
           short_name: 'BOUTIKA-GESTION',
           description: 'Plateforme SaaS intelligente de gestion commerciale pour les commerçants du Burkina Faso et d’Afrique francophone.',
-          theme_color: '#080E1E',
-          background_color: '#F8FAFC',
+          theme_color: '#17324D',
+          background_color: '#F4F7FA',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -68,6 +185,7 @@ export default defineConfig(() => {
           importScripts: ['/sw-reminders.js'],
           navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webp,woff,woff2}'],
+          globIgnores: ['**/aistudio/**'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -104,6 +222,18 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'android-webview-css-compat',
+        apply: 'build',
+        enforce: 'post',
+        generateBundle(_options, bundle) {
+          for (const asset of Object.values(bundle)) {
+            if (asset.type === 'asset' && asset.fileName.endsWith('.css') && typeof asset.source === 'string') {
+              asset.source = patchCssForOlderAndroidWebView(asset.source);
+            }
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -145,7 +275,30 @@ export default defineConfig(() => {
       },
     },
     build: {
-      cssTarget: 'chrome100',
+      target: ['es2020', 'chrome88', 'safari14'],
+      cssTarget: 'chrome88',
+      rolldownOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+              return 'react-vendor';
+            }
+            if (id.includes('node_modules/@firebase/firestore')) {
+              return 'firebase-firestore';
+            }
+            if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
+              return 'firebase-core';
+            }
+            if (id.includes('node_modules/lucide-react/')) {
+              return 'lucide-vendor';
+            }
+            if (id.includes('node_modules/@capacitor')) {
+              return 'capacitor-vendor';
+            }
+            return undefined;
+          },
+        },
+      },
     },
   };
 });

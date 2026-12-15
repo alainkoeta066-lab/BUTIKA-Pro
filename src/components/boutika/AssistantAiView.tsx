@@ -311,7 +311,7 @@ export const AssistantAiView: React.FC<Props> = ({
     [promptTheme],
   );
 
-  const canSendAi = isOnline && !isSendingAi;
+  const canSendAi = !isSendingAi;
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -482,6 +482,26 @@ export const AssistantAiView: React.FC<Props> = ({
         reply.isUnsupported === true && reply.toolName !== 'security.isolation';
 
       if (shouldEscalateToGemini) {
+        if (!isOnline) {
+          onRecordUnsupportedQuestion?.(content, reply.unsupportedLogEntry?.closestSamples ?? []);
+          const offlineGeminiMsg: AiMessage = {
+            id: `ai-offline-gemini-${Date.now()}`,
+            sender: 'assistant',
+            timestamp: nowTime,
+            executionMode: 'structured_function',
+            sources: ['Mode hors ligne · Outils locaux'],
+            text:
+              'L’assistant IA génératif en ligne (Gemini) nécessite une connexion Internet.\n\nHors ligne, vos outils locaux restent 100 % disponibles : « Bilan du jour », « Bilan du mois », « Quel produit est en rupture ? », « Quels clients me doivent de l’argent ? » ou la gestion des ventes, stocks et dépenses.',
+          };
+          onAppendMessages(activeConversation.id, [userMsg, offlineGeminiMsg], {
+            date: new Date().toISOString().slice(0, 16).replace('T', ' '),
+            queryLabel: content.length > 62 ? `${content.slice(0, 59)}…` : content,
+            mode: 'Fonction structurée (0 crédit IA)',
+            creditsUsed: 0,
+          });
+          return;
+        }
+
         if (isLocalMode) {
           onRecordUnsupportedQuestion?.(content, reply.unsupportedLogEntry?.closestSamples ?? []);
           const offlineAuthMsg: AiMessage = {
@@ -660,15 +680,17 @@ export const AssistantAiView: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Indicateur obligatoire en mode hors ligne */}
+      {/* Indicateur clair en mode hors ligne : séparation outils locaux vs IA générative en ligne */}
       {!isOnline && (
-        <TrustCallout tone="danger" icon={<WifiOff className="w-4 h-4" />}>
+        <TrustCallout tone="warning" icon={<WifiOff className="w-4 h-4" />}>
           <div role="alert" className="space-y-1 text-xs">
             <p className="font-bold text-sm">
-              Assistant IA indisponible : connexion Internet requise
+              Hors ligne : ventes et outils locaux actifs · IA en ligne désactivée
             </p>
             <p>
-              Les fonctions de conversation IA sont temporairement désactivées. Vos conversations enregistrées sont conservées et la gestion commerciale (ventes, produits, stocks, dépenses) continue de fonctionner hors ligne. L’assistant se réactivera automatiquement au retour de la connexion.
+              Votre boutique reste opérationnelle sans Internet (ventes, produits, stocks, dépenses,
+              bilans du jour et du mois). Seule l’IA générative en ligne (Gemini) nécessite une
+              connexion Internet et un compte Google connecté.
             </p>
           </div>
         </TrustCallout>
@@ -1283,10 +1305,10 @@ export const AssistantAiView: React.FC<Props> = ({
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
                   !isOnline
-                    ? 'Assistant IA indisponible : connexion Internet requise'
+                    ? 'Hors ligne : commandes locales actives (ex. Bilan du jour, stock bas)…'
                     : isSendingAi
                       ? 'Analyse de toute votre boutique en cours…'
-                      : 'Posez n’importe quelle question sur toute votre boutique...'
+                      : 'Posez une question sur votre boutique…'
                 }
                 className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] disabled:bg-[#F4F7FA] disabled:text-[#617282] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
               />

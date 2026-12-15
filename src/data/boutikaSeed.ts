@@ -1,3 +1,7 @@
+import boutikaHeroShowcaseImg from '../assets/images/boutika_hero_showcase_1795729697815.webp';
+import imgBoubouBrodeAsset from '../assets/images/product_boubou_brode_1795729698089.webp';
+import imgPagneWaxAsset from '../assets/images/product_pagne_wax_1795729697349.webp';
+import imgSacEleganceAsset from '../assets/images/product_sac_elegance_1795729698086.webp';
 import {
   AdminMerchantRecord,
   AiConversationThread,
@@ -19,10 +23,23 @@ import {
   SubscriptionRecord,
 } from '../types/boutika';
 
-export const BOUTIKA_HERO_IMAGE = '/src/assets/images/boutika_hero_showcase_1795729697815.webp';
-export const IMG_PAGNE_WAX = '/src/assets/images/product_pagne_wax_1795729697349.webp';
-export const IMG_SAC_ELEGANCE = '/src/assets/images/product_sac_elegance_1795729698086.webp';
-export const IMG_BOUBOU_BRODE = '/src/assets/images/product_boubou_brode_1795729698089.webp';
+export const BOUTIKA_HERO_IMAGE = boutikaHeroShowcaseImg;
+export const IMG_PAGNE_WAX = imgPagneWaxAsset;
+export const IMG_SAC_ELEGANCE = imgSacEleganceAsset;
+export const IMG_BOUBOU_BRODE = imgBoubouBrodeAsset;
+
+const LEGACY_ASSET_MAP: Record<string, string> = {
+  '/src/assets/images/boutika_hero_showcase_1795729697815.webp': BOUTIKA_HERO_IMAGE,
+  '/src/assets/images/product_pagne_wax_1795729697349.webp': IMG_PAGNE_WAX,
+  '/src/assets/images/product_sac_elegance_1795729698086.webp': IMG_SAC_ELEGANCE,
+  '/src/assets/images/product_boubou_brode_1795729698089.webp': IMG_BOUBOU_BRODE,
+};
+
+export function resolveBoutikaImageUrl(rawUrl?: string | null): string {
+  const clean = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!clean) return '';
+  return LEGACY_ASSET_MAP[clean] ?? clean;
+}
 
 export function formatFCFA(amount: number): string {
   const val = Number.isFinite(amount) ? Math.round(amount) : 0;

@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { initializeApp } from 'firebase/app';
 import {
   type Auth,
@@ -56,15 +57,32 @@ function createAuthInstance(): Auth {
   if (typeof window === 'undefined') {
     return getAuth(app);
   }
+  let isNative = false;
   try {
-    return initializeAuth(app, {
-      persistence: [
-        indexedDBLocalPersistence,
-        browserLocalPersistence,
-        browserSessionPersistence,
-      ],
-      popupRedirectResolver: browserPopupRedirectResolver,
-    });
+    isNative = typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform();
+  } catch {
+    isNative = false;
+  }
+  try {
+    return initializeAuth(
+      app,
+      isNative
+        ? {
+            persistence: [
+              browserLocalPersistence,
+              indexedDBLocalPersistence,
+              browserSessionPersistence,
+            ],
+          }
+        : {
+            persistence: [
+              indexedDBLocalPersistence,
+              browserLocalPersistence,
+              browserSessionPersistence,
+            ],
+            popupRedirectResolver: browserPopupRedirectResolver,
+          },
+    );
   } catch {
     return getAuth(app);
   }

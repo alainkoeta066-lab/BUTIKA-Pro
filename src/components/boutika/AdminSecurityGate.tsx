@@ -200,10 +200,10 @@ export const AdminSecurityGate: React.FC<Props> = ({
     securityStatus?.code === 'FIREBASE_CONFIG_MISSING';
 
   return (
-    <div className="min-h-screen bg-[#17324D] text-white flex flex-col">
+    <div className="min-h-screen bg-[#17324D] text-white flex flex-col overflow-x-hidden">
       <header className="border-b border-[#25476B] bg-[#17324D]">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="max-w-4xl mx-auto px-3.5 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <BoutikaLogo dark />
             <span className="hidden sm:inline-block text-xs font-semibold text-[#7FD4D7] border border-[#25476B] bg-[#102438] px-2.5 py-1 rounded-lg">
               Accès Propriétaire Restreint
@@ -213,10 +213,11 @@ export const AdminSecurityGate: React.FC<Props> = ({
           <button
             type="button"
             onClick={onBackToPublic}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 text-xs font-semibold text-[#D5E1EC] hover:text-white rounded-xl border border-[#25476B] bg-[#102438]"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-2.5 sm:px-3 py-2 text-xs font-semibold text-[#D5E1EC] hover:text-white rounded-xl border border-[#25476B] bg-[#102438] shrink-0 whitespace-nowrap"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Retour site public</span>
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Retour site public</span>
+            <span className="sm:hidden">Public</span>
           </button>
         </div>
       </header>
@@ -484,13 +485,13 @@ export const AdminSecurityGate: React.FC<Props> = ({
                       placeholder={
                         needsSetup ? 'Nouveau Code Maître (min. 8 car.)' : 'Entrez le Code Maître Admin'
                       }
-                      className="w-full min-h-[46px] pl-10 pr-11 py-2.5 text-sm rounded-xl border border-[#25476B] bg-[#17324D] text-white placeholder-[#9DB4CA] focus:outline-none focus:border-[#087E83]"
+                      className="w-full min-h-[46px] pl-10 pr-12 py-2.5 text-sm rounded-xl border border-[#25476B] bg-[#17324D] text-white placeholder-[#9DB4CA] focus:outline-none focus:border-[#087E83]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPasscode((v) => !v)}
                       aria-label={showPasscode ? 'Masquer le code' : 'Afficher le code'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-[#C6DAEE] hover:text-white"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center text-[#C6DAEE] hover:text-white"
                     >
                       {showPasscode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>

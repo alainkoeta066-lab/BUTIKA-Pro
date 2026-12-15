@@ -91,6 +91,7 @@ interface Props {
   onStartBlankShop?: (input: Omit<BlankShopInput, 'today'>) => void;
   onExportBackup?: () => void;
   onRestoreBackup?: (rawJson: string) => ParseBackupResult;
+  hideLegacyBackupSection?: boolean;
   notificationPermission?: NormalizedPermissionState;
   onRequestNotificationPermission?: () => void;
 }
@@ -122,6 +123,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
   onStartBlankShop,
   onExportBackup,
   onRestoreBackup,
+  hideLegacyBackupSection = false,
   notificationPermission = 'unsupported',
   onRequestNotificationPermission,
 }) => {
@@ -819,7 +821,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
         </div>
       </section>
 
-      {onExportBackup && (
+      {!hideLegacyBackupSection && onExportBackup && (
         <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">

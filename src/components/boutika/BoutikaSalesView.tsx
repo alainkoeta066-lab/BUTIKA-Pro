@@ -587,7 +587,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
       {/* Barre d'encaissement rapide mobile (sous l'en-tête fixe) */}
       {(cartLines.length > 0 || notice) && (
         <div
-          className="lg:hidden sticky top-16 z-20 rounded-xl border px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2"
+          className="lg:hidden sticky top-14 sm:top-16 z-20 rounded-xl border px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2"
           style={{
             backgroundColor: cartLines.length > 0 ? '#17324D' : '#EDF8F2',
             borderColor: cartLines.length > 0 ? '#1E3F61' : '#BCE3CE',

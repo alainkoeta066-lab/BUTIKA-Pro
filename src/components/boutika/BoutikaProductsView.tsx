@@ -5,6 +5,7 @@ import {
   IMG_PAGNE_WAX,
   IMG_SAC_ELEGANCE,
   formatFCFA,
+  resolveBoutikaImageUrl,
 } from '../../data/boutikaSeed';
 import { BoutikaProduct, BoutiqueProfile } from '../../types/boutika';
 import { useDelayedValidation } from '../../hooks/useDelayedValidation';
@@ -31,6 +32,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<BoutikaProduct | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [failedImageIds, setFailedImageIds] = useState<Record<string, boolean>>({});
   const { isPending, isPendingKey, runDelayed } = useDelayedValidation();
 
   const [name, setName] = useState('');
@@ -94,7 +96,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
     );
     setQuantity(String(p.quantity));
     setAlertThreshold(String(p.alertThreshold));
-    setImageUrl(p.imageUrl);
+    setImageUrl(resolveBoutikaImageUrl(p.imageUrl));
     setModalOpen(true);
   };
 
@@ -190,18 +192,32 @@ export const BoutikaProductsView: React.FC<Props> = ({
               >
                 <div>
                   <div className="aspect-[16/10] bg-[#F4F7FA] relative overflow-hidden border-b border-[#E1E8EF]">
-                    {p.imageUrl ? (
-                      <img
-                        src={p.imageUrl}
-                        alt={p.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-[#617282]">
-                        <Package className="w-8 h-8" />
-                      </div>
-                    )}
+                    {(() => {
+                      const resolvedSrc = resolveBoutikaImageUrl(p.imageUrl);
+                      const hasValidSrc = Boolean(resolvedSrc) && !failedImageIds[p.id];
+                      return hasValidSrc ? (
+                        <img
+                          src={resolvedSrc}
+                          alt={p.name}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedImageIds((prev) =>
+                              prev[p.id] ? prev : { ...prev, [p.id]: true },
+                            )
+                          }
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-[#617282] bg-[#F4F7FA]">
+                          <Package className="w-8 h-8 text-[#2864A5]/70" />
+                          <span className="text-xs font-medium text-[#617282] px-3 truncate max-w-full">
+                            {p.category || 'Produit'}
+                          </span>
+                        </div>
+                      );
+                    })()}
                     <div className="absolute top-2.5 right-2.5">
                       {isOut ? (
                         <StatusBadge tone="danger" label="Rupture" />
@@ -279,7 +295,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => openEdit(p)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] font-medium hover:border-[#2864A5] hover:text-[#2864A5] transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] font-medium hover:border-[#2864A5] hover:text-[#2864A5] transition-colors"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>Modifier</span>
@@ -294,7 +310,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
                             setConfirmDeleteId(null);
                           })
                         }
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg bg-[#C34242] text-white font-semibold disabled:opacity-75"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg bg-[#C34242] text-white font-semibold disabled:opacity-75"
                       >
                         {isPendingKey(`delete-${p.id}`) ? (
                           <>
@@ -309,7 +325,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(p.id)}
-                        className="p-2 min-w-[36px] min-h-[36px] rounded-lg text-[#617282] hover:text-[#C34242] hover:bg-[#FDF1F1] transition-colors inline-flex items-center justify-center"
+                        className="p-2 min-w-[44px] min-h-[44px] rounded-lg text-[#617282] hover:text-[#C34242] hover:bg-[#FDF1F1] transition-colors inline-flex items-center justify-center"
                         aria-label="Supprimer le produit"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -399,7 +415,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
                     Prix d’achat ({boutique.currency})
@@ -426,7 +442,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
                     Prix en gros (optionnel)
@@ -455,7 +471,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
                     Quantité disponible

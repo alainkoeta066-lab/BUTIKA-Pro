@@ -10,6 +10,9 @@ const FORBIDDEN_PATTERNS = [
   { label: 'l' + 'vh', regex: new RegExp('\\b\\d*\\.?\\d+' + 'l' + 'vh\\b|(?<![a-zA-Z0-9_-])' + 'l' + 'vh\\b', 'g') },
   { label: ':has(', regex: /:has\(/g },
   { label: AT_CONTAINER, regex: new RegExp(AT_CONTAINER + '\\b', 'g') },
+  { label: '@layer', regex: /@layer\b/g },
+  { label: 'propriété translate:', regex: /(?:^|[{;])\s*translate\s*:/g },
+  { label: 'propriété rotate:', regex: /(?:^|[{;])\s*rotate\s*:/g },
 ];
 
 if (!fs.existsSync(ASSETS_DIR)) {
@@ -42,11 +45,11 @@ for (const fileName of cssFiles) {
 }
 
 if (violations.length > 0) {
-  console.error(`[check-css-compat] Échec : CSS incompatible avec Chrome/WebView 100 détecté dans ${cssFiles.length} fichier(s) vérifié(s) :`);
+  console.error(`[check-css-compat] Échec : CSS incompatible avec Chrome/WebView 88+ détecté dans ${cssFiles.length} fichier(s) vérifié(s) :`);
   for (const v of violations) {
     console.error(`  - ${v.fileName} : ${v.count} occurrence(s) de "${v.label}"`);
   }
   process.exit(1);
 }
 
-console.log(`[check-css-compat] OK : ${cssFiles.length} fichier(s) CSS vérifié(s), aucune syntaxe incompatible (oklch, dvh/svh/lvh, :has, ${AT_CONTAINER}).`);
+console.log(`[check-css-compat] OK : ${cssFiles.length} fichier(s) CSS vérifié(s), aucune syntaxe incompatible (oklch, dvh/svh/lvh, :has, ${AT_CONTAINER}, @layer, translate:, rotate:).`);

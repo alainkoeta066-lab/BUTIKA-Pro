@@ -25,22 +25,29 @@ interface Props {
   lockConfig: ShopLockConfig;
   recoveryReference: ShopRecoveryReference;
   isOnline: boolean;
+  accountMode?: 'local' | 'google';
   onUnlock: () => void;
   onVerifyGoogleAccount: () => Promise<{ ok: true; email: string } | { ok: false; error: string }>;
+  onVerifyLocalAccountPin?: (
+    pin: string,
+  ) => Promise<{ ok: true; label: string } | { ok: false; error: string }>;
   onResetClosingPin: (newPin: string) => Promise<void>;
 }
 
-type RecoveryStep = 'idle' | 'fields' | 'google' | 'new_pin';
+type RecoveryStep = 'idle' | 'fields' | 'verify_identity' | 'new_pin';
 
 export const ShopLockScreen: React.FC<Props> = ({
   boutiqueName,
   lockConfig,
   recoveryReference,
   isOnline,
+  accountMode = 'google',
   onUnlock,
   onVerifyGoogleAccount,
+  onVerifyLocalAccountPin,
   onResetClosingPin,
 }) => {
+  const isLocalAccount = accountMode === 'local';
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,8 +57,9 @@ export const ShopLockScreen: React.FC<Props> = ({
   const [recOwnerName, setRecOwnerName] = useState('');
   const [recPhone, setRecPhone] = useState('');
   const [recCity, setRecCity] = useState('');
+  const [recAccountPin, setRecAccountPin] = useState('');
   const [recError, setRecError] = useState<string | null>(null);
-  const [verifiedGoogleEmail, setVerifiedGoogleEmail] = useState<string | null>(null);
+  const [verifiedLabel, setVerifiedLabel] = useState<string | null>(null);
 
   const [newPin, setNewPin] = useState('');
   const [confirmNewPin, setConfirmNewPin] = useState('');
@@ -60,7 +68,7 @@ export const ShopLockScreen: React.FC<Props> = ({
   const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
   const checkingUnlock = isPendingKey('unlock-shop');
   const checkingFields = isPendingKey('recovery-fields');
-  const checkingGoogle = isPendingKey('recovery-google');
+  const checkingIdentity = isPendingKey('recovery-identity');
   const savingNewPin = isPendingKey('recovery-new-pin');
 
   const resetRecoveryFlow = () => {
@@ -69,8 +77,9 @@ export const ShopLockScreen: React.FC<Props> = ({
     setRecOwnerName('');
     setRecPhone('');
     setRecCity('');
+    setRecAccountPin('');
     setRecError(null);
-    setVerifiedGoogleEmail(null);
+    setVerifiedLabel(null);
     setNewPin('');
     setConfirmNewPin('');
     setShowNewPin(false);
@@ -110,7 +119,7 @@ export const ShopLockScreen: React.FC<Props> = ({
         return;
       }
       setRecError(null);
-      setRecoveryStep('google');
+      setRecoveryStep('verify_identity');
     });
   };
 
@@ -121,13 +130,33 @@ export const ShopLockScreen: React.FC<Props> = ({
       setRecError('Connexion Internet requise pour la vérification finale avec votre compte Google.');
       return;
     }
-    await runWithMinDelay('recovery-google', async () => {
+    await runWithMinDelay('recovery-identity', async () => {
       const result = await onVerifyGoogleAccount();
       if (result.ok === false) {
         setRecError(result.error);
         return;
       }
-      setVerifiedGoogleEmail(result.email);
+      setVerifiedLabel(result.email);
+      setRecError(null);
+      setRecoveryStep('new_pin');
+    });
+  };
+
+  const handleLocalPinVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isPending || !onVerifyLocalAccountPin) return;
+    setRecError(null);
+    if (!recAccountPin.trim()) {
+      setRecError('Veuillez saisir le code PIN principal de votre compte téléphone.');
+      return;
+    }
+    await runWithMinDelay('recovery-identity', async () => {
+      const result = await onVerifyLocalAccountPin(recAccountPin);
+      if (result.ok === false) {
+        setRecError(result.error);
+        return;
+      }
+      setVerifiedLabel(result.label);
       setRecError(null);
       setRecoveryStep('new_pin');
     });
@@ -154,11 +183,11 @@ export const ShopLockScreen: React.FC<Props> = ({
 
   return (
     <div
-      className="min-h-screen flex items-center justify-center p-4"
+      className="min-h-screen flex items-center justify-center p-4 overflow-x-hidden"
       style={{ backgroundColor: '#17324D', color: '#FFFFFF' }}
     >
       <div
-        className="w-full max-w-md rounded-xl border p-6 sm:p-7 space-y-5 shadow-2xl"
+        className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl border p-5 sm:p-7 space-y-5 shadow-2xl"
         style={{ backgroundColor: '#102438', borderColor: '#25476B' }}
       >
         <div className="text-center space-y-2.5">
@@ -184,9 +213,13 @@ export const ShopLockScreen: React.FC<Props> = ({
             {recoveryStep === 'idle' &&
               `${boutiqueName} · Les revenus et la caisse sont masqués. Saisissez votre code pour rouvrir.`}
             {recoveryStep === 'fields' &&
-              'Étape 1/3 · Remplissez tous les champs obligatoires (*) de la boutique avant la vérification Google.'}
-            {recoveryStep === 'google' &&
-              'Étape 2/3 · Vérification finale obligatoire avec votre compte Google pour confirmer votre identité.'}
+              (isLocalAccount
+                ? 'Étape 1/3 · Remplissez tous les champs obligatoires (*) de la boutique avant de vérifier votre PIN compte.'
+                : 'Étape 1/3 · Remplissez tous les champs obligatoires (*) de la boutique avant la vérification Google.')}
+            {recoveryStep === 'verify_identity' &&
+              (isLocalAccount
+                ? 'Étape 2/3 · Saisissez le code PIN de votre compte téléphone local (aucun accès Internet requis).'
+                : 'Étape 2/3 · Vérification finale obligatoire avec votre compte Google pour confirmer votre identité.')}
             {recoveryStep === 'new_pin' &&
               'Étape 3/3 · Identité confirmée. Définissez maintenant votre nouveau code de fermeture.'}
           </p>
@@ -207,7 +240,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     if (error) setError(null);
                   }}
                   placeholder="Entrez votre code (ex. 1234)"
-                  className="w-full pl-3.5 pr-10 py-3 text-center text-base font-mono tracking-widest rounded-xl border"
+                  className="w-full pl-3.5 pr-12 py-3 min-h-[46px] text-center text-base font-mono tracking-widest rounded-xl border"
                   style={{
                     backgroundColor: '#17324D',
                     borderColor: '#25476B',
@@ -218,7 +251,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                   type="button"
                   onClick={() => setShowPin((v) => !v)}
                   aria-label="Afficher ou masquer le code"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center"
                   style={{ color: '#C6DAEE' }}
                 >
                   {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -268,7 +301,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                   setRecError(null);
                   setRecoveryStep('fields');
                 }}
-                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold hover:underline disabled:opacity-50 py-1.5 min-h-[40px]"
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold hover:underline disabled:opacity-50 py-2 min-h-[44px]"
                 style={{ color: '#7FD4D7' }}
               >
                 <HelpCircle className="w-3.5 h-3.5 shrink-0" />
@@ -294,14 +327,14 @@ export const ShopLockScreen: React.FC<Props> = ({
               <div
                 className="rounded-lg py-1.5 px-2 border"
                 style={
-                  recoveryStep === 'google'
+                  recoveryStep === 'verify_identity'
                     ? { backgroundColor: '#2864A5', borderColor: '#5B94D1', color: '#FFFFFF' }
                     : recoveryStep === 'new_pin'
                       ? { backgroundColor: '#134E32', borderColor: '#218653', color: '#D1FAE5' }
                       : { backgroundColor: '#17324D', borderColor: '#25476B', color: '#9DB4CA' }
                 }
               >
-                2. Google
+                {isLocalAccount ? '2. PIN compte' : '2. Google'}
               </div>
               <div
                 className="rounded-lg py-1.5 px-2 border"
@@ -414,58 +447,132 @@ export const ShopLockScreen: React.FC<Props> = ({
                       <span>Vérification des informations…</span>
                     </>
                   ) : (
-                    <span>Continuer vers la vérification Google</span>
+                    <span>
+                      {isLocalAccount
+                        ? 'Continuer vers le PIN du compte'
+                        : 'Continuer vers la vérification Google'}
+                    </span>
                   )}
                 </button>
               </form>
             )}
 
-            {recoveryStep === 'google' && (
-              <div className="space-y-4">
-                <div
-                  className="rounded-xl border p-3.5 text-xs space-y-1.5"
-                  style={{ backgroundColor: '#17324D', borderColor: '#2864A5', color: '#D5E1EC' }}
-                >
-                  <p className="font-semibold text-white flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: '#72D6A3' }} />
-                    <span>Informations boutique validées</span>
-                  </p>
-                  <p>
-                    Pour sécuriser votre caisse avant de changer le code, confirmez maintenant votre identité avec votre compte Google.
-                  </p>
-                </div>
-
-                {recError && (
-                  <p
-                    role="alert"
-                    className="text-xs rounded-xl border px-3 py-2 text-center font-medium"
-                    style={{ backgroundColor: '#4A1818', borderColor: '#C34242', color: '#FAD4D4' }}
+            {recoveryStep === 'verify_identity' &&
+              (isLocalAccount && onVerifyLocalAccountPin ? (
+                <form onSubmit={(e) => void handleLocalPinVerification(e)} className="space-y-4">
+                  <div
+                    className="rounded-xl border p-3.5 text-xs space-y-1.5"
+                    style={{ backgroundColor: '#17324D', borderColor: '#2864A5', color: '#D5E1EC' }}
                   >
-                    {recError}
-                  </p>
-                )}
+                    <p className="font-semibold text-white flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: '#72D6A3' }} />
+                      <span>Informations boutique validées</span>
+                    </p>
+                    <p>
+                      Confirmez maintenant votre identité hors ligne avec le code PIN de votre
+                      compte téléphone.
+                    </p>
+                  </div>
 
-                <button
-                  type="button"
-                  disabled={isPending}
-                  onClick={() => void handleGoogleVerification()}
-                  className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-60"
-                  style={{ backgroundColor: '#218653', color: '#FFFFFF' }}
-                >
-                  {checkingGoogle ? (
-                    <>
-                      <ValidationSpinner size="sm" />
-                      <span>Vérification Google en cours…</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Vérifier avec mon compte Google</span>
-                    </>
+                  <div>
+                    <label className="block text-xs font-medium mb-1" style={{ color: '#D5E1EC' }}>
+                      Code PIN du compte téléphone *
+                    </label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      required
+                      value={recAccountPin}
+                      onChange={(e) => {
+                        setRecAccountPin(e.target.value);
+                        if (recError) setRecError(null);
+                      }}
+                      placeholder="Saisissez le code PIN de connexion"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono tracking-widest rounded-xl border"
+                      style={{
+                        backgroundColor: '#17324D',
+                        borderColor: '#25476B',
+                        color: '#FFFFFF',
+                      }}
+                    />
+                  </div>
+
+                  {recError && (
+                    <p
+                      role="alert"
+                      className="text-xs rounded-xl border px-3 py-2 text-center font-medium"
+                      style={{ backgroundColor: '#4A1818', borderColor: '#C34242', color: '#FAD4D4' }}
+                    >
+                      {recError}
+                    </p>
                   )}
-                </button>
-              </div>
-            )}
+
+                  <button
+                    type="submit"
+                    disabled={isPending || !recAccountPin.trim()}
+                    className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                    style={{ backgroundColor: '#218653', color: '#FFFFFF' }}
+                  >
+                    {checkingIdentity ? (
+                      <>
+                        <ValidationSpinner size="sm" />
+                        <span>Vérification du PIN…</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>Vérifier mon code PIN</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              ) : (
+                <div className="space-y-4">
+                  <div
+                    className="rounded-xl border p-3.5 text-xs space-y-1.5"
+                    style={{ backgroundColor: '#17324D', borderColor: '#2864A5', color: '#D5E1EC' }}
+                  >
+                    <p className="font-semibold text-white flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: '#72D6A3' }} />
+                      <span>Informations boutique validées</span>
+                    </p>
+                    <p>
+                      Pour sécuriser votre caisse avant de changer le code, confirmez maintenant
+                      votre identité avec votre compte Google.
+                    </p>
+                  </div>
+
+                  {recError && (
+                    <p
+                      role="alert"
+                      className="text-xs rounded-xl border px-3 py-2 text-center font-medium"
+                      style={{ backgroundColor: '#4A1818', borderColor: '#C34242', color: '#FAD4D4' }}
+                    >
+                      {recError}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isPending}
+                    onClick={() => void handleGoogleVerification()}
+                    className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-60"
+                    style={{ backgroundColor: '#218653', color: '#FFFFFF' }}
+                  >
+                    {checkingIdentity ? (
+                      <>
+                        <ValidationSpinner size="sm" />
+                        <span>Vérification Google en cours…</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>Vérifier avec mon compte Google</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              ))}
 
             {recoveryStep === 'new_pin' && (
               <form onSubmit={(e) => void handleSaveNewPinSubmit(e)} className="space-y-3">
@@ -474,7 +581,11 @@ export const ShopLockScreen: React.FC<Props> = ({
                   style={{ backgroundColor: '#134E32', borderColor: '#218653', color: '#D1FAE5' }}
                 >
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Compte Google vérifié : {verifiedGoogleEmail || 'Confirmé'}</span>
+                  <span>
+                    {isLocalAccount
+                      ? `Compte local vérifié : ${verifiedLabel || 'Confirmé'}`
+                      : `Compte Google vérifié : ${verifiedLabel || 'Confirmé'}`}
+                  </span>
                 </div>
 
                 <div>
@@ -495,7 +606,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                         if (recError) setRecError(null);
                       }}
                       placeholder="Ex. 4589"
-                      className="w-full pl-3.5 pr-10 py-2.5 text-sm font-mono tracking-widest rounded-xl border"
+                      className="w-full pl-3.5 pr-12 py-2.5 min-h-[44px] text-sm font-mono tracking-widest rounded-xl border"
                       style={{
                         backgroundColor: '#17324D',
                         borderColor: '#25476B',
@@ -506,7 +617,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                       type="button"
                       onClick={() => setShowNewPin((v) => !v)}
                       aria-label="Afficher ou masquer le nouveau code"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[44px] min-h-[44px] flex items-center justify-center"
                       style={{ color: '#C6DAEE' }}
                     >
                       {showNewPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -575,7 +686,7 @@ export const ShopLockScreen: React.FC<Props> = ({
               type="button"
               disabled={isPending}
               onClick={resetRecoveryFlow}
-              className="w-full py-2 min-h-[40px] text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:underline disabled:opacity-50"
+              className="w-full py-2.5 min-h-[44px] text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:underline disabled:opacity-50"
               style={{ color: '#C6DAEE' }}
             >
               <ArrowLeft className="w-3.5 h-3.5" />

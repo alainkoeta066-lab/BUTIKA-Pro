@@ -28,6 +28,49 @@ export interface NativeGoogleSignInResult {
  * SÉCURITÉ : aucun jeton (`idToken` / `accessToken`) n'est jamais journalisé, affiché ni stocké
  * dans localStorage ou Firestore.
  */
+function extractNativeErrorParts(error: unknown): {
+  code: string;
+  message: string;
+  combined: string;
+} {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message ?? '')
+        : String(error ?? '');
+  return { code, message, combined: `${code} ${message}`.trim() };
+}
+
+function isPluginMissingError(combined: string): boolean {
+  return /not implemented|unimplemented|plugin is not installed|FirebaseAuthentication.*not available/i.test(
+    combined,
+  );
+}
+
+function isExplicitUserCancel(combined: string, phase: 'primary' | 'fallback'): boolean {
+  if (/cannot find a matching credential|no credentials available|no google account|play services|too many canceled|temporarily blocked|account reauth failed/i.test(combined)) {
+    return false;
+  }
+  if (
+    /(?:^|[^\d])12501(?::|\b)|SIGN_IN_CANCELLED|GetCredentialCancellationException|GET_CREDENTIAL_CANCELLATION_EXCEPTION|activity is cancel(?:ed|led)|cancel(?:ed|led) by (?:the )?user|user cancel(?:ed|led)|dismissed by (?:the )?user|request was cancel(?:ed|led)|aborted by (?:the )?user/i.test(
+      combined,
+    )
+  ) {
+    return true;
+  }
+  if (phase === 'primary') {
+    // Sur Credential Manager, le code GMS 16 signifie souvent "Cannot find a matching credential"
+    // ou blocage temporaire OneTap : ne PAS bloquer le repli vers GoogleSignInClient (useCredentialManager: false).
+    return /(?:^|[^\d])13(?::|\b)/i.test(combined);
+  }
+  return /(?:^|[^\d])(?:13|16)(?::|\b)|cancel|dismissed|aborted/i.test(combined);
+}
+
 export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult> {
   if (!Capacitor.isNativePlatform()) {
     const envErr = Object.assign(
@@ -43,6 +86,7 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
   }
 
   let currentStep = 'native-credential-manager';
+  let usedFallback = false;
   try {
     let result;
     try {
@@ -56,23 +100,14 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
         error: primaryError,
       });
 
-      const primaryCode =
-        typeof primaryError === 'object' && primaryError !== null && 'code' in primaryError
-          ? String((primaryError as { code?: unknown }).code)
-          : '';
-      const primaryMsg = primaryError instanceof Error ? primaryError.message : String(primaryError ?? '');
-      const combinedPrimary = `${primaryCode} ${primaryMsg}`;
-      const isUserCanceled = /cancel|dismissed|aborted|\b12501\b|\b16:/i.test(combinedPrimary);
-      const isPluginMissing = /not implemented|unimplemented|plugin is not installed/i.test(
-        combinedPrimary,
-      );
-
-      if (isUserCanceled || isPluginMissing) {
+      const { combined: combinedPrimary } = extractNativeErrorParts(primaryError);
+      if (isExplicitUserCancel(combinedPrimary, 'primary') || isPluginMissingError(combinedPrimary)) {
         throw primaryError;
       }
 
       // Repli automatique vers le sélecteur de compte Google Play Services classique
-      // (couvre Android < 14, Tecno/Infinix/Itel sans Credential Manager, NoCredentialException, etc.)
+      // (couvre Android < 14, Tecno/Infinix/Itel sans Credential Manager, code GMS 16, NoCredentialException, etc.)
+      usedFallback = true;
       currentStep = 'native-google-signin-fallback';
       result = await FirebaseAuthentication.signInWithGoogle({
         skipNativeAuth: true,
@@ -121,24 +156,19 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
       photoUrl: userCredential.user.photoURL ?? result.user?.photoUrl ?? null,
     };
   } catch (error: unknown) {
-    const rawCode =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code)
-        : '';
-    const rawMsg = error instanceof Error ? error.message : String(error ?? '');
-    const combinedErr = `${rawCode} ${rawMsg}`;
+    const { code: rawCode, combined: combinedErr } = extractNativeErrorParts(error);
 
     let mappedError: unknown = error;
-    if (/cancel|dismissed|aborted|\b12501\b|\b16:/i.test(combinedErr)) {
+    if (isExplicitUserCancel(combinedErr, usedFallback ? 'fallback' : 'primary')) {
       mappedError = Object.assign(new Error('Connexion Google annulée.'), {
         code: 'auth/popup-closed-by-user',
       });
-    } else if (/not implemented|unimplemented|plugin is not installed/i.test(combinedErr)) {
+    } else if (isPluginMissingError(combinedErr)) {
       mappedError = Object.assign(new Error('Plugin natif Google Sign-In non synchronisé dans l’APK.'), {
         code: 'auth/capacitor-native-oauth-unsupported',
       });
     } else if (
-      /DEVELOPER_ERROR|\b10:\b|\b12500\b|sha-?1|google-services|default_web_client_id|WILL_BE_OVERRIDDEN/i.test(
+      /DEVELOPER_ERROR|(?:^|[^\d])10(?::|\b)|\b12500\b|\b28444\b|developer console is not set up|caller not verified|sha-?1|google-services|default_web_client_id|WILL_BE_OVERRIDDEN/i.test(
         combinedErr,
       )
     ) {
@@ -147,8 +177,26 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
         { code: 'auth/android-sha1-mismatch' },
       );
     } else if (
+      /SERVICE_MISSING|SERVICE_DISABLED|SERVICE_INVALID|SERVICE_VERSION_UPDATE_REQUIRED|Google Play services.*(?:out of date|missing|disabled|update|required)|API is not available/i.test(
+        combinedErr,
+      )
+    ) {
+      mappedError = Object.assign(
+        new Error('Services Google Play absents ou obsolètes sur ce téléphone Android.'),
+        { code: 'auth/android-play-services-unavailable' },
+      );
+    } else if (
+      /NoCredentialException|no credentials available|cannot find a matching credential|add an account|no google account|SIGN_IN_REQUIRED|(?:^|[^\d])4(?::|\b)/i.test(
+        combinedErr,
+      )
+    ) {
+      mappedError = Object.assign(
+        new Error('Aucun compte Google actif détecté sur ce téléphone Android.'),
+        { code: 'auth/android-no-google-account' },
+      );
+    } else if (
       rawCode.includes('network-request-failed') ||
-      /\b7:\s*network|network error|timeout|offline/i.test(combinedErr)
+      /(?:^|[^\d])7(?::|\b)|network error|timeout|offline|failed to connect/i.test(combinedErr)
     ) {
       mappedError = Object.assign(new Error('Erreur réseau lors de la connexion Google Android.'), {
         code: 'auth/network-request-failed',

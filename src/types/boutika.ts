@@ -68,9 +68,16 @@ export interface SubscriptionPayment {
   status: 'Confirmé (Démo)' | 'Confirmé' | 'En attente' | 'Échoué';
 }
 
+export type AccountMode = 'local' | 'google';
+
+export type SmsVerificationStatus = 'unverified' | 'pending' | 'verified';
+
 export interface BoutiqueProfile {
   id: string;
   ownerUid?: string;
+  ownerAccountId?: string;
+  accountMode?: AccountMode;
+  createdAt?: string;
   subdomainSlug: string;
   name: string;
   logoPreset: 'emerald-crown' | 'electric-arch' | 'gold-loom' | 'midnight-seal';
@@ -82,6 +89,52 @@ export interface BoutiqueProfile {
   category: string;
   acceptedPayments: PaymentMethodBF[];
   currency: string;
+}
+
+export interface LocalMerchantAccount {
+  accountId: string;
+  boutiqueId: string;
+  phoneE164: string;
+  phoneNational: string;
+  countryDialCode: string;
+  phoneDisplay: string;
+  ownerName: string;
+  boutiqueName: string;
+  city: string;
+  accountMode: 'local';
+  phoneVerified: boolean;
+  smsVerificationStatus: SmsVerificationStatus;
+  pinHash: string;
+  pinSalt: string;
+  pinKdf: 'pbkdf2-sha256-v1' | 'iter-sha256-v1';
+  pinIterations: number;
+  failedLoginAttempts: number;
+  lockedUntilMs: number | null;
+  createdAt: string;
+  updatedAt: string;
+  lastLoginAt?: string;
+}
+
+export interface LocalSessionRecord {
+  activeAccountId: string;
+  activeBoutiqueId: string;
+  signedInAt: string;
+}
+
+export interface EncryptedShopBackupPreview {
+  version: 2;
+  boutiqueId: string;
+  boutiqueName: string;
+  ownerName: string;
+  phone: string;
+  city: string;
+  exportedAt: string;
+  productsCount: number;
+  salesCount: number;
+  clientsCount: number;
+  expensesCount: number;
+  ordersCount: number;
+  accountMode: AccountMode;
 }
 
 export interface BoutikaProduct {

@@ -327,7 +327,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
               </div>
 
               {activeTab === 'documentary' && (
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
                       Nom du fichier
@@ -488,7 +488,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                               type="button"
                               onClick={() => startEdit(entry)}
                               title="Corriger"
-                              className="p-2 min-w-[36px] min-h-[36px] text-[#617282] hover:text-[#2864A5] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center"
+                              className="p-2 min-w-[44px] min-h-[44px] text-[#617282] hover:text-[#2864A5] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
@@ -496,7 +496,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                               type="button"
                               onClick={() => onToggleArchiveMemory(entry.id)}
                               title={entry.archived ? 'Restaurer' : 'Archiver'}
-                              className="p-2 min-w-[36px] min-h-[36px] text-[#617282] hover:text-[#B7791F] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center"
+                              className="p-2 min-w-[44px] min-h-[44px] text-[#617282] hover:text-[#B7791F] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center"
                             >
                               {entry.archived ? (
                                 <RotateCcw className="w-3.5 h-3.5" />
@@ -508,7 +508,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                               type="button"
                               onClick={() => onDeleteMemory(entry.id)}
                               title="Supprimer définitivement"
-                              className="p-2 min-w-[36px] min-h-[36px] text-[#617282] hover:text-[#C34242] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center"
+                              className="p-2 min-w-[44px] min-h-[44px] text-[#617282] hover:text-[#C34242] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>

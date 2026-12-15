@@ -59,7 +59,7 @@ export const ExitLockModal: React.FC<Props> = ({
       aria-label="Fermer la boutique à clé"
     >
       <div
-        className="w-full max-w-md rounded-xl border p-5 sm:p-6 space-y-4 shadow-xl"
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border p-5 sm:p-6 space-y-4 shadow-xl"
         style={{ backgroundColor: '#FFFFFF', borderColor: '#E1E8EF', color: '#172B3A' }}
       >
         <div className="flex items-start justify-between gap-3">
@@ -83,7 +83,7 @@ export const ExitLockModal: React.FC<Props> = ({
             type="button"
             onClick={onCancel}
             aria-label="Annuler"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border shrink-0"
             style={{ backgroundColor: '#F4F7FA', borderColor: '#E1E8EF', color: '#617282' }}
           >
             <X className="w-4 h-4" />

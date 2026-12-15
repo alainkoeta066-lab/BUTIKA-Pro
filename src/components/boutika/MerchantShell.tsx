@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import {
   BarChart3,
   BellRing,
@@ -51,6 +51,7 @@ import {
   BoutiqueSupplier,
   DigestLogEntry,
   DigestLogStatus,
+  LocalMerchantAccount,
   MerchantSection,
   OwnerProfileRecord,
   PaymentMethodBF,
@@ -62,22 +63,46 @@ import {
   SubscriptionPlan,
   SubscriptionRecord,
   SubscriptionStatus,
+  UnsupportedQuestionEntry,
 } from '../../types/boutika';
+import type { FullEncryptedShopBundle } from '../../utils/encryptedBackup';
+import type { RestoreBackupMode } from './LocalBackupRestorePanel';
 import { BoutikaLogo, BoutiqueEmblem } from './BoutikaLogo';
 import { DashboardStats } from './DashboardStats';
 import { MerchantDashboardView } from './MerchantDashboardView';
-import { AssistantAiView } from './AssistantAiView';
-import { BoutikaProductsView } from './BoutikaProductsView';
-import { StockManagementView } from './StockManagementView';
-import { BoutikaSalesView } from './BoutikaSalesView';
-import { ClientsView, ExpensesView, OrdersView } from './OrdersClientsExpensesViews';
-import {
-  BoutiqueSettingsView,
-  ReportsView,
-  SubscriptionView,
-} from './ReportsSettingsSubViews';
 import { QuickAccessFab } from './QuickAccessFab';
 import { TrustSyncBanner } from './ui/TrustPrimitives';
+
+const AssistantAiView = lazy(() =>
+  import('./AssistantAiView').then((m) => ({ default: m.AssistantAiView })),
+);
+const BoutikaProductsView = lazy(() =>
+  import('./BoutikaProductsView').then((m) => ({ default: m.BoutikaProductsView })),
+);
+const StockManagementView = lazy(() =>
+  import('./StockManagementView').then((m) => ({ default: m.StockManagementView })),
+);
+const BoutikaSalesView = lazy(() =>
+  import('./BoutikaSalesView').then((m) => ({ default: m.BoutikaSalesView })),
+);
+const ClientsView = lazy(() =>
+  import('./OrdersClientsExpensesViews').then((m) => ({ default: m.ClientsView })),
+);
+const ExpensesView = lazy(() =>
+  import('./OrdersClientsExpensesViews').then((m) => ({ default: m.ExpensesView })),
+);
+const OrdersView = lazy(() =>
+  import('./OrdersClientsExpensesViews').then((m) => ({ default: m.OrdersView })),
+);
+const BoutiqueSettingsView = lazy(() =>
+  import('./ReportsSettingsSubViews').then((m) => ({ default: m.BoutiqueSettingsView })),
+);
+const ReportsView = lazy(() =>
+  import('./ReportsSettingsSubViews').then((m) => ({ default: m.ReportsView })),
+);
+const SubscriptionView = lazy(() =>
+  import('./ReportsSettingsSubViews').then((m) => ({ default: m.SubscriptionView })),
+);
 
 export interface DigestReadyBannerData {
   prepared: PreparedDigestBundle;
@@ -200,6 +225,15 @@ interface Props {
   onRecordUnsupportedQuestion?: (text: string, closestSamples: string[]) => void;
   cloudUserEmail?: string | null;
   onSignOutCloud?: () => Promise<void>;
+  localAccount?: LocalMerchantAccount | null;
+  onSignOutLocal?: () => Promise<void> | void;
+  lastBackupAt?: string | null;
+  unsupportedQuestions?: UnsupportedQuestionEntry[];
+  onMarkBackupExported?: (exportedAtIso: string) => void;
+  onRestoreEncryptedBundle?: (
+    bundle: FullEncryptedShopBundle,
+    mode: RestoreBackupMode,
+  ) => Promise<{ ok: boolean; text: string }>;
   onStartBlankShop?: (input: Omit<BlankShopInput, 'today'>) => void;
   onExportBackup?: () => void;
   onRestoreBackup?: (rawJson: string) => ParseBackupResult;
@@ -269,7 +303,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F7FA] text-[#172B3A] flex">
+    <div className="min-h-screen bg-[#F4F7FA] text-[#172B3A] flex overflow-x-hidden">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#17324D] text-[#E1E8EF] border-r border-[#1E3F61] z-30">
         <div className="h-16 px-5 flex items-center justify-between border-b border-[#1E3F61] shrink-0">
@@ -357,9 +391,13 @@ export const MerchantShell: React.FC<Props> = (props) => {
         </nav>
 
         <div className="p-3 border-t border-[#1E3F61] shrink-0 text-xs space-y-1.5">
-          {props.cloudUserEmail && (
+          {props.cloudUserEmail ? (
             <p className="px-3 py-1 text-xs font-medium text-[#6FE3C1] truncate">
               Cloud : {props.cloudUserEmail}
+            </p>
+          ) : (
+            <p className="px-3 py-1 text-xs font-medium text-[#7FD4D7] truncate">
+              Compte local · {props.localAccount?.phoneDisplay || props.boutique.phone || 'Appareil'}
             </p>
           )}
           <button
@@ -377,6 +415,15 @@ export const MerchantShell: React.FC<Props> = (props) => {
               className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[#F5C77E] hover:text-white hover:bg-[#1E3F61] transition-colors whitespace-nowrap"
             >
               <span>Déconnexion Cloud</span>
+            </button>
+          )}
+          {!props.cloudUserEmail && props.onSignOutLocal && (
+            <button
+              type="button"
+              onClick={() => void props.onSignOutLocal?.()}
+              className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[#F5C77E] hover:text-white hover:bg-[#1E3F61] transition-colors whitespace-nowrap"
+            >
+              <span>Se déconnecter (garder mes données)</span>
             </button>
           )}
         </div>
@@ -450,9 +497,13 @@ export const MerchantShell: React.FC<Props> = (props) => {
               ))}
             </nav>
             <div className="p-3 border-t border-[#1E3F61] text-xs shrink-0 space-y-1.5">
-              {props.cloudUserEmail && (
+              {props.cloudUserEmail ? (
                 <p className="px-3 py-1 text-xs font-medium text-[#6FE3C1] truncate">
                   Cloud : {props.cloudUserEmail}
+                </p>
+              ) : (
+                <p className="px-3 py-1 text-xs font-medium text-[#7FD4D7] truncate">
+                  Compte local · {props.localAccount?.phoneDisplay || props.boutique.phone || 'Appareil'}
                 </p>
               )}
               <button
@@ -473,6 +524,18 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#F5C77E] hover:text-white hover:bg-[#1E3F61] rounded-lg"
                 >
                   <span>Déconnexion Cloud</span>
+                </button>
+              )}
+              {!props.cloudUserEmail && props.onSignOutLocal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileNavOpen(false);
+                    void props.onSignOutLocal?.();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#F5C77E] hover:text-white hover:bg-[#1E3F61] rounded-lg"
+                >
+                  <span>Se déconnecter (garder mes données)</span>
                 </button>
               )}
             </div>
@@ -728,7 +791,14 @@ export const MerchantShell: React.FC<Props> = (props) => {
               </button>
             </div>
           ) : (
-            <>
+            <Suspense
+              fallback={
+                <div className="rounded-xl border border-[#E1E8EF] bg-white p-8 flex items-center justify-center gap-3 text-xs text-[#617282]">
+                  <div className="w-5 h-5 rounded-full border-2 border-[#17324D] border-t-[#087E83] animate-spin shrink-0" />
+                  <span>Chargement de l’espace {currentLabel}…</span>
+                </div>
+              }
+            >
               {section === 'dashboard' && (
                 <MerchantDashboardView
                   boutique={props.boutique}
@@ -870,6 +940,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   orders={props.orders}
                   movements={props.movements}
                   clients={props.clients}
+                  memories={props.memories}
                   today={props.today}
                   digestSettings={props.digestSettings}
                   digestLogs={props.digestLogs}
@@ -904,6 +975,13 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onStartBlankShop={props.onStartBlankShop}
                   onExportBackup={props.onExportBackup}
                   onRestoreBackup={props.onRestoreBackup}
+                  localAccount={props.localAccount}
+                  lastBackupAt={props.lastBackupAt}
+                  conversations={props.conversations}
+                  usageLogs={props.usageLogs}
+                  unsupportedQuestions={props.unsupportedQuestions}
+                  onMarkBackupExported={props.onMarkBackupExported}
+                  onRestoreEncryptedBundle={props.onRestoreEncryptedBundle}
                   notificationPermission={props.notificationPermission}
                   onRequestNotificationPermission={props.onRequestNotificationPermission}
                 />
@@ -924,7 +1002,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onRenewSubscription={props.onRenewSubscription}
                 />
               )}
-            </>
+            </Suspense>
           )}
         </main>
       </div>

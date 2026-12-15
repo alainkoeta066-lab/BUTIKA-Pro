@@ -906,21 +906,21 @@ export const AdminConsoleView: React.FC<Props> = ({
   const sessionSecs = String(remainingSeconds % 60).padStart(2, '0');
 
   return (
-    <div className="min-h-screen bg-[#102438] text-white flex flex-col">
+    <div className="min-h-screen bg-[#102438] text-white flex flex-col overflow-x-hidden">
       {/* Executive Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[#25476B] bg-[#17324D]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <BoutikaLogo dark />
-            <div className="hidden md:flex items-center gap-2 pl-3 border-l border-[#25476B]">
-              <ShieldCheck className="w-4 h-4 text-[#72D6A3]" />
+            <div className="hidden md:flex items-center gap-2 pl-3 border-l border-[#25476B] min-w-0">
+              <ShieldCheck className="w-4 h-4 text-[#72D6A3] shrink-0" />
               <span className="text-xs font-semibold text-[#D5E1EC] truncate">
                 Console Propriétaire · {cloudUserEmail}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <span
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#25476B] bg-[#102438] text-xs font-mono tabular-nums text-[#7FD4D7]"
               title="Durée restante de la session Admin avant verrouillage automatique"
@@ -934,18 +934,20 @@ export const AdminConsoleView: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => void onLockAdmin()}
-              className="min-h-[42px] px-3 py-1.5 rounded-xl border border-[#C34242] bg-[#4A1818] hover:bg-[#5E2020] text-xs font-semibold text-[#FAD4D4] inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[44px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-[#C34242] bg-[#4A1818] hover:bg-[#5E2020] text-xs font-semibold text-[#FAD4D4] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Verrouiller l’Admin</span>
+              <Lock className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Verrouiller l’Admin</span>
+              <span className="sm:hidden">Verrouiller</span>
             </button>
 
             <button
               type="button"
               onClick={onBackToPublic}
-              className="min-h-[42px] px-3 py-1.5 rounded-xl border border-[#25476B] bg-[#102438] hover:bg-[#1E4163] text-xs font-semibold text-[#D5E1EC] transition-colors"
+              className="min-h-[44px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-[#25476B] bg-[#102438] hover:bg-[#1E4163] text-xs font-semibold text-[#D5E1EC] transition-colors whitespace-nowrap"
             >
-              Site public
+              <span className="hidden sm:inline">Site public</span>
+              <span className="sm:hidden">Public</span>
             </button>
           </div>
         </div>
@@ -2957,7 +2959,7 @@ export const AdminConsoleView: React.FC<Props> = ({
         >
           <form
             onSubmit={(e) => void handleConfirmStatusChange(e)}
-            className="w-full max-w-md rounded-2xl border border-[#25476B] bg-[#17324D] p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-[#25476B] bg-[#17324D] p-5 sm:p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -2974,7 +2976,7 @@ export const AdminConsoleView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setStatusConfirmTarget(null)}
-                className="text-[#C6DAEE] hover:text-white"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#C6DAEE] hover:text-white shrink-0"
                 aria-label="Annuler"
               >
                 <X className="w-5 h-5" />
@@ -3045,7 +3047,7 @@ export const AdminConsoleView: React.FC<Props> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(16, 36, 56, 0.84)' }}
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#25476B] bg-[#17324D] p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-[#25476B] bg-[#17324D] p-5 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-display font-bold text-white">
@@ -3061,7 +3063,7 @@ export const AdminConsoleView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setPaymentConfirmTarget(null)}
-                className="text-[#C6DAEE] hover:text-white"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#C6DAEE] hover:text-white shrink-0"
                 aria-label="Fermer"
               >
                 <X className="w-5 h-5" />
@@ -3129,7 +3131,7 @@ export const AdminConsoleView: React.FC<Props> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(16, 36, 56, 0.84)' }}
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#25476B] bg-[#17324D] p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-[#25476B] bg-[#17324D] p-5 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-display font-bold text-white">
@@ -3144,7 +3146,7 @@ export const AdminConsoleView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setConfigConfirmKind(null)}
-                className="text-[#C6DAEE] hover:text-white"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#C6DAEE] hover:text-white shrink-0"
                 aria-label="Fermer"
               >
                 <X className="w-5 h-5" />

@@ -198,10 +198,14 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   const app = express();
   app.disable('x-powered-by');
 
+  const cfgForCors = loadFirebaseAppletConfig();
+  const firebaseHostingOrigins = cfgForCors?.projectId
+    ? `https://${cfgForCors.projectId}.firebaseapp.com,https://${cfgForCors.projectId}.web.app`
+    : '';
   const allowedOrigins = buildAllowedOrigins({
     APP_URL: process.env.APP_URL,
     SHARED_APP_URL: process.env.SHARED_APP_URL,
-    ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS,
+    ALLOWED_ORIGINS: [process.env.ALLOWED_ORIGINS, firebaseHostingOrigins].filter(Boolean).join(','),
   });
 
   app.use('/api', createApiCorsMiddleware(allowedOrigins));

@@ -89,11 +89,92 @@ export function isSuperAdminEmail(email?: string | null): boolean {
 let activeGoogleSignInPromise: Promise<User> | null = null;
 let activeRedirectResultPromise: Promise<User | null> | null = null;
 let redirectNavigationPending = false;
+let cancelPendingRedirectFn: ((reasonCode?: string) => void) | null = null;
+let pendingRedirectTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function resetPendingGoogleRedirect(): void {
+  if (pendingRedirectTimer !== null) {
+    clearTimeout(pendingRedirectTimer);
+    pendingRedirectTimer = null;
+  }
+  redirectNavigationPending = false;
+  activeGoogleSignInPromise = null;
+  if (cancelPendingRedirectFn) {
+    const fn = cancelPendingRedirectFn;
+    cancelPendingRedirectFn = null;
+    fn('auth/popup-closed-by-user');
+  }
+}
 
 export function resetGoogleAuthStateForTests(): void {
+  if (pendingRedirectTimer !== null) {
+    clearTimeout(pendingRedirectTimer);
+    pendingRedirectTimer = null;
+  }
+  cancelPendingRedirectFn = null;
   activeGoogleSignInPromise = null;
   activeRedirectResultPromise = null;
   redirectNavigationPending = false;
+}
+
+function awaitRedirectNavigationOrRecover(): Promise<User> {
+  return new Promise<User>((_resolve, reject) => {
+    let settled = false;
+
+    const cleanupListeners = () => {
+      if (pendingRedirectTimer !== null) {
+        clearTimeout(pendingRedirectTimer);
+        pendingRedirectTimer = null;
+      }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('pageshow', onPageShow);
+        window.removeEventListener('pagehide', onPageLeave);
+        window.removeEventListener('beforeunload', onPageLeave);
+      }
+      if (cancelPendingRedirectFn === recover) {
+        cancelPendingRedirectFn = null;
+      }
+    };
+
+    const recover = (code = 'auth/popup-closed-by-user') => {
+      if (settled) return;
+      settled = true;
+      redirectNavigationPending = false;
+      cleanupListeners();
+      reject(
+        Object.assign(new Error('Redirection Google interrompue ou annulée.'), {
+          code,
+        }),
+      );
+    };
+
+    const onPageShow = (evt: Event) => {
+      const persisted = (evt as { persisted?: boolean }).persisted;
+      if (persisted || redirectNavigationPending) {
+        recover('auth/popup-closed-by-user');
+      }
+    };
+
+    const onPageLeave = () => {
+      if (pendingRedirectTimer !== null) {
+        clearTimeout(pendingRedirectTimer);
+        pendingRedirectTimer = null;
+      }
+    };
+
+    cancelPendingRedirectFn = recover;
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pageshow', onPageShow);
+      window.addEventListener('pagehide', onPageLeave);
+      window.addEventListener('beforeunload', onPageLeave);
+    }
+
+    // Garde-fou : si le navigateur bloque silencieusement la navigation après 8s, débloquer le bouton
+    pendingRedirectTimer = setTimeout(() => {
+      recover('auth/cancelled-popup-request');
+    }, 8000);
+  });
 }
 
 export function isPendingPromiseAssertionError(error: unknown): boolean {
@@ -316,7 +397,7 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
         } else {
           await signInWithRedirect(auth, provider);
         }
-        return new Promise<User>(() => {});
+        return await awaitRedirectNavigationOrRecover();
       } catch (redirectErr) {
         redirectNavigationPending = false;
         recordAuthDiagnosticEvent({
@@ -372,7 +453,7 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
           } else {
             await signInWithRedirect(auth, provider);
           }
-          return new Promise<User>(() => {});
+          return await awaitRedirectNavigationOrRecover();
         } catch (redirectErr) {
           redirectNavigationPending = false;
           recordAuthDiagnosticEvent({
@@ -551,7 +632,13 @@ export function formatAuthErrorFr(error: unknown): string {
   const lowerMessage = rawMessage.toLowerCase();
 
   if (code.includes('android-sha1-mismatch')) {
-    return 'Empreinte SHA-1 ou fichier google-services.json non reconnu par Firebase pour l’APK Android (com.boutika). Vérifiez l’empreinte SHA-1/SHA-256 du certificat de signature dans Firebase Console puis recompilez l’APK.';
+    return 'Connexion Google Android bloquée pour cet APK (empreinte SHA-1 de signature ou écran OAuth Google non reconnu pour com.boutika). Vérifiez le SHA-1 dans Firebase Console et recompilez l’APK, ou créez votre boutique immédiatement avec votre numéro (+ PIN).';
+  }
+  if (code.includes('android-play-services-unavailable')) {
+    return 'Les services Google Play sont absents, désactivés ou obsolètes sur ce téléphone Android. Mettez à jour « Google Play Services » depuis le Play Store ou utilisez le compte téléphone (+ PIN) sans Google.';
+  }
+  if (code.includes('android-no-google-account')) {
+    return 'Aucun compte Google actif n’a été détecté sur ce téléphone. Ajoutez un compte Gmail dans les Paramètres Android → Comptes, ou créez votre boutique directement avec votre numéro (+ PIN).';
   }
   if (code.includes('unverified-email') || lowerMessage.includes('email not verified')) {
     return 'Votre adresse Google n’est pas vérifiée. Utilisez un compte Gmail vérifié pour créer ou retrouver votre boutique Cloud.';
@@ -560,7 +647,7 @@ export function formatAuthErrorFr(error: unknown): string {
     return 'Connexion Google Android réussie mais la synchronisation de session Firebase a échoué. Vérifiez votre connexion internet puis réessayez.';
   }
   if (code.includes('capacitor-native-oauth-unsupported')) {
-    return 'Connexion Google native indisponible dans cet APK Android (plugin non synchronisé). Mettez à jour l’APK ou ouvrez BOUTIKA-GESTION dans Google Chrome.';
+    return 'Connexion Google native indisponible dans cet APK Android (plugin non synchronisé). Mettez à jour l’APK, ouvrez BOUTIKA-GESTION dans Google Chrome, ou utilisez le compte téléphone (+ PIN).';
   }
   if (code.includes('redirect-operation-pending')) {
     return 'Une redirection de connexion Google est déjà en cours. Patientez quelques secondes puis réessayez.';

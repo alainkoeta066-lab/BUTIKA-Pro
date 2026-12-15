@@ -90,6 +90,7 @@ import {
   formatAuthErrorFr,
   isPendingPromiseAssertionError,
   resetGoogleAuthStateForTests,
+  resetPendingGoogleRedirect,
   signInWithGoogleCloud,
   signOutCloud,
   validatePublicWebOAuthOrigin,
@@ -509,6 +510,12 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
       formatAuthErrorFr(new Error('{"error":"Document already exists"}')),
     ).toContain('existe déjà');
     expect(formatAuthErrorFr({ code: 'auth/android-sha1-mismatch' })).toContain('SHA-1');
+    expect(formatAuthErrorFr({ code: 'auth/android-play-services-unavailable' })).toContain(
+      'services Google Play',
+    );
+    expect(formatAuthErrorFr({ code: 'auth/android-no-google-account' })).toContain(
+      'Aucun compte Google actif',
+    );
     expect(formatAuthErrorFr({ code: 'auth/unverified-email' })).toContain('pas vérifiée');
   });
 
@@ -527,6 +534,12 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     expect(classifyAuthFailureSource('auth/unauthorized-domain', '')).toBe('unauthorized-domain');
     expect(classifyAuthFailureSource('auth/android-sha1-mismatch', '10: DEVELOPER_ERROR')).toBe(
       'android-sha1-or-google-services',
+    );
+    expect(
+      classifyAuthFailureSource('auth/android-play-services-unavailable', 'SERVICE_DISABLED'),
+    ).toBe('android-play-services');
+    expect(classifyAuthFailureSource('auth/android-no-google-account', 'NoCredentialException')).toBe(
+      'android-no-account',
     );
     expect(classifyAuthFailureSource('auth/app-not-authorized', 'redirect_uri_mismatch')).toBe(
       'google-oauth-config',
@@ -630,5 +643,60 @@ describe('boutikaCloud — sécurisation signInWithGoogleCloud, redirect OAuth &
     expect(() =>
       normalizeApiBaseUrl('https://127.0.0.1:3000', { isProd: true, throwOnInvalidProd: true }),
     ).toThrow(/locale interdite/i);
+  });
+
+  it('débloque signInWithGoogleCloud après retour navigateur (pageshow bfcache) ou resetPendingGoogleRedirect', async () => {
+    mockState.isNativePlatformMock.mockReturnValue(false);
+    const listeners = new Map<string, Set<(evt: Event) => void>>();
+
+    vi.stubGlobal('window', {
+      self: {},
+      top: {},
+      location: {
+        hostname: 'strong-gearbox-c3bk6.firebaseapp.com',
+        origin: 'https://strong-gearbox-c3bk6.firebaseapp.com',
+        protocol: 'https:',
+        port: '',
+      },
+      navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/125.0 Mobile Safari/537.36' },
+      matchMedia: (q: string) => ({ matches: q.includes('coarse') }),
+      addEventListener: (name: string, fn: (evt: Event) => void) => {
+        if (!listeners.has(name)) listeners.set(name, new Set());
+        listeners.get(name)!.add(fn);
+      },
+      removeEventListener: (name: string, fn: (evt: Event) => void) => {
+        listeners.get(name)?.delete(fn);
+      },
+    });
+    (globalThis.window as { self: unknown; top: unknown }).top = globalThis.window.self;
+
+    // 1. La navigation redirect démarre puis l'utilisateur appuie sur Retour Android -> pageshow(persisted: true)
+    mockState.signInWithRedirectMock.mockResolvedValueOnce(undefined);
+    const pendingAttempt = signInWithGoogleCloud('nouveau@gmail.com');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const pageShowHandlers = Array.from(listeners.get('pageshow') ?? []);
+    expect(pageShowHandlers.length).toBeGreaterThanOrEqual(1);
+    for (const handler of pageShowHandlers) {
+      handler({ persisted: true } as unknown as Event);
+    }
+
+    await expect(pendingAttempt).rejects.toMatchObject({
+      code: 'auth/popup-closed-by-user',
+    });
+
+    // 2. Un nouvel essai immédiat ne reste PAS bloqué dans auth/redirect-operation-pending
+    mockState.signInWithRedirectMock.mockResolvedValueOnce(undefined);
+    const secondAttempt = signInWithGoogleCloud('nouveau@gmail.com');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mockState.signInWithRedirectMock).toHaveBeenCalledTimes(2);
+
+    // 3. resetPendingGoogleRedirect débloque proprement aussi si appelé explicitement
+    resetPendingGoogleRedirect();
+    await expect(secondAttempt).rejects.toMatchObject({
+      code: 'auth/popup-closed-by-user',
+    });
   });
 });

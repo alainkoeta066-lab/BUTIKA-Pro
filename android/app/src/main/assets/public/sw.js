@@ -82,22 +82,22 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "0dbff8724ea36cd662447007790303ae"
   }, {
     "url": "pwa-maskable-512x512.png",
-    "revision": "a8926eebdb4b41452ad60665dc2dd054"
+    "revision": "d977cc89783c0d8d3f8afec1f44e98e3"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "72c646f5cff93b0a21e8bef7d37afbe0"
+    "revision": "b40dc858009a6052590678bb3803b873"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "e4142f67f6037a26e0e5c9ba8b6d537f"
+    "revision": "0f780a59614ecb5c9203d4680e164b22"
   }, {
     "url": "index.html",
-    "revision": "018865cbdb53d97b594a89bac6a6bbe6"
+    "revision": "f6a05cd9e46e8bcfeeeee6d8a3692d2a"
   }, {
     "url": "icon.svg",
-    "revision": "24a3bff58e26651827010b67d606c56e"
+    "revision": "dffd2058c66b5ee2dd57e1dd6d8fafce"
   }, {
     "url": "apple-touch-icon.png",
-    "revision": "bea9f8fa8569139e4ba41f0a176bf698"
+    "revision": "542feb7a8478d0b3cbfc634f65e3765c"
   }, {
     "url": "src/assets/images/product_sac_elegance_1795729698086.webp",
     "revision": "10a0bee9720ed1c31961ec97e4d85e4b"
@@ -123,50 +123,113 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-nT84C0FO.js",
+    "url": "assets/shopLock-lftbpc9c.js",
     "revision": null
   }, {
-    "url": "assets/web-_Dvh2hVU.js",
+    "url": "assets/safeStorage-35k9gKEQ.js",
     "revision": null
   }, {
-    "url": "assets/web-Uw9wlWPJ.js",
+    "url": "assets/rolldown-runtime-BLXQ4ufn.js",
     "revision": null
   }, {
-    "url": "assets/web-DXFCCD6t.js",
+    "url": "assets/react-vendor-DmVGc9Ge.js",
     "revision": null
   }, {
-    "url": "assets/web-DAFK3ruB.js",
+    "url": "assets/product_sac_elegance_1795729698086-HEjF6dKU.webp",
     "revision": null
   }, {
-    "url": "assets/web-BWEYx7XL.js",
+    "url": "assets/product_pagne_wax_1795729697349-BHMn68cS.webp",
     "revision": null
   }, {
-    "url": "assets/index-CwOSp2x_.css",
+    "url": "assets/product_boubou_brode_1795729698089-B-u9A2vY.webp",
     "revision": null
   }, {
-    "url": "assets/index-C28xeDrN.js",
+    "url": "assets/ownerSecurity-BBg4O9ZM.js",
     "revision": null
   }, {
-    "url": "assets/aistudio/image_38f9a4ae.png",
+    "url": "assets/lucide-vendor-CfYc1qp6.js",
+    "revision": null
+  }, {
+    "url": "assets/index-DxCyTlE9.css",
+    "revision": null
+  }, {
+    "url": "assets/index-D1i_uEI4.js",
+    "revision": null
+  }, {
+    "url": "assets/firebase-core-3-LqSuno.js",
+    "revision": null
+  }, {
+    "url": "assets/capacitor-vendor-BHZfOyCA.js",
+    "revision": null
+  }, {
+    "url": "assets/boutika_hero_showcase_1795729697815-OvWYT4dW.webp",
+    "revision": null
+  }, {
+    "url": "assets/boutikaSeed-DDUsTWTU.js",
+    "revision": null
+  }, {
+    "url": "assets/bilan-DRYppNjK.js",
+    "revision": null
+  }, {
+    "url": "assets/aiQuotas-foyh-p0y.js",
+    "revision": null
+  }, {
+    "url": "assets/TrustPrimitives-ZTihV9L-.js",
+    "revision": null
+  }, {
+    "url": "assets/StockManagementView-BYm7yG42.js",
+    "revision": null
+  }, {
+    "url": "assets/ShopLockScreen-CM2pXz9j.js",
+    "revision": null
+  }, {
+    "url": "assets/ReportsSettingsSubViews-BgsptSNK.js",
+    "revision": null
+  }, {
+    "url": "assets/OrdersClientsExpensesViews-dVQoqBRM.js",
+    "revision": null
+  }, {
+    "url": "assets/MerchantShell-eOxgkUQx.js",
+    "revision": null
+  }, {
+    "url": "assets/BoutikaSalesView-B_a8LtNi.js",
+    "revision": null
+  }, {
+    "url": "assets/BoutikaProductsView-l5d8UTWS.js",
+    "revision": null
+  }, {
+    "url": "assets/AuthAndBillingFlow-L6yNxRTC.js",
+    "revision": null
+  }, {
+    "url": "assets/AssistantAiView-Dy8VkQaM.js",
+    "revision": null
+  }, {
+    "url": "assets/AdminSecurityGate-DAEZi10I.js",
+    "revision": null
+  }, {
+    "url": "assets/AdminConsoleView-Dtm0Qz0n.js",
+    "revision": null
+  }, {
+    "url": "assets/AdminAccessDeniedView-DbBgCA_N.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",
-    "revision": "bea9f8fa8569139e4ba41f0a176bf698"
+    "revision": "542feb7a8478d0b3cbfc634f65e3765c"
   }, {
     "url": "icon.svg",
-    "revision": "24a3bff58e26651827010b67d606c56e"
+    "revision": "dffd2058c66b5ee2dd57e1dd6d8fafce"
   }, {
     "url": "pwa-192x192.png",
-    "revision": "e4142f67f6037a26e0e5c9ba8b6d537f"
+    "revision": "0f780a59614ecb5c9203d4680e164b22"
   }, {
     "url": "pwa-512x512.png",
-    "revision": "72c646f5cff93b0a21e8bef7d37afbe0"
+    "revision": "b40dc858009a6052590678bb3803b873"
   }, {
     "url": "pwa-maskable-512x512.png",
-    "revision": "a8926eebdb4b41452ad60665dc2dd054"
+    "revision": "d977cc89783c0d8d3f8afec1f44e98e3"
   }, {
     "url": "manifest.webmanifest",
-    "revision": "caae930377a083515642bf8353e0fec7"
+    "revision": "293e852f9be0b35630ce70760886e43f"
   }], {});
   workbox.cleanupOutdatedCaches();
   workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {

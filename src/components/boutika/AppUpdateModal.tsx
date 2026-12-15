@@ -34,7 +34,7 @@ export const AppUpdateModal: React.FC<Props> = ({
       aria-labelledby="app-update-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#17324D]/60"
     >
-      <div className="w-full max-w-md rounded-xl border border-[#E1E8EF] bg-white p-6 space-y-4 shadow-xl text-[#172B3A]">
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-[#E1E8EF] bg-white p-5 sm:p-6 space-y-4 shadow-xl text-[#172B3A]">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border bg-[#EEF5FC] border-[#C4D9EE] text-[#2864A5]">

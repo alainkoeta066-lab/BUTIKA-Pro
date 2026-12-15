@@ -30,6 +30,8 @@ export type AuthFailureSource =
   | 'google-oauth-config'
   | 'unauthorized-domain'
   | 'android-sha1-or-google-services'
+  | 'android-play-services'
+  | 'android-no-account'
   | 'native-plugin-missing'
   | 'native-js-session-sync'
   | 'popup-blocked'
@@ -248,8 +250,14 @@ export function classifyAuthFailureSource(code: string, message: string): AuthFa
   if (combined.includes('redirect-operation-pending')) {
     return 'redirect-pending';
   }
-  if (combined.includes('android-sha1-mismatch') || /\b(10:|12500|developer_error)\b/i.test(combined)) {
+  if (combined.includes('android-sha1-mismatch') || /\b(10:|12500|28444|developer_error)\b/i.test(combined)) {
     return 'android-sha1-or-google-services';
+  }
+  if (combined.includes('android-play-services-unavailable')) {
+    return 'android-play-services';
+  }
+  if (combined.includes('android-no-google-account')) {
+    return 'android-no-account';
   }
   if (combined.includes('capacitor-native-oauth-unsupported')) {
     return 'native-plugin-missing';

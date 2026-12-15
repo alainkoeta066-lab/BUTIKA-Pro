@@ -69,10 +69,13 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
           echo "Empreinte du certificat utilisé pour signer l'APK :"
-          keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD" | grep -E "Alias name:|SHA1:|SHA256:" || {
+          CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD")" || {
             echo "::error::Impossible de lire l'alias '$ANDROID_KEY_ALIAS' dans le keystore fourni. Vérifiez ANDROID_KEY_ALIAS et ANDROID_KEYSTORE_PASSWORD."
             exit 1
           }
+          printf '%s\n' "$CERT_INFO" | grep -E "Alias name:|SHA1:|SHA256:"
+          KEYSTORE_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F'SHA1:' '/SHA1:/ {gsub(/[^0-9A-Fa-f]/, "", $2); print tolower($2); exit}')"
+          echo "ANDROID_KEYSTORE_SHA1=$KEYSTORE_SHA1" >> "$GITHUB_ENV"
 
       - name: Préparer google-services.json (si fourni par secret)
         if: secrets.GOOGLE_SERVICES_JSON_BASE64 != ''
@@ -95,9 +98,15 @@ jobs:
               process.exit(1);
             }
             const oauth = Array.isArray(boutikaClient.oauth_client) ? boutikaClient.oauth_client : [];
-            if (!oauth.some(o => o.client_type === 1 && o.android_info?.certificate_hash)) {
+            const androidOAuth = oauth.filter(o => o.client_type === 1 && o.android_info?.certificate_hash);
+            if (androidOAuth.length === 0) {
               console.error("::error::android/app/google-services.json ne contient pas le client OAuth Android (client_type 1 + certificate_hash SHA-1).");
               process.exit(1);
+            }
+            const keystoreSha1 = (process.env.ANDROID_KEYSTORE_SHA1 || "").trim().toLowerCase();
+            const registeredSha1s = androidOAuth.map(o => String(o.android_info.certificate_hash).trim().toLowerCase());
+            if (keystoreSha1 && !registeredSha1s.includes(keystoreSha1)) {
+              console.warn("::warning::SHA-1 du keystore de signature (" + keystoreSha1 + ") absent de android/app/google-services.json (" + registeredSha1s.join(", ") + "). Ajoutez ce SHA-1 dans Firebase Console -> Parametres du projet -> Android (com.boutika) et mettez a jour google-services.json, sinon Google Sign-In renverra DEVELOPER_ERROR (10) sur Android.");
             }
             if (!oauth.some(o => o.client_type === 3 && o.client_id)) {
               console.error("::error::android/app/google-services.json ne contient pas le Web client OAuth (client_type 3 / default_web_client_id).");
@@ -120,7 +129,9 @@ jobs:
       - name: Construire le bundle web + vérifier compatibilité CSS Android
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
-        run: npm run build
+        run: |
+          npm run build
+          node scripts/verify-assets.mjs
 
       - name: Synchroniser Capacitor Android
         run: npx cap sync android
@@ -137,7 +148,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease
 
-      - name: Vérifier la signature APK (v1, v2, v3) avec apksigner
+      - name: Vérifier la signature APK (v1, v2, v3) et la taille réelle
         shell: bash
         run: |
           APK_PATH="android/app/build/outputs/apk/release/app-release.apk"
@@ -145,6 +156,7 @@ jobs:
             echo "::error::APK Release introuvable à $APK_PATH"
             exit 1
           fi
+          ls -lh "$APK_PATH"
           APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"

@@ -11,11 +11,12 @@ import {
   PackageCheck,
   ShieldCheck,
   Smartphone,
+  Store,
   TrendingUp,
   Wallet,
   X,
 } from 'lucide-react';
-import { BOUTIKA_HERO_IMAGE, formatFCFA } from '../../data/boutikaSeed';
+import { BOUTIKA_HERO_IMAGE, formatFCFA, resolveBoutikaImageUrl } from '../../data/boutikaSeed';
 import { PlanId, SubscriptionPlan } from '../../types/boutika';
 import { BoutikaLogo } from './BoutikaLogo';
 
@@ -76,6 +77,8 @@ export const PublicLanding: React.FC<Props> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [previewTab, setPreviewTab] = useState<'overview' | 'ai' | 'pos'>('overview');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const heroImageSrc = resolveBoutikaImageUrl(BOUTIKA_HERO_IMAGE);
 
   return (
     <div className="min-h-screen bg-[#F4F7FA] text-[#172B3A] overflow-x-hidden">
@@ -124,9 +127,10 @@ export const PublicLanding: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onStartAuth('register', 'decouverte')}
-              className="px-3 sm:px-4 py-2 sm:py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-4 py-2 sm:py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl transition-colors whitespace-nowrap shrink-0"
             >
-              Créer ma boutique
+              <span className="min-[380px]:hidden">Créer</span>
+              <span className="hidden min-[380px]:inline">Créer ma boutique</span>
             </button>
             <button
               type="button"
@@ -321,7 +325,7 @@ export const PublicLanding: React.FC<Props> = ({
                 </a>
               </div>
 
-              <div className="pt-6 border-t border-[#25476B] grid grid-cols-3 gap-4 text-xs text-[#D5E1EC]">
+              <div className="pt-6 border-t border-[#25476B] grid grid-cols-1 min-[400px]:grid-cols-3 gap-3 sm:gap-4 text-xs text-[#D5E1EC]">
                 <div>
                   <p className="font-mono text-base font-bold text-white tabular-nums">2 000 F CFA</p>
                   <p className="text-[#9DB4CA] mt-0.5">Formule Standard / mois</p>
@@ -339,12 +343,28 @@ export const PublicLanding: React.FC<Props> = ({
 
             <div className="lg:col-span-6">
               <div className="h-full min-h-[300px] lg:min-h-[440px] rounded-xl overflow-hidden border border-[#25476B] bg-[#102438] relative">
-                <img
-                  src={BOUTIKA_HERO_IMAGE}
-                  alt="Commerçante utilisant BOUTIKA-GESTION sur tablette dans sa boutique"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
+                {!heroImgFailed && heroImageSrc ? (
+                  <img
+                    src={heroImageSrc}
+                    alt="Commerçante utilisant BOUTIKA-GESTION sur tablette dans sa boutique"
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    onError={() => setHeroImgFailed(true)}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full min-h-[300px] lg:min-h-[440px] bg-gradient-to-br from-[#17324D] via-[#102438] to-[#0B1A2A] flex flex-col items-center justify-center p-8 pb-28 text-center">
+                    <div className="w-16 h-16 rounded-2xl border border-[#2864A5] bg-[#17324D] flex items-center justify-center mb-3 text-[#7FD4D7]">
+                      <Store className="w-8 h-8" />
+                    </div>
+                    <p className="text-sm font-display font-bold text-white">
+                      Tableau de bord BOUTIKA-GESTION
+                    </p>
+                    <p className="text-xs text-[#9DB4CA] mt-1 max-w-xs">
+                      Caisse, stocks, crédits clients et assistant commercial hors ligne et Cloud.
+                    </p>
+                  </div>
+                )}
                 <div
                   className="absolute inset-x-0 bottom-0 p-6"
                   style={{ backgroundColor: 'rgba(16, 36, 56, 0.90)' }}

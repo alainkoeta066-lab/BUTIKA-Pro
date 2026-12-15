@@ -16,15 +16,19 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { formatFCFA, slugifyBoutique } from '../../data/boutikaSeed';
-import {
+import type {
+  AiConversationThread,
+  AiUsageLogEntry,
   BoutikaClient,
   BoutikaExpense,
   BoutikaOrder,
   BoutikaProduct,
   BoutikaSale,
+  BoutiqueMemoryEntry,
   BoutiqueProfile,
   DigestLogEntry,
   DigestLogStatus,
+  LocalMerchantAccount,
   OwnerProfileRecord,
   PaymentMethodBF,
   PlanId,
@@ -34,13 +38,16 @@ import {
   SubscriptionPlan,
   SubscriptionRecord,
   SubscriptionStatus,
+  UnsupportedQuestionEntry,
 } from '../../types/boutika';
 import { BoutiqueEmblem } from './BoutikaLogo';
 import { BilanCenter } from './BilanCenter';
 import { DailyDigestPanel } from './DailyDigestPanel';
+import { LocalBackupRestorePanel, type RestoreBackupMode } from './LocalBackupRestorePanel';
 import { OwnerSecurityPanel } from './OwnerSecurityPanel';
 import { DateKey } from '../../utils/bilan';
 import type { BlankShopInput, ParseBackupResult } from '../../utils/backup';
+import type { FullEncryptedShopBundle } from '../../utils/encryptedBackup';
 import { DailyDigestSettings } from '../../utils/digestSchedule';
 import { calculateBoutiqueFinancials } from '../../utils/finance';
 import {
@@ -244,6 +251,7 @@ export const BoutiqueSettingsView: React.FC<{
   orders?: BoutikaOrder[];
   movements?: StockMovement[];
   clients?: BoutikaClient[];
+  memories?: BoutiqueMemoryEntry[];
   today: DateKey;
   digestSettings: DailyDigestSettings;
   digestLogs: DigestLogEntry[];
@@ -288,6 +296,16 @@ export const BoutiqueSettingsView: React.FC<{
   onStartBlankShop?: (input: Omit<BlankShopInput, 'today'>) => void;
   onExportBackup?: () => void;
   onRestoreBackup?: (rawJson: string) => ParseBackupResult;
+  localAccount?: LocalMerchantAccount | null;
+  lastBackupAt?: string | null;
+  conversations?: AiConversationThread[];
+  usageLogs?: AiUsageLogEntry[];
+  unsupportedQuestions?: UnsupportedQuestionEntry[];
+  onMarkBackupExported?: (exportedAtIso: string) => void;
+  onRestoreEncryptedBundle?: (
+    bundle: FullEncryptedShopBundle,
+    mode: RestoreBackupMode,
+  ) => Promise<{ ok: boolean; text: string }>;
   notificationPermission?: NormalizedPermissionState;
   onRequestNotificationPermission?: () => void;
 }> = ({
@@ -299,6 +317,7 @@ export const BoutiqueSettingsView: React.FC<{
   orders = [],
   movements = [],
   clients = [],
+  memories = [],
   today,
   digestSettings,
   digestLogs,
@@ -333,6 +352,13 @@ export const BoutiqueSettingsView: React.FC<{
   onStartBlankShop,
   onExportBackup,
   onRestoreBackup,
+  localAccount = null,
+  lastBackupAt = null,
+  conversations = [],
+  usageLogs = [],
+  unsupportedQuestions = [],
+  onMarkBackupExported,
+  onRestoreEncryptedBundle,
   notificationPermission,
   onRequestNotificationPermission,
 }) => {
@@ -433,11 +459,22 @@ export const BoutiqueSettingsView: React.FC<{
                     : 'Mode hors ligne actif : vos ventes locales seront synchronisées dès reconnexion.'}
                 </p>
               </>
+            ) : localAccount ? (
+              <>
+                <p className="font-semibold text-[#087E83] break-all">
+                  Compte téléphone local · {localAccount.phoneDisplay}
+                </p>
+                <p className="text-[#617282] leading-relaxed">
+                  Boutique enregistrée sur cet appareil (numéro utilisé comme identifiant local,
+                  sans vérification SMS). Sauvegardez régulièrement sur un autre support.
+                </p>
+              </>
             ) : (
               <>
                 <p className="font-semibold text-[#B7791F]">Compte Google non connecté</p>
                 <p className="text-[#617282] leading-relaxed">
-                  Les données sont stockées sur cet appareil. Connectez un compte Google pour activer la sauvegarde Cloud.
+                  Les données sont stockées sur cet appareil. Connectez un compte Google pour
+                  activer la sauvegarde Cloud ou exportez un fichier chiffré.
                 </p>
               </>
             )}
@@ -811,6 +848,52 @@ export const BoutiqueSettingsView: React.FC<{
         </section>
       )}
 
+      {onMarkBackupExported && onRestoreEncryptedBundle && (
+        <div className="lg:col-span-12">
+          <LocalBackupRestorePanel
+            bundleForExport={{
+              boutique,
+              subscription,
+              subscriptionPayments,
+              ownerProfile,
+              products,
+              movements,
+              sales,
+              orders,
+              clients,
+              expenses,
+              memories,
+              conversations,
+              usageLogs,
+              digestSettings,
+              digestLogs,
+              unsupportedQuestions,
+              accountMeta: localAccount
+                ? {
+                    phoneDisplay: localAccount.phoneDisplay,
+                    phoneE164: localAccount.phoneE164,
+                    countryDialCode: localAccount.countryDialCode,
+                    ownerName: localAccount.ownerName,
+                    boutiqueName: localAccount.boutiqueName,
+                    city: localAccount.city,
+                    createdAt: localAccount.createdAt,
+                    accountMode: 'local',
+                  }
+                : undefined,
+              exportedAt: new Date().toISOString(),
+            }}
+            lastBackupAt={lastBackupAt}
+            isCloudMode={isCloudMode}
+            cloudUserEmail={cloudUserEmail}
+            isOnline={isOnline}
+            onMarkBackupExported={onMarkBackupExported}
+            onRestoreEncryptedBundle={onRestoreEncryptedBundle}
+            onRestoreLegacyJson={onRestoreBackup}
+            onBackupLocalShopToCloud={onBackupLocalShopToCloud}
+          />
+        </div>
+      )}
+
       <div className="lg:col-span-12">
         <DailyDigestPanel
           boutique={boutique}
@@ -839,6 +922,7 @@ export const BoutiqueSettingsView: React.FC<{
           onStartBlankShop={onStartBlankShop}
           onExportBackup={onExportBackup}
           onRestoreBackup={onRestoreBackup}
+          hideLegacyBackupSection={Boolean(onMarkBackupExported && onRestoreEncryptedBundle)}
           notificationPermission={notificationPermission}
           onRequestNotificationPermission={onRequestNotificationPermission}
         />
