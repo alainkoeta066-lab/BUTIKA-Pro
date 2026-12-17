@@ -95,6 +95,7 @@ function isNativeWebViewWithoutApiBase(url: string): boolean {
 }
 
 async function getCurrentOwnerIdToken(forceRefresh = false): Promise<string | null> {
+  if (!auth) return null;
   if (typeof (auth as { authStateReady?: () => Promise<void> }).authStateReady === 'function') {
     try {
       await (auth as { authStateReady: () => Promise<void> }).authStateReady();
@@ -103,7 +104,7 @@ async function getCurrentOwnerIdToken(forceRefresh = false): Promise<string | nu
     }
   }
   const user = auth.currentUser;
-  if (!user) return null;
+  if (!user || typeof user.getIdToken !== 'function') return null;
   try {
     return await user.getIdToken(forceRefresh);
   } catch {

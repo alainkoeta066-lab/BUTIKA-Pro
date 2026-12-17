@@ -115,9 +115,77 @@ function unwrapAtLayerBlocks(css: string): string {
   return result;
 }
 
+function expandFourSideProperty(
+  prefix: string,
+  props: [string, string, string, string],
+  rawVal: string,
+): string {
+  const tokens = splitCssWhitespaceTokens(rawVal.trim());
+  const top = tokens[0] || '0';
+  const right = tokens[1] ?? top;
+  const bottom = tokens[2] ?? top;
+  const left = tokens[3] ?? right;
+  return `${prefix}${props[0]}:${top};${props[1]}:${right};${props[2]}:${bottom};${props[3]}:${left}`;
+}
+
+function expandTwoSideProperty(
+  prefix: string,
+  firstProp: string,
+  secondProp: string,
+  rawVal: string,
+): string {
+  const tokens = splitCssWhitespaceTokens(rawVal.trim());
+  const first = tokens[0] || '0';
+  const second = tokens[1] ?? first;
+  return `${prefix}${firstProp}:${first};${secondProp}:${second}`;
+}
+
 function patchCssForOlderAndroidWebView(css: string): string {
   const unlayered = unwrapAtLayerBlocks(css);
   return unlayered
+    .replace(/button,input:where\(\[type=button\],\[type=reset\],\[type=submit\]\)/g, 'button,input[type=button],input[type=reset],input[type=submit]')
+    .replace(/abbr:where\(\[title\]\)/g, 'abbr[title]')
+    .replace(/:where\(select:is\(\[multiple\],\[size\]\)\)/g, 'select[multiple],select[size]')
+    .replace(/(^|[{;])\s*appearance\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) => {
+      const val = rawVal.trim();
+      return `${prefix}-webkit-appearance:${val};appearance:${val}`;
+    })
+    .replace(/(^|[{;])\s*inset\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandFourSideProperty(prefix, ['top', 'right', 'bottom', 'left'], rawVal),
+    )
+    .replace(/(^|[{;])\s*inset-inline\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandTwoSideProperty(prefix, 'left', 'right', rawVal),
+    )
+    .replace(/(^|[{;])\s*inset-block\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandTwoSideProperty(prefix, 'top', 'bottom', rawVal),
+    )
+    .replace(/(^|[{;])\s*padding-inline\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandTwoSideProperty(prefix, 'padding-left', 'padding-right', rawVal),
+    )
+    .replace(/(^|[{;])\s*padding-block\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandTwoSideProperty(prefix, 'padding-top', 'padding-bottom', rawVal),
+    )
+    .replace(/(^|[{;])\s*margin-inline\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandTwoSideProperty(prefix, 'margin-left', 'margin-right', rawVal),
+    )
+    .replace(/(^|[{;])\s*margin-block\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandTwoSideProperty(prefix, 'margin-top', 'margin-bottom', rawVal),
+    )
+    .replace(/(^|[{;])\s*margin-inline-start\s*:/g, '$1margin-left:')
+    .replace(/(^|[{;])\s*margin-inline-end\s*:/g, '$1margin-right:')
+    .replace(/(^|[{;])\s*padding-inline-start\s*:/g, '$1padding-left:')
+    .replace(/(^|[{;])\s*padding-inline-end\s*:/g, '$1padding-right:')
+    .replace(/(^|[{;])\s*border-block-style\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandTwoSideProperty(prefix, 'border-top-style', 'border-bottom-style', rawVal),
+    )
+    .replace(/(^|[{;])\s*border-block-width\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandTwoSideProperty(prefix, 'border-top-width', 'border-bottom-width', rawVal),
+    )
+    .replace(/(^|[{;])\s*border-inline-style\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
+      expandTwoSideProperty(prefix, 'border-left-style', 'border-right-style', rawVal),
+    )
+    .replace(/(^|[{;])\s*border-inline-start-width\s*:/g, '$1border-left-width:')
+    .replace(/(^|[{;])\s*border-inline-end-width\s*:/g, '$1border-right-width:')
     .replace(/(^|[{;])\s*translate\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) => {
       const val = rawVal.trim();
       if (val === 'none') {

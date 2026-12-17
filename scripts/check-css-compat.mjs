@@ -13,6 +13,13 @@ const FORBIDDEN_PATTERNS = [
   { label: '@layer', regex: /@layer\b/g },
   { label: 'propriété translate:', regex: /(?:^|[{;])\s*translate\s*:/g },
   { label: 'propriété rotate:', regex: /(?:^|[{;])\s*rotate\s*:/g },
+  { label: 'propriété inset:', regex: /(?:^|[{;])\s*inset\s*:/g },
+  { label: 'propriété inset-inline:', regex: /(?:^|[{;])\s*inset-inline\s*:/g },
+  { label: 'propriété inset-block:', regex: /(?:^|[{;])\s*inset-block\s*:/g },
+  { label: 'propriété padding-inline:', regex: /(?:^|[{;])\s*padding-inline\s*:/g },
+  { label: 'propriété padding-block:', regex: /(?:^|[{;])\s*padding-block\s*:/g },
+  { label: 'propriété margin-inline:', regex: /(?:^|[{;])\s*margin-inline\s*:/g },
+  { label: 'propriété margin-block:', regex: /(?:^|[{;])\s*margin-block\s*:/g },
 ];
 
 if (!fs.existsSync(ASSETS_DIR)) {
@@ -52,4 +59,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log(`[check-css-compat] OK : ${cssFiles.length} fichier(s) CSS vérifié(s), aucune syntaxe incompatible (oklch, dvh/svh/lvh, :has, ${AT_CONTAINER}, @layer, translate:, rotate:).`);
+console.log(`[check-css-compat] OK : ${cssFiles.length} fichier(s) CSS vérifié(s), aucune syntaxe incompatible (oklch, dvh/svh/lvh, :has, ${AT_CONTAINER}, @layer, translate:, rotate:, inset, padding/margin-inline/block).`);

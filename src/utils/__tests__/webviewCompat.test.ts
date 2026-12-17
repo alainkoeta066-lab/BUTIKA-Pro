@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseChromeMajor } from '../webviewCompat';
 
 describe('webviewCompat — parseChromeMajor', () => {
@@ -16,5 +16,29 @@ describe('webviewCompat — parseChromeMajor', () => {
 
   it('renvoie null pour une chaîne vide', () => {
     expect(parseChromeMajor('')).toBeNull();
+  });
+
+  it('initialise src/firebase.ts et adminSecurityApi.ts sans planter même sans indexedDB/BroadcastChannel', async () => {
+    vi.resetModules();
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      location: { protocol: 'capacitor:', origin: 'capacitor://localhost' },
+    };
+    try {
+      const firebaseMod = await import('../../firebase');
+      expect(firebaseMod.auth).toBeDefined();
+      expect(firebaseMod.db).toBeDefined();
+      const adminApi = await import('../../services/adminSecurityApi');
+      const res = await adminApi.verifyServerAdminRole();
+      expect(res.ok).toBe(false);
+      expect(res.code).toBe('API_BASE_URL_MISSING');
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
+      }
+      vi.resetModules();
+    }
   });
 });

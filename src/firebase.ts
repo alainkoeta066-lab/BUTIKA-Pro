@@ -9,6 +9,8 @@ import {
   GoogleAuthProvider,
   indexedDBLocalPersistence,
   initializeAuth,
+  inMemoryPersistence,
+  type Persistence,
 } from 'firebase/auth';
 import {
   doc,
@@ -26,36 +28,141 @@ export const SUPER_ADMIN_EMAIL = 'alainkoeta066@gmail.com';
 
 const app = initializeApp(firebaseConfig);
 
-function createFirestoreInstance(): Firestore {
+let firestoreInitError: string | null = null;
+
+export function isFirestoreServiceAvailable(): boolean {
+  return firestoreInitError === null;
+}
+
+export function getFirestoreInitError(): string | null {
+  return firestoreInitError;
+}
+
+function canUseIndexedDb(): boolean {
   try {
-    return initializeFirestore(
-      app,
-      {
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
-        experimentalAutoDetectLongPolling: true,
-      },
-      firebaseConfig.firestoreDatabaseId,
-    );
+    return typeof indexedDB !== 'undefined' && indexedDB !== null;
   } catch {
+    return false;
+  }
+}
+
+function canUseBroadcastChannel(): boolean {
+  try {
+    return typeof BroadcastChannel === 'function';
+  } catch {
+    return false;
+  }
+}
+
+function canUseWebStorage(kind: 'localStorage' | 'sessionStorage'): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    const storage = window[kind];
+    if (!storage || typeof storage.setItem !== 'function') return false;
+    const probeKey = '__btk_storage_probe__';
+    storage.setItem(probeKey, '1');
+    storage.removeItem(probeKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function createFirestoreInstance(): Firestore {
+  const databaseId = firebaseConfig.firestoreDatabaseId;
+  const hasIdb = canUseIndexedDb();
+  const hasBc = canUseBroadcastChannel();
+
+  if (hasIdb && hasBc) {
     try {
       return initializeFirestore(
         app,
         {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
           experimentalAutoDetectLongPolling: true,
         },
-        firebaseConfig.firestoreDatabaseId,
+        databaseId,
       );
     } catch {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      // Poursuit vers la persistance mono-onglet (WebView Android ancienne sans BroadcastChannel)
+    }
+  }
+
+  if (hasIdb) {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          localCache: persistentLocalCache({}),
+          experimentalAutoDetectLongPolling: true,
+        },
+        databaseId,
+      );
+    } catch {
+      // Poursuit vers le cache mémoire
+    }
+  }
+
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+      },
+      databaseId,
+    );
+  } catch {
+    try {
+      return getFirestore(app, databaseId);
+    } catch {
+      try {
+        return getFirestore(app);
+      } catch (fallbackErr) {
+        firestoreInitError =
+          fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+        if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+          console.warn(
+            '[firebase] Service Firestore indisponible dans cet environnement, bascule en mode dégradé :',
+            firestoreInitError,
+          );
+        }
+        return {} as Firestore;
+      }
     }
   }
 }
 
+function buildRuntimeAuthPersistences(isNative: boolean): Persistence[] {
+  const candidates: Persistence[] = [];
+  const hasLocal = canUseWebStorage('localStorage');
+  const hasIdb = canUseIndexedDb();
+  const hasSession = canUseWebStorage('sessionStorage');
+
+  if (isNative) {
+    if (hasLocal) candidates.push(browserLocalPersistence);
+    if (hasIdb) candidates.push(indexedDBLocalPersistence);
+    if (hasSession) candidates.push(browserSessionPersistence);
+  } else {
+    if (hasIdb) candidates.push(indexedDBLocalPersistence);
+    if (hasLocal) candidates.push(browserLocalPersistence);
+    if (hasSession) candidates.push(browserSessionPersistence);
+  }
+
+  if (candidates.length === 0) {
+    candidates.push(inMemoryPersistence);
+  }
+  return candidates;
+}
+
 function createAuthInstance(): Auth {
-  if (typeof window === 'undefined') {
-    return getAuth(app);
+  if (typeof window === 'undefined' || typeof document === 'undefined' || typeof navigator === 'undefined') {
+    try {
+      return getAuth(app);
+    } catch {
+      return {} as Auth;
+    }
   }
   let isNative = false;
   try {
@@ -63,28 +170,23 @@ function createAuthInstance(): Auth {
   } catch {
     isNative = false;
   }
+  const persistence = buildRuntimeAuthPersistences(isNative);
   try {
     return initializeAuth(
       app,
       isNative
-        ? {
-            persistence: [
-              browserLocalPersistence,
-              indexedDBLocalPersistence,
-              browserSessionPersistence,
-            ],
-          }
+        ? { persistence }
         : {
-            persistence: [
-              indexedDBLocalPersistence,
-              browserLocalPersistence,
-              browserSessionPersistence,
-            ],
+            persistence,
             popupRedirectResolver: browserPopupRedirectResolver,
           },
     );
   } catch {
-    return getAuth(app);
+    try {
+      return getAuth(app);
+    } catch {
+      return {} as Auth;
+    }
   }
 }
 
