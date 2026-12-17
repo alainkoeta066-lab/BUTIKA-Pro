@@ -73,6 +73,7 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppUpdateModal } from './components/boutika/AppUpdateModal';
 import { ExitLockModal } from './components/boutika/ExitLockModal';
+import { type DirectTransferPanelProps } from './components/boutika/DirectShopTransferPanel';
 import { type RestoreBackupMode } from './components/boutika/LocalBackupRestorePanel';
 import { type DigestReadyBannerData } from './components/boutika/MerchantShell';
 import {
@@ -2464,6 +2465,45 @@ export default function App() {
     [applyIsolatedShopToReactState, refreshLocalAccountsSummary, enterMerchantSurface],
   );
 
+  const handleDirectShopReceived = useCallback<
+    DirectTransferPanelProps['onDirectShopReceived']
+  >(
+    async ({ shop, localAccessCredentials }) => {
+      if (localAccessCredentials) {
+        const attached = await registerOrAttachLocalAccountForRestoredShop({
+          shop,
+          phoneRaw: localAccessCredentials.phoneRaw,
+          countryDialCode: localAccessCredentials.countryDialCode,
+          pin: localAccessCredentials.pin,
+          pinConfirm: localAccessCredentials.pinConfirm,
+        });
+        if (!attached.ok) {
+          return { ok: false, error: attached.error };
+        }
+        safeRemove(LOCAL_SHOP_STORAGE_KEY);
+        safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
+        applyIsolatedShopToReactState(attached.shop, attached.account);
+        await refreshLocalAccountsSummary();
+        enterMerchantSurface('local', true);
+        return { ok: true };
+      }
+
+      await saveIsolatedShop(shop);
+      safeRemove(LOCAL_SHOP_STORAGE_KEY);
+      safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
+      applyIsolatedShopToReactState(shop, localAccount);
+      await refreshLocalAccountsSummary();
+      enterMerchantSurface('local', true);
+      return { ok: true };
+    },
+    [
+      localAccount,
+      applyIsolatedShopToReactState,
+      refreshLocalAccountsSummary,
+      enterMerchantSurface,
+    ],
+  );
+
   const handleMarkBackupExported = useCallback(
     (exportedAtIso: string) => {
       setLastBackupAt(exportedAtIso);
@@ -4033,6 +4073,7 @@ export default function App() {
             onCreateLocalPhoneAccount={handleCreateLocalPhoneAccount}
             onLoginLocalPhoneAccount={handleLoginLocalPhoneAccount}
             onRestoreLocalAccountFromBackup={handleRestoreLocalAccountFromBackup}
+            onDirectShopReceived={handleDirectShopReceived}
           />
         </Suspense>
       )}
@@ -4268,6 +4309,10 @@ export default function App() {
             unsupportedQuestions={isCloudAdmin ? adminCloud.unsupportedQuestions : unsupportedQuestions}
             onMarkBackupExported={handleMarkBackupExported}
             onRestoreEncryptedBundle={handleRestoreEncryptedBundle}
+            onDirectShopReceived={handleDirectShopReceived}
+            onRequestGoogleReconnect={() => {
+              void handleGoogleSignIn();
+            }}
             onStartBlankShop={handleStartBlankShop}
             onExportBackup={handleExportBackup}
             onRestoreBackup={handleRestoreBackup}

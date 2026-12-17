@@ -46,3 +46,16 @@ Ce document définit la trajectoire technique propre pour distribuer **BOUTIKA-G
 1. Initialiser `src-tauri/` (`npx @tauri-apps/cli init`) en pointant `frontendDist` vers `../dist` et `beforeBuildCommand` vers `npm run build`.
 2. Ajouter un workflow GitHub Actions dédié `.github/workflows/windows-exe.yml` sur runner `windows-latest` produisant le setup NSIS `.exe`.
 3. Tester sur Windows 10 (1809+) et Windows 11 : mode hors ligne, création compte `+226` + PIN, export/import `.boutika`, impression PDF A4/ticket et mise à jour sans perte de données.
+
+---
+
+## 4. Compatibilité du transfert direct hors ligne (`Android <-> Windows .exe`)
+
+Le module de transfert direct (`src/utils/directTransferProtocol.ts` + `src/services/directTransferTransport.ts`) sépare strictement le protocole métier du transport physique afin d'assurer les échanges **`Android <-> Android`**, **`Android <-> Windows`**, **`Windows <-> Android`** et **`Windows <-> Windows`** :
+
+1. **Enveloppe & snapshot versionnés partagés** :
+   - Format `boutika-direct-transfer` (`formatVersion: 2`, compatible avec les sauvegardes `.boutika` `ENCRYPTED_BACKUP_VERSION = 2`), contenant `boutiqueId`, produits, mouvements de stock, ventes, commandes, clients, crédits, dépenses, mémoire boutique et vérifications SHA-256 / intégrité relationnelle.
+   - Aucun hash PIN, sel, ni jeton Firebase/Google OAuth n'est jamais inclus dans le transfert.
+2. **Adaptateur transport Tauri Windows (`.exe`) futur** :
+   - Sous Tauri 2, il suffira d'implémenter l'interface `DirectTransferTransportAdapter` via commandes IPC Rust (`mdns-sd` sur `_boutika._tcp.` + socket TCP local chiffré de bout en bout en **AES-256-GCM** avec code temporaire + QR code).
+   - En cas d'absence de réseau Wi-Fi local commun entre un téléphone Android et un PC Windows, l'export/import chiffré **`.boutika`** reste immédiatement utilisable par câble USB ou clé USB sans aucune connexion Internet.

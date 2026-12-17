@@ -44,6 +44,10 @@ import { BoutiqueEmblem } from './BoutikaLogo';
 import { BilanCenter } from './BilanCenter';
 import { DailyDigestPanel } from './DailyDigestPanel';
 import { LocalBackupRestorePanel, type RestoreBackupMode } from './LocalBackupRestorePanel';
+import {
+  DirectShopTransferPanel,
+  type DirectTransferPanelProps,
+} from './DirectShopTransferPanel';
 import { OwnerSecurityPanel } from './OwnerSecurityPanel';
 import { DateKey } from '../../utils/bilan';
 import type { BlankShopInput, ParseBackupResult } from '../../utils/backup';
@@ -306,6 +310,8 @@ export const BoutiqueSettingsView: React.FC<{
     bundle: FullEncryptedShopBundle,
     mode: RestoreBackupMode,
   ) => Promise<{ ok: boolean; text: string }>;
+  onDirectShopReceived?: DirectTransferPanelProps['onDirectShopReceived'];
+  onRequestGoogleReconnect?: () => void;
   notificationPermission?: NormalizedPermissionState;
   onRequestNotificationPermission?: () => void;
 }> = ({
@@ -359,6 +365,8 @@ export const BoutiqueSettingsView: React.FC<{
   unsupportedQuestions = [],
   onMarkBackupExported,
   onRestoreEncryptedBundle,
+  onDirectShopReceived,
+  onRequestGoogleReconnect,
   notificationPermission,
   onRequestNotificationPermission,
 }) => {
@@ -846,6 +854,51 @@ export const BoutiqueSettingsView: React.FC<{
             </TrustCallout>
           )}
         </section>
+      )}
+
+      {onDirectShopReceived && (
+        <div className="lg:col-span-12">
+          <DirectShopTransferPanel
+            context="settings"
+            activeShop={{
+              boutiqueId: boutique.id,
+              accountId: localAccount?.accountId ?? null,
+              accountMode: boutique.accountMode ?? (isCloudMode ? 'google' : 'local'),
+              boutique,
+              subscription,
+              subscriptionPayments,
+              ownerProfile,
+              products,
+              movements,
+              sales,
+              orders,
+              clients,
+              expenses,
+              memories,
+              conversations,
+              usageLogs,
+              digestSettings,
+              digestLogs,
+              unsupportedQuestions,
+              shopLock: shopLockConfig ?? {
+                enabled: false,
+                locked: false,
+                askOnExit: false,
+                pinHash: null,
+                pinSalt: null,
+                updatedAt: today,
+              },
+              lastBackupAt,
+              updatedAt: new Date().toISOString(),
+            }}
+            localAccount={localAccount}
+            shopLockConfig={shopLockConfig}
+            isCloudMode={isCloudMode}
+            isOnline={isOnline}
+            onDirectShopReceived={onDirectShopReceived}
+            onRequestGoogleReconnect={onRequestGoogleReconnect}
+          />
+        </div>
       )}
 
       {onMarkBackupExported && onRestoreEncryptedBundle && (

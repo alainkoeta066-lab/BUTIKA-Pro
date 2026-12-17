@@ -66,6 +66,7 @@ import {
   UnsupportedQuestionEntry,
 } from '../../types/boutika';
 import type { FullEncryptedShopBundle } from '../../utils/encryptedBackup';
+import type { DirectTransferPanelProps } from './DirectShopTransferPanel';
 import type { RestoreBackupMode } from './LocalBackupRestorePanel';
 import { BoutikaLogo, BoutiqueEmblem } from './BoutikaLogo';
 import { DashboardStats } from './DashboardStats';
@@ -234,6 +235,8 @@ interface Props {
     bundle: FullEncryptedShopBundle,
     mode: RestoreBackupMode,
   ) => Promise<{ ok: boolean; text: string }>;
+  onDirectShopReceived?: DirectTransferPanelProps['onDirectShopReceived'];
+  onRequestGoogleReconnect?: () => void;
   onStartBlankShop?: (input: Omit<BlankShopInput, 'today'>) => void;
   onExportBackup?: () => void;
   onRestoreBackup?: (rawJson: string) => ParseBackupResult;
@@ -982,6 +985,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   unsupportedQuestions={props.unsupportedQuestions}
                   onMarkBackupExported={props.onMarkBackupExported}
                   onRestoreEncryptedBundle={props.onRestoreEncryptedBundle}
+                  onDirectShopReceived={props.onDirectShopReceived}
+                  onRequestGoogleReconnect={props.onRequestGoogleReconnect}
                   notificationPermission={props.notificationPermission}
                   onRequestNotificationPermission={props.onRequestNotificationPermission}
                 />

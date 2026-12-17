@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   Check,
   CheckCircle2,
   Cloud,
@@ -44,6 +45,10 @@ import {
   inspectBackupFileContent,
   type FullEncryptedShopBundle,
 } from '../../utils/encryptedBackup';
+import {
+  DirectShopTransferPanel,
+  type DirectTransferPanelProps,
+} from './DirectShopTransferPanel';
 
 import {
   clearPendingGoogleAuthDraft,
@@ -115,6 +120,7 @@ interface Props {
     pin: string;
     pinConfirm: string;
   }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  onDirectShopReceived?: DirectTransferPanelProps['onDirectShopReceived'];
 }
 
 const ALL_PAYMENT_OPTIONS: PaymentMethodBF[] = [
@@ -148,6 +154,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   onCreateLocalPhoneAccount,
   onLoginLocalPhoneAccount,
   onRestoreLocalAccountFromBackup,
+  onDirectShopReceived,
 }) => {
   const isCloudSignedIn = Boolean(cloudUserEmail);
   const [initialDraft] = useState<PendingGoogleAuthDraft | null>(() => loadPendingGoogleAuthDraft());
@@ -227,8 +234,9 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   const [localAuthError, setLocalAuthError] = useState<string | null>(null);
   const [showAuthDiagDetails, setShowAuthDiagDetails] = useState(false);
 
-  // Récupération de sauvegarde chiffrée depuis l'écran de connexion (nouvel appareil / perte)
+  // Récupération de sauvegarde chiffrée ou transfert direct depuis l'écran de connexion
   const [showBackupRecovery, setShowBackupRecovery] = useState(false);
+  const [showDirectTransferReceive, setShowDirectTransferReceive] = useState(false);
   const restoreBackupFileRef = useRef<HTMLInputElement>(null);
   const [recoveryRawFile, setRecoveryRawFile] = useState<{
     fileName: string;
@@ -993,22 +1001,40 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                           </button>
                         </form>
 
-                        {onRestoreLocalAccountFromBackup && (
-                          <div className="pt-3 border-t border-[#E1E8EF] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                        {(onRestoreLocalAccountFromBackup || onDirectShopReceived) && (
+                          <div className="pt-3 border-t border-[#E1E8EF] flex flex-col gap-2 text-xs">
                             <span className="text-[#617282]">
                               Nouveau téléphone ou données effacées ?
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowBackupRecovery(true);
-                                setRecoveryError(null);
-                              }}
-                              className="inline-flex items-center gap-1.5 font-semibold text-[#2864A5] hover:underline py-1"
-                            >
-                              <FileKey2 className="w-3.5 h-3.5" />
-                              <span>Récupérer depuis un fichier chiffré (.boutika)</span>
-                            </button>
+                            <div className="flex flex-wrap gap-3">
+                              {onDirectShopReceived && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowDirectTransferReceive(true);
+                                    setShowBackupRecovery(false);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 font-semibold text-[#087E83] hover:underline py-1"
+                                >
+                                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                                  <span>Recevoir depuis mon ancien téléphone (sans Internet)</span>
+                                </button>
+                              )}
+                              {onRestoreLocalAccountFromBackup && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowBackupRecovery(true);
+                                    setShowDirectTransferReceive(false);
+                                    setRecoveryError(null);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 font-semibold text-[#2864A5] hover:underline py-1"
+                                >
+                                  <FileKey2 className="w-3.5 h-3.5" />
+                                  <span>Récupérer depuis un fichier chiffré (.boutika)</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
                         )}
                       </>
@@ -1781,17 +1807,36 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       )}
                     </button>
 
-                    <div className="pt-1 text-center">
+                    <div className="pt-1 text-center space-y-1.5">
                       <button
                         type="button"
                         onClick={() => switchToPhoneMethod('register')}
-                        className="text-xs font-medium text-[#087E83] hover:underline py-1"
+                        className="text-xs font-medium text-[#087E83] hover:underline py-1 block w-full"
                       >
                         Pas de compte Gmail ou problème Google ? Créer avec mon numéro (+ PIN) →
                       </button>
+                      {onDirectShopReceived && (
+                        <button
+                          type="button"
+                          onClick={() => setShowDirectTransferReceive(true)}
+                          className="text-xs font-semibold text-[#2864A5] hover:underline py-1 inline-flex items-center justify-center gap-1.5"
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                          <span>Déjà une boutique sur un ancien téléphone ? Recevoir ici →</span>
+                        </button>
+                      )}
                     </div>
                   </form>
                 </>
+              )}
+              {showDirectTransferReceive && onDirectShopReceived && (
+                <div className="pt-4 border-t border-[#E1E8EF]">
+                  <DirectShopTransferPanel
+                    context="onboarding_receive"
+                    onDirectShopReceived={onDirectShopReceived}
+                    onCancel={() => setShowDirectTransferReceive(false)}
+                  />
+                </div>
               )}
             </div>
 
