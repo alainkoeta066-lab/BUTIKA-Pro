@@ -28,7 +28,7 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
-      - name: Décoder le keystore fixe (identique à Release pour éviter tout conflit de mise à jour)
+      - name: Décoder le keystore fixe (identique à Release si configuré)
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -37,8 +37,8 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "::error::Secrets de signature manquants. Pour éviter l'erreur Android 'Le package est en conflit avec la version existante', tous les APK doivent être signés avec le même keystore (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
-            exit 1
+            echo "::warning::Secrets ANDROID_KEYSTORE_* absents : compilation Debug avec la clé debug Android par défaut. Configurez ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS et ANDROID_KEY_PASSWORD pour signer Debug et Release avec le même keystore."
+            exit 0
           fi
           KEYSTORE_PATH="${{ runner.temp }}/boutika-signing.jks"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
@@ -98,6 +98,9 @@ jobs:
       - name: Installer les dépendances npm
         run: npm ci
 
+      - name: Vérifier le typage TypeScript
+        run: npm run lint
+
       - name: Exécuter les tests unitaires
         run: npm test
 
@@ -126,7 +129,7 @@ jobs:
         run: |
           APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
           ls -lh "$APK_PATH"
-          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+          APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
           fi
