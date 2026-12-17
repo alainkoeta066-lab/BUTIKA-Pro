@@ -2469,6 +2469,13 @@ export default function App() {
     DirectTransferPanelProps['onDirectShopReceived']
   >(
     async ({ shop, localAccessCredentials }) => {
+      if (isCloudMerchantActive) {
+        // Passer d'abord l'entrée en local pour éviter qu'un retour onAuthStateChanged(null) renvoie vers l'écran d'authentification
+        enterMerchantSurface('local', true);
+        setMerchantCloud(emptyMerchantCloudState());
+        await signOutCloud().catch(() => {});
+      }
+
       if (localAccessCredentials) {
         const attached = await registerOrAttachLocalAccountForRestoredShop({
           shop,
@@ -2485,18 +2492,61 @@ export default function App() {
         applyIsolatedShopToReactState(attached.shop, attached.account);
         await refreshLocalAccountsSummary();
         enterMerchantSurface('local', true);
+        setMerchantSection('dashboard');
         return { ok: true };
       }
 
-      await saveIsolatedShop(shop);
-      safeRemove(LOCAL_SHOP_STORAGE_KEY);
+      const matchingLocalAccount =
+        localAccount && localAccount.boutiqueId === shop.boutiqueId ? localAccount : null;
+      const shopToSave: PersistedIsolatedShop = matchingLocalAccount
+        ? {
+            ...shop,
+            accountId: matchingLocalAccount.accountId,
+            boutique: {
+              ...shop.boutique,
+              ownerAccountId: matchingLocalAccount.accountId,
+            },
+          }
+        : {
+            ...shop,
+            accountId: null,
+            boutique: {
+              ...shop.boutique,
+              ownerAccountId: undefined,
+            },
+          };
+
+      await saveIsolatedShop(shopToSave);
+      if (!matchingLocalAccount) {
+        await signOutLocalAccountSession();
+        safeSave(LOCAL_SHOP_STORAGE_KEY, {
+          sales: shopToSave.sales,
+          expenses: shopToSave.expenses,
+          products: shopToSave.products,
+          movements: shopToSave.movements,
+          orders: shopToSave.orders,
+          clients: shopToSave.clients,
+          memories: shopToSave.memories,
+          digestSettings: shopToSave.digestSettings,
+          digestLogs: shopToSave.digestLogs.slice(0, 10),
+          ownerProfile: shopToSave.ownerProfile,
+          boutique: shopToSave.boutique,
+          subscription: shopToSave.subscription,
+          subscriptionPayments: shopToSave.subscriptionPayments,
+          unsupportedQuestions: shopToSave.unsupportedQuestions.slice(0, 30),
+        } satisfies PersistedLocalState);
+      } else {
+        safeRemove(LOCAL_SHOP_STORAGE_KEY);
+      }
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
-      applyIsolatedShopToReactState(shop, localAccount);
+      applyIsolatedShopToReactState(shopToSave, matchingLocalAccount);
       await refreshLocalAccountsSummary();
       enterMerchantSurface('local', true);
+      setMerchantSection('dashboard');
       return { ok: true };
     },
     [
+      isCloudMerchantActive,
       localAccount,
       applyIsolatedShopToReactState,
       refreshLocalAccountsSummary,

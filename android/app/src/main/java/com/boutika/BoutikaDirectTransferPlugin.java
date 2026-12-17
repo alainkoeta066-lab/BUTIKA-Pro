@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothServerSocket;
 import android.bluetooth.BluetoothSocket;
 import android.content.BroadcastReceiver;
@@ -17,9 +18,9 @@ import android.net.wifi.WifiManager;
 import android.net.wifi.p2p.WifiP2pConfig;
 import android.net.wifi.p2p.WifiP2pDevice;
 import android.net.wifi.p2p.WifiP2pDeviceList;
-import android.net.wifi.p2p.WifiP2pGroup;
 import android.net.wifi.p2p.WifiP2pInfo;
 import android.net.wifi.p2p.WifiP2pManager;
+import android.net.wifi.p2p.WpsInfo;
 import android.os.Build;
 import android.os.Looper;
 import android.os.StatFs;
@@ -48,14 +49,18 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 @CapacitorPlugin(
     name = "BoutikaDirectTransfer",
     permissions = {
         @Permission(alias = "wifiP2pLegacy", strings = {Manifest.permission.ACCESS_FINE_LOCATION}),
         @Permission(alias = "nearbyWifi", strings = {"android.permission.NEARBY_WIFI_DEVICES"}),
+        @Permission(alias = "camera", strings = {Manifest.permission.CAMERA}),
         @Permission(alias = "bluetoothLegacy", strings = {
             Manifest.permission.BLUETOOTH,
             Manifest.permission.BLUETOOTH_ADMIN
@@ -74,11 +79,13 @@ public class BoutikaDirectTransferPlugin extends Plugin {
     private static final String BT_SERVICE_NAME = "BoutikaDirectTransfer";
 
     private final ExecutorService executor = Executors.newCachedThreadPool();
+    private final Object ioLock = new Object();
 
     private ServerSocket tcpServerSocket;
     private Socket activeTcpSocket;
     private BluetoothServerSocket btServerSocket;
     private BluetoothSocket activeBtSocket;
+    private volatile DataInputStream activeIn;
     private DataOutputStream activeOut;
     private volatile boolean hostingActive = false;
     private volatile boolean connected = false;
@@ -94,6 +101,12 @@ public class BoutikaDirectTransferPlugin extends Plugin {
 
     private final List<JSObject> discoveredPeers = new ArrayList<>();
 
+    private BluetoothAdapter getBluetoothAdapter() {
+        BluetoothManager bm =
+            (BluetoothManager) getContext().getSystemService(Context.BLUETOOTH_SERVICE);
+        return bm != null ? bm.getAdapter() : null;
+    }
+
     @Override
     public void load() {
         Context ctx = getContext();
@@ -104,6 +117,7 @@ public class BoutikaDirectTransferPlugin extends Plugin {
         }
     }
 
+    @SuppressLint("MissingPermission")
     @PluginMethod
     public void getCapabilities(PluginCall call) {
         Context ctx = getContext();
@@ -112,9 +126,15 @@ public class BoutikaDirectTransferPlugin extends Plugin {
             p2pManager != null && pm.hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT);
         WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         boolean wifiEnabled = wm != null && wm.isWifiEnabled();
-        BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter bt = getBluetoothAdapter();
         boolean btSupported = bt != null && pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH);
-        boolean btEnabled = bt != null && bt.isEnabled();
+        boolean btEnabled = false;
+        if (bt != null) {
+            try {
+                btEnabled = bt.isEnabled();
+            } catch (SecurityException ignored) {
+            }
+        }
 
         JSObject res = new JSObject();
         res.put("wifiDirectSupported", wifiDirect);
@@ -179,6 +199,24 @@ public class BoutikaDirectTransferPlugin extends Plugin {
         );
     }
 
+    @PluginMethod
+    public void requestCameraPermission(PluginCall call) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) {
+            JSObject ok = new JSObject();
+            ok.put("granted", true);
+            call.resolve(ok);
+            return;
+        }
+        requestPermissionForAlias("camera", call, "onCameraPermissionResult");
+    }
+
+    @PermissionCallback
+    private void onCameraPermissionResult(PluginCall call) {
+        JSObject res = new JSObject();
+        res.put("granted", getPermissionState("camera") == PermissionState.GRANTED);
+        call.resolve(res);
+    }
+
     @PermissionCallback
     private void onTransferPermissionsResult(PluginCall call) {
         List<String> missing = new ArrayList<>();
@@ -220,12 +258,23 @@ public class BoutikaDirectTransferPlugin extends Plugin {
 
                 // 1. Démarrer groupe Wi-Fi Direct si disponible (hors ligne sans routeur)
                 if (p2pManager != null && p2pChannel != null) {
+                    registerP2pReceiver();
                     try {
-                        p2pManager.createGroup(p2pChannel, new WifiP2pManager.ActionListener() {
+                        p2pManager.removeGroup(p2pChannel, new WifiP2pManager.ActionListener() {
                             @Override
-                            public void onSuccess() {}
+                            public void onSuccess() {
+                                try {
+                                    p2pManager.createGroup(p2pChannel, null);
+                                } catch (SecurityException ignored) {
+                                }
+                            }
                             @Override
-                            public void onFailure(int reason) {}
+                            public void onFailure(int reason) {
+                                try {
+                                    p2pManager.createGroup(p2pChannel, null);
+                                } catch (SecurityException ignored) {
+                                }
+                            }
                         });
                     } catch (SecurityException ignored) {
                     }
@@ -251,7 +300,7 @@ public class BoutikaDirectTransferPlugin extends Plugin {
                 registerNsdService(sessionId, boutiquePreviewName, port);
 
                 // 3. Fallback Bluetooth RFCOMM
-                BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+                BluetoothAdapter bt = getBluetoothAdapter();
                 if (bt != null && bt.isEnabled()) {
                     try {
                         btServerSocket = bt.listenUsingRfcommWithServiceRecord(BT_SERVICE_NAME, BT_RFCOMM_UUID);
@@ -260,7 +309,10 @@ public class BoutikaDirectTransferPlugin extends Plugin {
                         btEp.put("label", "Bluetooth direct");
                         btEp.put("serviceName", BT_SERVICE_NAME);
                         try {
-                            btEp.put("deviceAddress", bt.getAddress());
+                            String addr = bt.getAddress();
+                            if (addr != null && !addr.isEmpty() && !"02:00:00:00:00:00".equals(addr)) {
+                                btEp.put("deviceAddress", addr);
+                            }
                         } catch (SecurityException ignored) {
                         }
                         endpoints.put(btEp);
@@ -286,16 +338,21 @@ public class BoutikaDirectTransferPlugin extends Plugin {
         while (hostingActive && tcpServerSocket != null && !tcpServerSocket.isClosed()) {
             try {
                 Socket client = tcpServerSocket.accept();
-                if (activeTcpSocket != null) {
-                    try {
-                        activeTcpSocket.close();
-                    } catch (IOException ignored) {}
+                DataInputStream streamIn = new DataInputStream(client.getInputStream());
+                DataOutputStream streamOut = new DataOutputStream(client.getOutputStream());
+                synchronized (ioLock) {
+                    if (activeTcpSocket != null) {
+                        try {
+                            activeTcpSocket.close();
+                        } catch (IOException ignored) {}
+                    }
+                    activeTcpSocket = client;
+                    activeIn = streamIn;
+                    activeOut = streamOut;
+                    connected = true;
                 }
-                activeTcpSocket = client;
-                activeOut = new DataOutputStream(client.getOutputStream());
-                connected = true;
                 emitConnectionState(true, "wifi_lan", "Client connecté");
-                readFramesLoop(new DataInputStream(client.getInputStream()), "wifi_lan");
+                executor.execute(() -> readFramesLoop(streamIn, "wifi_lan"));
             } catch (IOException e) {
                 if (hostingActive) {
                     emitConnectionState(false, "wifi_lan", e.getMessage());
@@ -309,11 +366,21 @@ public class BoutikaDirectTransferPlugin extends Plugin {
         while (hostingActive && btServerSocket != null) {
             try {
                 BluetoothSocket client = btServerSocket.accept();
-                activeBtSocket = client;
-                activeOut = new DataOutputStream(client.getOutputStream());
-                connected = true;
+                DataInputStream streamIn = new DataInputStream(client.getInputStream());
+                DataOutputStream streamOut = new DataOutputStream(client.getOutputStream());
+                synchronized (ioLock) {
+                    if (activeBtSocket != null) {
+                        try {
+                            activeBtSocket.close();
+                        } catch (IOException ignored) {}
+                    }
+                    activeBtSocket = client;
+                    activeIn = streamIn;
+                    activeOut = streamOut;
+                    connected = true;
+                }
                 emitConnectionState(true, "bluetooth_rfcomm", "Client Bluetooth connecté");
-                readFramesLoop(new DataInputStream(client.getInputStream()), "bluetooth_rfcomm");
+                executor.execute(() -> readFramesLoop(streamIn, "bluetooth_rfcomm"));
             } catch (IOException e) {
                 break;
             }
@@ -347,7 +414,7 @@ public class BoutikaDirectTransferPlugin extends Plugin {
             } catch (SecurityException ignored) {
             }
         }
-        BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+        BluetoothAdapter bt = getBluetoothAdapter();
         if (bt != null && bt.isEnabled()) {
             try {
                 Set<BluetoothDevice> bonded = bt.getBondedDevices();
@@ -384,6 +451,64 @@ public class BoutikaDirectTransferPlugin extends Plugin {
     }
 
     @SuppressLint("MissingPermission")
+    private String resolveWifiP2pTargetHost(String deviceAddress, String fallbackHost) {
+        if (deviceAddress == null || deviceAddress.isEmpty() || p2pManager == null || p2pChannel == null) {
+            return fallbackHost;
+        }
+        AtomicReference<String> resolvedHost = new AtomicReference<>(fallbackHost);
+        CountDownLatch latch = new CountDownLatch(1);
+
+        BroadcastReceiver tempReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context ctx, Intent intent) {
+                if (!WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION.equals(intent.getAction())) {
+                    return;
+                }
+                p2pManager.requestConnectionInfo(p2pChannel, (WifiP2pInfo info) -> {
+                    if (info != null && info.groupFormed && info.groupOwnerAddress != null) {
+                        resolvedHost.set(info.groupOwnerAddress.getHostAddress());
+                        latch.countDown();
+                    }
+                });
+            }
+        };
+
+        try {
+            IntentFilter filter = new IntentFilter(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION);
+            ContextCompat.registerReceiver(
+                getContext(), tempReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
+            );
+
+            WifiP2pConfig config = new WifiP2pConfig();
+            config.deviceAddress = deviceAddress;
+            config.wps.setup = WpsInfo.PBC;
+            p2pManager.connect(p2pChannel, config, new WifiP2pManager.ActionListener() {
+                @Override
+                public void onSuccess() {
+                    p2pManager.requestConnectionInfo(p2pChannel, (WifiP2pInfo info) -> {
+                        if (info != null && info.groupFormed && info.groupOwnerAddress != null) {
+                            resolvedHost.set(info.groupOwnerAddress.getHostAddress());
+                            latch.countDown();
+                        }
+                    });
+                }
+                @Override
+                public void onFailure(int reason) {
+                    latch.countDown();
+                }
+            });
+            latch.await(7, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+        } finally {
+            try {
+                getContext().unregisterReceiver(tempReceiver);
+            } catch (Exception ignored) {
+            }
+        }
+        return resolvedHost.get();
+    }
+
+    @SuppressLint("MissingPermission")
     @PluginMethod
     public void connectToSender(PluginCall call) {
         String transport = call.getString("transport", "wifi_lan");
@@ -394,24 +519,29 @@ public class BoutikaDirectTransferPlugin extends Plugin {
         executor.execute(() -> {
             try {
                 if ("bluetooth_rfcomm".equals(transport)) {
-                    BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
-                    if (bt == null || deviceAddress == null || deviceAddress.isEmpty()) {
-                        call.reject("Adresse Bluetooth manquante ou Bluetooth indisponible.");
+                    BluetoothAdapter bt = getBluetoothAdapter();
+                    if (bt == null || !bt.isEnabled() || deviceAddress == null || deviceAddress.isEmpty()) {
+                        call.reject("Adresse Bluetooth manquante ou Bluetooth désactivé.");
                         return;
                     }
                     BluetoothDevice device = bt.getRemoteDevice(deviceAddress);
                     BluetoothSocket sock = device.createRfcommSocketToServiceRecord(BT_RFCOMM_UUID);
                     bt.cancelDiscovery();
                     sock.connect();
-                    activeBtSocket = sock;
-                    activeOut = new DataOutputStream(sock.getOutputStream());
-                    connected = true;
-                    executor.execute(() -> {
-                        try {
-                            readFramesLoop(new DataInputStream(sock.getInputStream()), "bluetooth_rfcomm");
-                        } catch (IOException ignored) {
+                    DataInputStream streamIn = new DataInputStream(sock.getInputStream());
+                    DataOutputStream streamOut = new DataOutputStream(sock.getOutputStream());
+                    synchronized (ioLock) {
+                        if (activeBtSocket != null) {
+                            try {
+                                activeBtSocket.close();
+                            } catch (IOException ignored) {}
                         }
-                    });
+                        activeBtSocket = sock;
+                        activeIn = streamIn;
+                        activeOut = streamOut;
+                        connected = true;
+                    }
+                    executor.execute(() -> readFramesLoop(streamIn, "bluetooth_rfcomm"));
                     JSObject ok = new JSObject();
                     ok.put("connected", true);
                     ok.put("transport", "bluetooth_rfcomm");
@@ -420,28 +550,42 @@ public class BoutikaDirectTransferPlugin extends Plugin {
                     return;
                 }
 
-                if (host == null || host.isEmpty() || port <= 0) {
+                String effectiveHost = host;
+                if ("wifi_p2p".equals(transport)) {
+                    effectiveHost = resolveWifiP2pTargetHost(deviceAddress, host != null && !host.isEmpty() ? host : "192.168.49.1");
+                }
+
+                if (effectiveHost == null || effectiveHost.isEmpty() || port <= 0) {
                     call.reject("Adresse locale ou port invalide.");
                     return;
                 }
                 Socket socket = new Socket();
-                socket.connect(new InetSocketAddress(host, port), 8000);
-                activeTcpSocket = socket;
-                activeOut = new DataOutputStream(socket.getOutputStream());
-                connected = true;
-                executor.execute(() -> {
-                    try {
-                        readFramesLoop(new DataInputStream(socket.getInputStream()), transport);
-                    } catch (IOException ignored) {
+                socket.connect(new InetSocketAddress(effectiveHost, port), 8000);
+                DataInputStream streamIn = new DataInputStream(socket.getInputStream());
+                DataOutputStream streamOut = new DataOutputStream(socket.getOutputStream());
+                synchronized (ioLock) {
+                    if (activeTcpSocket != null) {
+                        try {
+                            activeTcpSocket.close();
+                        } catch (IOException ignored) {}
                     }
-                });
+                    activeTcpSocket = socket;
+                    activeIn = streamIn;
+                    activeOut = streamOut;
+                    connected = true;
+                }
+                executor.execute(() -> readFramesLoop(streamIn, transport));
                 JSObject ok = new JSObject();
                 ok.put("connected", true);
                 ok.put("transport", transport);
-                ok.put("peerLabel", host + ":" + port);
+                ok.put("peerLabel", effectiveHost + ":" + port);
                 call.resolve(ok);
             } catch (Exception e) {
-                connected = false;
+                synchronized (ioLock) {
+                    if (activeTcpSocket == null && activeBtSocket == null) {
+                        connected = false;
+                    }
+                }
                 call.reject("Connexion directe impossible: " + e.getMessage());
             }
         });
@@ -457,7 +601,10 @@ public class BoutikaDirectTransferPlugin extends Plugin {
         executor.execute(() -> {
             try {
                 byte[] bytes = payloadJson.getBytes(StandardCharsets.UTF_8);
-                synchronized (this) {
+                synchronized (ioLock) {
+                    if (!connected || activeOut == null) {
+                        throw new IOException("Canal local fermé.");
+                    }
                     activeOut.writeInt(bytes.length);
                     activeOut.write(bytes);
                     activeOut.flush();
@@ -481,7 +628,7 @@ public class BoutikaDirectTransferPlugin extends Plugin {
 
     private void readFramesLoop(DataInputStream in, String transport) {
         try {
-            while (connected) {
+            while (connected && in == activeIn) {
                 int len = in.readInt();
                 if (len <= 0 || len > 16 * 1024 * 1024) {
                     break;
@@ -494,8 +641,12 @@ public class BoutikaDirectTransferPlugin extends Plugin {
                 notifyListeners("messageReceived", ev);
             }
         } catch (IOException e) {
-            connected = false;
-            emitConnectionState(false, transport, "Liaison interrompue");
+            synchronized (ioLock) {
+                if (in == activeIn) {
+                    connected = false;
+                    emitConnectionState(false, transport, "Liaison interrompue");
+                }
+            }
         }
     }
 
@@ -624,7 +775,9 @@ public class BoutikaDirectTransferPlugin extends Plugin {
                 }
             }
         };
-        getContext().registerReceiver(p2pReceiver, filter);
+        ContextCompat.registerReceiver(
+            getContext(), p2pReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED
+        );
         p2pReceiverRegistered = true;
     }
 
@@ -647,9 +800,9 @@ public class BoutikaDirectTransferPlugin extends Plugin {
         return null;
     }
 
+    @SuppressLint("MissingPermission")
     private void stopAllInternal() {
         hostingActive = false;
-        connected = false;
         stopNsdDiscovery();
 
         if (nsdManager != null && nsdRegListener != null) {
@@ -673,27 +826,34 @@ public class BoutikaDirectTransferPlugin extends Plugin {
             } catch (Exception ignored) {
             }
         }
-        try {
-            if (activeOut != null) activeOut.close();
-        } catch (IOException ignored) {}
-        try {
-            if (activeTcpSocket != null) activeTcpSocket.close();
-        } catch (IOException ignored) {}
-        try {
-            if (tcpServerSocket != null) tcpServerSocket.close();
-        } catch (IOException ignored) {}
-        try {
-            if (activeBtSocket != null) activeBtSocket.close();
-        } catch (IOException ignored) {}
-        try {
-            if (btServerSocket != null) btServerSocket.close();
-        } catch (IOException ignored) {}
+        synchronized (ioLock) {
+            connected = false;
+            try {
+                if (activeIn != null) activeIn.close();
+            } catch (IOException ignored) {}
+            try {
+                if (activeOut != null) activeOut.close();
+            } catch (IOException ignored) {}
+            try {
+                if (activeTcpSocket != null) activeTcpSocket.close();
+            } catch (IOException ignored) {}
+            try {
+                if (tcpServerSocket != null) tcpServerSocket.close();
+            } catch (IOException ignored) {}
+            try {
+                if (activeBtSocket != null) activeBtSocket.close();
+            } catch (IOException ignored) {}
+            try {
+                if (btServerSocket != null) btServerSocket.close();
+            } catch (IOException ignored) {}
 
-        activeOut = null;
-        activeTcpSocket = null;
-        tcpServerSocket = null;
-        activeBtSocket = null;
-        btServerSocket = null;
+            activeIn = null;
+            activeOut = null;
+            activeTcpSocket = null;
+            tcpServerSocket = null;
+            activeBtSocket = null;
+            btServerSocket = null;
+        }
     }
 
     @Override

@@ -43,6 +43,7 @@ export interface BoutikaDirectTransferPlugin {
   requestTransferPermissions(options?: {
     transports?: NativeTransportMode[];
   }): Promise<{ granted: boolean; missingPermissions: string[] }>;
+  requestCameraPermission?(): Promise<{ granted: boolean }>;
   getAvailableStorageBytes(): Promise<NativeStorageEstimate>;
   startSenderHost(options: {
     sessionId: string;

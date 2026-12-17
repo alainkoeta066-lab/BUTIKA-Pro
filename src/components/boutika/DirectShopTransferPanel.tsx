@@ -27,6 +27,9 @@ import {
   type SenderSessionSnapshot,
   type TransferableShopSummary,
 } from '../../services/directShopTransferService';
+import {
+  getBoutikaDirectTransferPlugin,
+} from '../../services/boutikaDirectTransferPlugin';
 import type { DiscoveredSenderPeer } from '../../services/directTransferTransport';
 import { verifyActiveLocalAccountPin } from '../../services/localMerchantAuth';
 import type { PersistedIsolatedShop } from '../../services/localShopDatabase';
@@ -35,6 +38,7 @@ import {
   formatBytesCompactFr,
   formatPairingCodeDisplay,
   type BoutikaDirectTransferEnvelope,
+  type TransferEndpointHint,
   type TransferIntegrityReport,
 } from '../../utils/directTransferProtocol';
 import { PHONE_COUNTRY_OPTIONS } from '../../utils/phoneCountry';
@@ -103,6 +107,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
   const [senderError, setSenderError] = useState<string | null>(null);
   const [senderBusy, setSenderBusy] = useState(false);
   const [copiedQrText, setCopiedQrText] = useState(false);
+  const [clipboardFallbackNotice, setClipboardFallbackNotice] = useState<string | null>(null);
   const [remainingSec, setRemainingSec] = useState<number>(0);
 
   const senderCtrlRef = useRef<DirectTransferSenderController | null>(null);
@@ -114,6 +119,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
   const [qrInputText, setQrInputText] = useState('');
   const [pairingCodeInput, setPairingCodeInput] = useState('');
   const [discoveredPeers, setDiscoveredPeers] = useState<DiscoveredSenderPeer[]>([]);
+  const [selectedPeerEndpoint, setSelectedPeerEndpoint] = useState<TransferEndpointHint | null>(null);
   const [discovering, setDiscovering] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -209,6 +215,20 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
 
   const startCameraScanner = async () => {
     setCameraError(null);
+    const nativePlugin = getBoutikaDirectTransferPlugin();
+    if (nativePlugin?.requestCameraPermission) {
+      try {
+        const camPerm = await nativePlugin.requestCameraPermission();
+        if (!camPerm.granted) {
+          setCameraError(
+            'Permission caméra refusée dans Android. Autorisez la caméra ou collez le texte QR ci-dessous.',
+          );
+          return;
+        }
+      } catch {
+        // Poursuivre vers getUserMedia qui vérifiera le flux
+      }
+    }
     if (
       typeof navigator === 'undefined' ||
       !navigator.mediaDevices ||
@@ -434,6 +454,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
       const res = await ctrl.pairWithQrAndCode({
         qrRawOrPayload: qrInputText,
         pairingCode: pairingCodeInput,
+        endpointOverride: selectedPeerEndpoint ?? undefined,
       });
       if (res.ok === false) {
         setReceiverError(res.error);
@@ -442,6 +463,10 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
       setDetectedShop(res.detected);
       setAttachPinPhone(res.detected.phone || '');
       setReceiverStep('preview');
+    } catch (err) {
+      setReceiverError(
+        err instanceof Error ? err.message : 'Erreur inattendue lors de la connexion locale.',
+      );
     } finally {
       setReceiverBusy(false);
     }
@@ -466,9 +491,13 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
         return;
       }
 
+      const matchingAccountId =
+        localAccount && localAccount.boutiqueId === res.envelope.boutiqueId
+          ? localAccount.accountId
+          : null;
       const persisted = await ctrl.persistRestoredShop({
         envelope: res.envelope,
-        targetAccountId: localAccount?.accountId ?? null,
+        targetAccountId: matchingAccountId,
       });
 
       setCompletedTransfer({
@@ -478,6 +507,10 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
         requiresGoogleReconnectOption: persisted.requiresGoogleReconnectOption,
       });
       setReceiverStep('verified_done');
+    } catch (err) {
+      setReceiverError(
+        err instanceof Error ? err.message : 'Erreur pendant la réception des données.',
+      );
     } finally {
       setReceiverBusy(false);
     }
@@ -521,6 +554,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
     setSenderSession(null);
     setSenderProgress(null);
     setSenderError(null);
+    setClipboardFallbackNotice(null);
     setIdentityPin('');
     setIdentityError(null);
 
@@ -530,6 +564,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
     setReceiverError(null);
     setInterruptedProgress(null);
     setCompletedTransfer(null);
+    setSelectedPeerEndpoint(null);
     setPairingCodeInput('');
     setRole(context === 'onboarding_receive' ? 'receive' : 'choose');
   };
@@ -803,15 +838,34 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard?.writeText(senderSession.qrString);
-                      setCopiedQrText(true);
-                      window.setTimeout(() => setCopiedQrText(false), 2000);
+                      setClipboardFallbackNotice(null);
+                      void (async () => {
+                        try {
+                          if (
+                            typeof navigator === 'undefined' ||
+                            !navigator.clipboard ||
+                            typeof navigator.clipboard.writeText !== 'function'
+                          ) {
+                            throw new Error('Clipboard unavailable');
+                          }
+                          await navigator.clipboard.writeText(senderSession.qrString);
+                          setCopiedQrText(true);
+                          window.setTimeout(() => setCopiedQrText(false), 2000);
+                        } catch {
+                          setClipboardFallbackNotice(
+                            'Copie automatique indisponible ici : scannez directement le QR code affiché ci-dessus.',
+                          );
+                        }
+                      })();
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#2864A5] hover:underline"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>{copiedQrText ? 'Code QR copié' : 'Copier le code QR (sans caméra)'}</span>
                   </button>
+                  {clipboardFallbackNotice && (
+                    <p className="text-[11px] text-[#B7791F] text-center">{clipboardFallbackNotice}</p>
+                  )}
                 </div>
 
                 <div className="md:col-span-7 space-y-3">
@@ -901,6 +955,26 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                   </div>
                 )}
 
+              {remainingSec === 0 && (
+                <TrustCallout tone="warning">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                    <span>
+                      Ce code temporaire a expiré. Générez un nouveau code sécurisé pour continuer le
+                      transfert.
+                    </span>
+                    <button
+                      type="button"
+                      disabled={senderBusy}
+                      onClick={() => void handleStartSenderHosting()}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-[#17324D] hover:bg-[#1E4163] text-white font-semibold shrink-0"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Générer un nouveau code &amp; QR</span>
+                    </button>
+                  </div>
+                </TrustCallout>
+              )}
+
               {senderError && (
                 <TrustCallout tone="danger">
                   <p className="text-xs font-medium">{senderError}</p>
@@ -937,6 +1011,14 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
       {/* ═══════════════════ PARCOURS RÉCEPTEUR (NOUVEAU TÉLÉPHONE) ═══════════════════ */}
       {role === 'receive' && (
         <div className="space-y-4">
+          {isCloudMode && context === 'settings' && (
+            <TrustCallout tone="info" icon={<Cloud className="w-4 h-4" />}>
+              <p className="text-xs">
+                La réception directe enregistrera et ouvrira la boutique transférée hors ligne sur
+                cet appareil, sans modifier ni supprimer votre boutique Google Cloud dans le Cloud.
+              </p>
+            </TrustCallout>
+          )}
           {receiverStep === 'connect' && (
             <div className="rounded-xl border border-[#E1E8EF] bg-[#FAFBFD] p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -993,20 +1075,55 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               {discoveredPeers.length > 0 && (
                 <div className="rounded-xl border border-[#C6DAEE] bg-white p-3 space-y-2">
                   <p className="text-xs font-semibold text-[#17324D]">
-                    Appareil(s) BOUTIKA détecté(s) à proximité :
+                    Appareil(s) BOUTIKA détecté(s) à proximité (touchez pour prioriser un canal) :
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {discoveredPeers.map((peer) => (
-                      <span
-                        key={peer.peerId}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] text-xs text-[#17324D]"
-                      >
-                        <Wifi className="w-3.5 h-3.5 text-[#087E83]" />
-                        <strong>{peer.deviceName}</strong>
-                        <span className="text-[#617282]">({peer.transport})</span>
-                      </span>
-                    ))}
+                    {discoveredPeers.map((peer) => {
+                      const isSelected =
+                        selectedPeerEndpoint?.transport === peer.transport &&
+                        (selectedPeerEndpoint.deviceAddress === peer.deviceAddress ||
+                          selectedPeerEndpoint.host === peer.host);
+                      return (
+                        <button
+                          key={peer.peerId}
+                          type="button"
+                          onClick={() =>
+                            setSelectedPeerEndpoint(
+                              isSelected
+                                ? null
+                                : {
+                                    transport: peer.transport,
+                                    label: peer.deviceName,
+                                    host: peer.host,
+                                    port: peer.port,
+                                    serviceName: peer.sessionId,
+                                    deviceAddress: peer.deviceAddress,
+                                  },
+                            )
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors ${
+                            isSelected
+                              ? 'border-[#087E83] bg-[#EDF8F8] text-[#17324D] font-semibold'
+                              : 'border-[#E1E8EF] bg-[#F4F7FA] text-[#17324D] hover:bg-[#EFF5FB]'
+                          }`}
+                        >
+                          {peer.transport === 'bluetooth_rfcomm' ? (
+                            <Bluetooth className="w-3.5 h-3.5 text-[#2864A5]" />
+                          ) : (
+                            <Wifi className="w-3.5 h-3.5 text-[#087E83]" />
+                          )}
+                          <strong>{peer.deviceName}</strong>
+                          <span className="text-[#617282]">({peer.transport})</span>
+                        </button>
+                      );
+                    })}
                   </div>
+                  {selectedPeerEndpoint && (
+                    <p className="text-[11px] text-[#087E83]">
+                      Canal prioritaire sélectionné ({selectedPeerEndpoint.label}). Scannez ou
+                      collez le QR code et saisissez le code à 6 chiffres ci-dessous.
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -1200,6 +1317,13 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       >
                         Recommencer proprement
                       </button>
+                      <button
+                        type="button"
+                        onClick={resetAllFlows}
+                        className="px-3.5 py-2 min-h-[40px] font-semibold rounded-lg border border-[#E1E8EF] bg-white text-[#617282]"
+                      >
+                        Retour / Modifier la connexion
+                      </button>
                     </div>
                   </div>
                 </TrustCallout>
@@ -1246,7 +1370,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                 </div>
               )}
 
-              {context === 'onboarding_receive' && !localAccount ? (
+              {!(localAccount && localAccount.boutiqueId === completedTransfer.shop.boutiqueId) ? (
                 <div className="rounded-xl border border-[#E1E8EF] bg-[#FAFBFD] p-4 space-y-3">
                   <p className="text-xs font-bold text-[#17324D] flex items-center gap-1.5">
                     <Phone className="w-4 h-4 text-[#087E83]" />

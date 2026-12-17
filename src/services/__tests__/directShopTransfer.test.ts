@@ -20,8 +20,12 @@ import {
   decryptAndAssembleChunks,
   deriveSessionKeysForPairing,
   encryptTransferEnvelopeToChunks,
+  envelopeToRestoredShopRecord,
   evaluateTransferCompatibility,
   generateEphemeralKeyMaterial,
+  MAX_TRANSFER_CHUNKS,
+  parseQrDiscoveryPayload,
+  ResumableChunkAssembler,
   type BoutikaDirectTransferEnvelope,
 } from '../../utils/directTransferProtocol';
 import { createDefaultShopLockConfig, createShopLockConfig } from '../../utils/shopLock';
@@ -710,5 +714,144 @@ describe('Transfert direct hors ligne entre deux téléphones', () => {
 
     await sender.dispose();
     await receiver.dispose();
+  });
+
+  it('12. bascule automatiquement vers le point de connexion suivant si le premier canal échoue', async () => {
+    const bus = createInMemoryDirectTransferBus();
+    const shop = buildFixtureShop({
+      boutiqueId: 'BTK-FALLBACK',
+      boutiqueName: 'Boutique Multi-Canaux',
+      productCount: 3,
+      salesCount: 2,
+    });
+
+    const sender = new DirectTransferSenderController({
+      transport: bus.createEndpointAdapter('sender', 'Ancien Tel'),
+    });
+
+    const baseReceiverAdapter = bus.createEndpointAdapter('receiver', 'Nouveau Tel');
+    let connectAttempts = 0;
+    const failingFirstEndpointAdapter = {
+      ...baseReceiverAdapter,
+      async connectToEndpoint(ep: { transport: string; label: string }) {
+        connectAttempts += 1;
+        if (ep.transport === 'wifi_p2p') {
+          throw new Error('Wi-Fi Direct occupé');
+        }
+        return baseReceiverAdapter.connectToEndpoint(ep as never);
+      },
+    };
+
+    const receiver = new DirectTransferReceiverController({
+      transport: failingFirstEndpointAdapter,
+      storageEstimator: async () => 50 * 1024 * 1024,
+    });
+
+    const session = await sender.prepareAndHostSession({ shop });
+    const multiEndpointQr = {
+      ...session.qrPayload,
+      endpoints: [
+        {
+          transport: 'wifi_p2p' as const,
+          label: 'Wi-Fi Direct',
+          host: '192.168.49.1',
+          port: 9999,
+        },
+        ...session.qrPayload.endpoints,
+      ],
+    };
+
+    const paired = await receiver.pairWithQrAndCode({
+      qrRawOrPayload: multiEndpointQr,
+      pairingCode: session.pairingCode,
+    });
+    expect(paired.ok).toBe(true);
+    expect(connectAttempts).toBe(2);
+
+    await sender.dispose();
+    await receiver.dispose();
+  });
+
+  it('13. bloque un second appareil tentant de remplacer le récepteur déjà approuvé', async () => {
+    const bus = createInMemoryDirectTransferBus();
+    const shop = buildFixtureShop({
+      boutiqueId: 'BTK-HIJACK',
+      boutiqueName: 'Boutique Protégée',
+      productCount: 2,
+      salesCount: 1,
+    });
+
+    const sender = new DirectTransferSenderController({
+      transport: bus.createEndpointAdapter('sender', 'Ancien Tel'),
+    });
+    const legitimateReceiver = new DirectTransferReceiverController({
+      transport: bus.createEndpointAdapter('receiver', 'Tel Légitime'),
+      storageEstimator: async () => 50 * 1024 * 1024,
+    });
+
+    const session = await sender.prepareAndHostSession({ shop });
+    const paired1 = await legitimateReceiver.pairWithQrAndCode({
+      qrRawOrPayload: session.qrString,
+      pairingCode: session.pairingCode,
+    });
+    expect(paired1.ok).toBe(true);
+
+    const recvPromise = legitimateReceiver.receiveAndVerify();
+    await sender.approveAndSendToReceiver();
+    await recvPromise;
+
+    const secondReceiver = new DirectTransferReceiverController({
+      transport: bus.createEndpointAdapter('receiver', 'Second Tel'),
+      storageEstimator: async () => 50 * 1024 * 1024,
+    });
+    const paired2 = await secondReceiver.pairWithQrAndCode({
+      qrRawOrPayload: session.qrString,
+      pairingCode: session.pairingCode,
+    });
+    expect(paired2.ok).toBe(false);
+    if (!paired2.ok) {
+      expect(paired2.error).toMatch(/déjà été autorisé/i);
+    }
+
+    await sender.dispose();
+    await legitimateReceiver.dispose();
+    await secondReceiver.dispose();
+  });
+
+  it('14. rejette les volumes de blocs hors limite, nettoie les URLs d’images dangereuses et valide le QR', () => {
+    const assembler = new ResumableChunkAssembler('XFER-BOUNDS');
+    const badChunk = assembler.acceptChunk({
+      sessionId: 'XFER-BOUNDS',
+      chunkIndex: 0,
+      totalChunks: MAX_TRANSFER_CHUNKS + 1,
+      ivB64: 'AA==',
+      ciphertextB64: 'BB==',
+      chunkSha256Hex: '0'.repeat(64),
+    });
+    expect(badChunk.accepted).toBe(false);
+
+    const badQr = parseQrDiscoveryPayload(
+      JSON.stringify({
+        v: 1,
+        protocol: 'boutika-direct-v1',
+        sessionId: 'XFER-1',
+        senderDeviceId: 'DEV-1',
+        senderPubB64: '',
+        senderNonce: 'NONCE',
+        expiresAtMs: Date.now() + 60_000,
+      }),
+    );
+    expect(badQr.ok).toBe(false);
+
+    const shop = buildFixtureShop({
+      boutiqueId: 'BTK-XSS-IMG',
+      boutiqueName: 'Boutique Image Test',
+      productCount: 1,
+      salesCount: 0,
+    });
+    shop.products[0].imageUrl = 'javascript:alert(1)';
+    const env = createCoherentShopSnapshot({ shop });
+    const restored = envelopeToRestoredShopRecord({ envelope: env });
+    expect(restored.shop.products[0].imageUrl).toBe('');
   });
 });

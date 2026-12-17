@@ -297,18 +297,57 @@ export class DirectTransferSenderController {
         return;
       }
 
-      const derived = await deriveSessionKeysForPairing({
-        sessionId: this.sessionId,
-        pairingCode: this.pairingCode,
-        senderNonce: this.senderNonce,
-        receiverNonce: msg.receiverNonce,
-        senderDeviceId: this.senderDeviceId,
-        receiverDeviceId: msg.receiverDeviceId,
-        myMaterial: this.senderMaterial,
-        peerPubB64: msg.receiverPubB64,
-        senderPubB64: this.senderMaterial.publicB64,
-        receiverPubB64: msg.receiverPubB64,
-      });
+      if (this.approvedReceiverId !== null && msg.receiverDeviceId !== this.approvedReceiverId) {
+        await this.transport.sendMessage({
+          type: 'HELLO_ACK_SENDER',
+          sessionId: this.sessionId,
+          accepted: false,
+          reason: 'unauthorized_device',
+          errorMessage: 'Un autre appareil a déjà été autorisé pour cette session.',
+        });
+        return;
+      }
+
+      if (
+        !msg.receiverDeviceId ||
+        !msg.receiverNonce ||
+        !msg.receiverPubB64 ||
+        !msg.receiverAuthProof
+      ) {
+        await this.transport.sendMessage({
+          type: 'HELLO_ACK_SENDER',
+          sessionId: this.sessionId,
+          accepted: false,
+          reason: 'unauthorized_device',
+          errorMessage: 'Requête d’appairage incomplète.',
+        });
+        return;
+      }
+
+      let derived: DerivedTransferSessionKeys;
+      try {
+        derived = await deriveSessionKeysForPairing({
+          sessionId: this.sessionId,
+          pairingCode: this.pairingCode,
+          senderNonce: this.senderNonce,
+          receiverNonce: msg.receiverNonce,
+          senderDeviceId: this.senderDeviceId,
+          receiverDeviceId: msg.receiverDeviceId,
+          myMaterial: this.senderMaterial,
+          peerPubB64: msg.receiverPubB64,
+          senderPubB64: this.senderMaterial.publicB64,
+          receiverPubB64: msg.receiverPubB64,
+        });
+      } catch {
+        await this.transport.sendMessage({
+          type: 'HELLO_ACK_SENDER',
+          sessionId: this.sessionId,
+          accepted: false,
+          reason: 'unauthorized_device',
+          errorMessage: 'Paramètres cryptographiques d’appairage invalides.',
+        });
+        return;
+      }
 
       const validProof = verifyPeerAuthProof({
         providedProof: msg.receiverAuthProof,
@@ -497,6 +536,10 @@ export class DirectTransferSenderController {
       });
     }
 
+    if (Array.isArray(missingIndices) && missingIndices.length === 0) {
+      return;
+    }
+
     const toSend =
       Array.isArray(missingIndices) && missingIndices.length > 0
         ? this.encryptedChunks.filter((c) => missingIndices.includes(c.chunkIndex))
@@ -505,18 +548,30 @@ export class DirectTransferSenderController {
     const total = this.encryptedChunks.length;
     let sent = total - toSend.length;
 
-    for (const chunk of toSend) {
-      await this.transport.sendMessage({
-        type: 'CHUNK_DATA',
-        sessionId: this.sessionId,
-        chunk,
-      });
-      sent += 1;
+    try {
+      for (const chunk of toSend) {
+        await this.transport.sendMessage({
+          type: 'CHUNK_DATA',
+          sessionId: this.sessionId,
+          chunk,
+        });
+        sent += 1;
+        this.onProgress?.({
+          phase: 'sending',
+          sentChunks: sent,
+          totalChunks: total,
+          message: `Envoi chiffré en cours (${sent}/${total})…`,
+        });
+      }
+    } catch (err) {
       this.onProgress?.({
-        phase: 'sending',
+        phase: 'error',
         sentChunks: sent,
         totalChunks: total,
-        message: `Envoi chiffré en cours (${sent}/${total})…`,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Liaison interrompue pendant l’envoi des données.',
       });
     }
   }
@@ -630,14 +685,39 @@ export class DirectTransferReceiverController {
       message: `Connexion locale sécurisée vers ${qrPayload.senderDeviceName}…`,
     });
 
-    const chosenEndpoint =
-      params.endpointOverride ??
-      qrPayload.endpoints[0] ?? {
-        transport: 'local_channel' as const,
-        label: 'Liaison locale directe',
-        serviceName: qrPayload.sessionId,
+    const candidateEndpoints: TransferEndpointHint[] = params.endpointOverride
+      ? [params.endpointOverride]
+      : qrPayload.endpoints.length > 0
+        ? qrPayload.endpoints
+        : [
+            {
+              transport: 'local_channel' as const,
+              label: 'Liaison locale directe',
+              serviceName: qrPayload.sessionId,
+            },
+          ];
+
+    let connected = false;
+    let lastConnectError = '';
+    for (const endpoint of candidateEndpoints) {
+      try {
+        await this.transport.connectToEndpoint(endpoint);
+        connected = true;
+        break;
+      } catch (err) {
+        lastConnectError =
+          err instanceof Error ? err.message : 'Connexion au canal local impossible.';
+      }
+    }
+
+    if (!connected) {
+      return {
+        ok: false,
+        error:
+          lastConnectError ||
+          'Impossible de joindre l’ancien téléphone sur les canaux locaux disponibles (Wi-Fi Direct, Wi-Fi local ou Bluetooth).',
       };
-    await this.transport.connectToEndpoint(chosenEndpoint);
+    }
 
     const receiverMaterial = await generateEphemeralKeyMaterial();
     const receiverNonce = generateEphemeralDeviceId();
@@ -666,32 +746,56 @@ export class DirectTransferReceiverController {
       receiverDeviceId: this.receiverDeviceId,
     });
 
+    let cancelAckWait: () => void = () => {};
     const ackPromise = new Promise<Extract<DirectTransferWireMessage, { type: 'HELLO_ACK_SENDER' }>>(
       (resolve, reject) => {
+        let settled = false;
         const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
           off();
           reject(new Error('Délai dépassé : l’ancien téléphone n’a pas répondu.'));
         }, params.timeoutMs ?? 8000);
 
         const off = this.transport.onMessage((msg) => {
           if (msg.type === 'HELLO_ACK_SENDER' && msg.sessionId === qrPayload.sessionId) {
+            if (settled) return;
+            settled = true;
             clearTimeout(timer);
             off();
             resolve(msg);
           }
         });
+
+        cancelAckWait = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          off();
+        };
       },
     );
 
-    await this.transport.sendMessage({
-      type: 'HELLO_RECEIVER',
-      sessionId: qrPayload.sessionId,
-      receiverDeviceId: this.receiverDeviceId,
-      receiverDeviceName: this.receiverDeviceName,
-      receiverPubB64: receiverMaterial.publicB64,
-      receiverNonce,
-      receiverAuthProof,
-    });
+    try {
+      await this.transport.sendMessage({
+        type: 'HELLO_RECEIVER',
+        sessionId: qrPayload.sessionId,
+        receiverDeviceId: this.receiverDeviceId,
+        receiverDeviceName: this.receiverDeviceName,
+        receiverPubB64: receiverMaterial.publicB64,
+        receiverNonce,
+        receiverAuthProof,
+      });
+    } catch (err) {
+      cancelAckWait();
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Impossible d’envoyer la demande d’appairage à l’ancien téléphone.',
+      };
+    }
 
     let ack: Extract<DirectTransferWireMessage, { type: 'HELLO_ACK_SENDER' }>;
     try {
@@ -819,98 +923,116 @@ export class DirectTransferReceiverController {
 
     const sessionId = this.currentQr.sessionId;
     const assembler = this.assembler;
+    const alreadyCompleteOnResume = Boolean(params?.resumeOnlyMissing && assembler.isComplete());
     const missing = params?.resumeOnlyMissing ? assembler.getMissingChunkIndices() : undefined;
 
     if (!params?.resumeOnlyMissing) {
       assembler.reset();
     }
 
-    const chunksPromise = new Promise<void>((resolve, reject) => {
-      const timeoutMs = params?.timeoutMs ?? 15_000;
-      let idleTimer = setTimeout(() => {
-        off();
-        reject(new Error('INTERRUPTED:Délai d’attente dépassé pendant la réception des blocs.'));
-      }, timeoutMs);
-
-      const refreshIdle = () => {
-        clearTimeout(idleTimer);
-        idleTimer = setTimeout(() => {
+    if (!alreadyCompleteOnResume) {
+      let cleanupChunksWait: () => void = () => {};
+      const chunksPromise = new Promise<void>((resolve, reject) => {
+        const timeoutMs = params?.timeoutMs ?? 15_000;
+        let settled = false;
+        let idleTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
           off();
-          reject(new Error('INTERRUPTED:Réception interrompue avant la fin du transfert.'));
+          reject(new Error('INTERRUPTED:Délai d’attente dépassé pendant la réception des blocs.'));
         }, timeoutMs);
-      };
 
-      const off = this.transport.onMessage((msg) => {
-        if (msg.sessionId !== sessionId) return;
-        if (msg.type === 'TRANSFER_REJECTED') {
+        const refreshIdle = () => {
           clearTimeout(idleTimer);
-          off();
-          reject(new Error(msg.reason || 'Transfert annulé ou refusé par l’ancien téléphone.'));
-          return;
-        }
-        if (msg.type === 'CHUNK_DATA') {
-          refreshIdle();
-          const accepted = assembler.acceptChunk(msg.chunk);
-          if (!accepted.accepted) {
+          idleTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            off();
+            reject(new Error('INTERRUPTED:Réception interrompue avant la fin du transfert.'));
+          }, timeoutMs);
+        };
+
+        const off = this.transport.onMessage((msg) => {
+          if (msg.sessionId !== sessionId || settled) return;
+          if (msg.type === 'TRANSFER_REJECTED') {
+            settled = true;
             clearTimeout(idleTimer);
             off();
-            reject(new Error(accepted.reason || 'Bloc de transfert invalide.'));
+            reject(new Error(msg.reason || 'Transfert annulé ou refusé par l’ancien téléphone.'));
             return;
           }
-          void this.transport
-            .sendMessage({
-              type: 'CHUNK_ACK',
-              sessionId,
-              chunkIndex: msg.chunk.chunkIndex,
-            })
-            .catch(() => {});
-          this.onProgress?.({
-            phase: 'receiving',
-            receivedChunks: assembler.getReceivedCount(),
-            totalChunks: assembler.getTotalChunks(),
-            message: `Réception chiffrée (${assembler.getReceivedCount()}/${assembler.getTotalChunks()})…`,
-          });
-          if (assembler.isComplete()) {
-            clearTimeout(idleTimer);
-            off();
-            resolve();
+          if (msg.type === 'CHUNK_DATA') {
+            refreshIdle();
+            const accepted = assembler.acceptChunk(msg.chunk);
+            if (!accepted.accepted) {
+              settled = true;
+              clearTimeout(idleTimer);
+              off();
+              reject(new Error(accepted.reason || 'Bloc de transfert invalide.'));
+              return;
+            }
+            void this.transport
+              .sendMessage({
+                type: 'CHUNK_ACK',
+                sessionId,
+                chunkIndex: msg.chunk.chunkIndex,
+              })
+              .catch(() => {});
+            this.onProgress?.({
+              phase: 'receiving',
+              receivedChunks: assembler.getReceivedCount(),
+              totalChunks: assembler.getTotalChunks(),
+              message: `Réception chiffrée (${assembler.getReceivedCount()}/${assembler.getTotalChunks()})…`,
+            });
+            if (assembler.isComplete()) {
+              settled = true;
+              clearTimeout(idleTimer);
+              off();
+              resolve();
+            }
           }
-        }
+        });
+        this.unsubscribeMsg = off;
+        cleanupChunksWait = () => {
+          settled = true;
+          clearTimeout(idleTimer);
+          off();
+        };
       });
-      this.unsubscribeMsg = off;
-    });
 
-    try {
-      await this.transport.sendMessage({
-        type: 'RECEIVER_READY_FOR_CHUNKS',
-        sessionId,
-        receiverDeviceId: this.receiverDeviceId,
-        missingChunkIndices: missing,
-      });
-    } catch (err) {
-      return {
-        ok: false,
-        interrupted: true,
-        error:
-          err instanceof Error
-            ? err.message
-            : 'Connexion interrompue pendant la demande des données.',
-      };
-    }
+      try {
+        await this.transport.sendMessage({
+          type: 'RECEIVER_READY_FOR_CHUNKS',
+          sessionId,
+          receiverDeviceId: this.receiverDeviceId,
+          missingChunkIndices: missing,
+        });
+      } catch (err) {
+        cleanupChunksWait();
+        return {
+          ok: false,
+          interrupted: true,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Connexion interrompue pendant la demande des données.',
+        };
+      }
 
-    try {
-      await chunksPromise;
-    } catch (err) {
-      const text = err instanceof Error ? err.message : 'Transfert interrompu.';
-      const interrupted = text.startsWith('INTERRUPTED:');
-      const cleanMsg = text.replace(/^INTERRUPTED:/, '');
-      this.onProgress?.({
-        phase: interrupted ? 'interrupted' : 'error',
-        receivedChunks: assembler.getReceivedCount(),
-        totalChunks: assembler.getTotalChunks(),
-        message: cleanMsg,
-      });
-      return { ok: false, interrupted, error: cleanMsg };
+      try {
+        await chunksPromise;
+      } catch (err) {
+        const text = err instanceof Error ? err.message : 'Transfert interrompu.';
+        const interrupted = text.startsWith('INTERRUPTED:');
+        const cleanMsg = text.replace(/^INTERRUPTED:/, '');
+        this.onProgress?.({
+          phase: interrupted ? 'interrupted' : 'error',
+          receivedChunks: assembler.getReceivedCount(),
+          totalChunks: assembler.getTotalChunks(),
+          message: cleanMsg,
+        });
+        return { ok: false, interrupted, error: cleanMsg };
+      }
     }
 
     this.onProgress?.({

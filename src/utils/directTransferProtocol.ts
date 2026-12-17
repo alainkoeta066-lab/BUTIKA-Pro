@@ -25,6 +25,13 @@ export const MAX_COMPATIBLE_TRANSFER_FORMAT_VERSION = 2 as const;
 export const PAIRING_SESSION_TTL_MS = 5 * 60 * 1000;
 export const MAX_PAIRING_AUTH_ATTEMPTS = 3;
 export const DEFAULT_TRANSFER_CHUNK_SIZE_BYTES = 24 * 1024;
+export const MAX_TRANSFER_CHUNKS = 20_000;
+const ALLOWED_ENDPOINT_TRANSPORTS = new Set([
+  'wifi_p2p',
+  'wifi_lan',
+  'bluetooth_rfcomm',
+  'local_channel',
+]);
 
 export interface ShopTransferCounts {
   products: number;
@@ -154,14 +161,27 @@ function toArrayBuffer(view: Uint8Array): ArrayBuffer {
 
 function randomBytes(length: number): Uint8Array {
   const buf = new Uint8Array(length);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(buf);
-  } else {
-    for (let i = 0; i < buf.length; i += 1) {
-      buf[i] = Math.floor(Math.random() * 256);
-    }
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Générateur aléatoire sécurisé indisponible sur cet appareil.');
   }
+  crypto.getRandomValues(buf);
   return buf;
+}
+
+function sanitizeSafeImageUrl(url: string | undefined): string {
+  if (typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/')) return trimmed;
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('https://') ||
+    lower.startsWith('http://') ||
+    lower.startsWith('data:image/')
+  ) {
+    return trimmed;
+  }
+  return '';
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -368,7 +388,11 @@ export function checkAvailableStorageForTransfer(params: {
   snapshotBytes: number;
   availableBytes: number | null;
 }): StorageSpaceCheckResult {
-  const requiredBytes = computeRequiredStorageBytesForTransfer(params.snapshotBytes);
+  const safeSnapshotBytes =
+    typeof params.snapshotBytes === 'number' && Number.isFinite(params.snapshotBytes) && params.snapshotBytes >= 0
+      ? params.snapshotBytes
+      : 0;
+  const requiredBytes = computeRequiredStorageBytesForTransfer(safeSnapshotBytes);
   if (params.availableBytes === null || !Number.isFinite(params.availableBytes)) {
     return {
       ok: true,
@@ -480,10 +504,31 @@ export function verifyTransferredShopIntegrity(
   checkCollectionBoutiqueId('mémoire boutique', b.memories ?? []);
 
   const productIds = new Set((b.products ?? []).map((p) => p.id));
+  for (const prod of b.products ?? []) {
+    if (
+      !prod ||
+      typeof prod.id !== 'string' ||
+      !prod.id.trim() ||
+      typeof prod.name !== 'string' ||
+      !prod.name.trim() ||
+      !Number.isFinite(prod.sellingPrice)
+    ) {
+      relationalIntegrityVerified = false;
+      errors.push('Article invalide ou incomplet détecté dans le catalogue.');
+      break;
+    }
+  }
   for (const sale of b.sales ?? []) {
     if (!Number.isFinite(sale.total) || !Array.isArray(sale.items)) {
       relationalIntegrityVerified = false;
       errors.push(`Vente corrompue détectée (${sale.id}).`);
+      break;
+    }
+  }
+  for (const exp of b.expenses ?? []) {
+    if (!exp || typeof exp.id !== 'string' || !Number.isFinite(exp.amount)) {
+      relationalIntegrityVerified = false;
+      errors.push('Dépense invalide ou corrompue détectée.');
       break;
     }
   }
@@ -541,7 +586,11 @@ export function envelopeToRestoredShopRecord(params: {
       passwordHash: null,
       passwordSalt: null,
     },
-    products: bundle.products.map((p) => ({ ...p, boutiqueId: targetBoutiqueId })),
+    products: bundle.products.map((p) => ({
+      ...p,
+      boutiqueId: targetBoutiqueId,
+      imageUrl: sanitizeSafeImageUrl(p.imageUrl),
+    })),
     movements: bundle.movements.map((m) => ({ ...m, boutiqueId: targetBoutiqueId })),
     sales: bundle.sales.map((s) => ({ ...s, boutiqueId: targetBoutiqueId })),
     orders: bundle.orders.map((o) => ({ ...o, boutiqueId: targetBoutiqueId })),
@@ -783,29 +832,72 @@ export function parseQrDiscoveryPayload(
       typeof parsed.sessionId !== 'string' ||
       !parsed.sessionId.trim() ||
       typeof parsed.senderDeviceId !== 'string' ||
+      !parsed.senderDeviceId.trim() ||
       typeof parsed.senderPubB64 !== 'string' ||
+      !parsed.senderPubB64.trim() ||
       typeof parsed.senderNonce !== 'string' ||
-      typeof parsed.expiresAtMs !== 'number'
+      !parsed.senderNonce.trim() ||
+      typeof parsed.expiresAtMs !== 'number' ||
+      !Number.isFinite(parsed.expiresAtMs)
     ) {
       return {
         ok: false,
         error: 'Ce QR code n’est pas un code de transfert BOUTIKA-GESTION valide.',
       };
     }
+
+    const sanitizedEndpoints: TransferEndpointHint[] = Array.isArray(parsed.endpoints)
+      ? parsed.endpoints
+          .filter((ep): ep is TransferEndpointHint => {
+            if (!ep || typeof ep !== 'object') return false;
+            if (!ALLOWED_ENDPOINT_TRANSPORTS.has(ep.transport)) return false;
+            if (
+              ep.port !== undefined &&
+              (!Number.isInteger(ep.port) || ep.port < 1 || ep.port > 65535)
+            ) {
+              return false;
+            }
+            if (ep.host !== undefined && (typeof ep.host !== 'string' || !ep.host.trim())) {
+              return false;
+            }
+            return true;
+          })
+          .map((ep) => ({
+            transport: ep.transport,
+            label: typeof ep.label === 'string' && ep.label.trim() ? ep.label.trim() : ep.transport,
+            host: typeof ep.host === 'string' ? ep.host.trim() : undefined,
+            port: typeof ep.port === 'number' ? ep.port : undefined,
+            serviceName: typeof ep.serviceName === 'string' ? ep.serviceName.trim() : undefined,
+            deviceAddress:
+              typeof ep.deviceAddress === 'string' ? ep.deviceAddress.trim() : undefined,
+          }))
+      : [];
+
     return {
       ok: true,
       payload: {
         v: 1,
         protocol: DIRECT_TRANSFER_PROTOCOL,
-        sessionId: parsed.sessionId,
-        senderDeviceId: parsed.senderDeviceId,
-        senderDeviceName: parsed.senderDeviceName || 'Téléphone BOUTIKA',
-        senderPubB64: parsed.senderPubB64,
-        senderNonce: parsed.senderNonce,
-        boutiquePreviewName: parsed.boutiquePreviewName || 'Boutique BOUTIKA',
-        snapshotBytes: typeof parsed.snapshotBytes === 'number' ? parsed.snapshotBytes : 0,
+        sessionId: parsed.sessionId.trim(),
+        senderDeviceId: parsed.senderDeviceId.trim(),
+        senderDeviceName:
+          typeof parsed.senderDeviceName === 'string' && parsed.senderDeviceName.trim()
+            ? parsed.senderDeviceName.trim()
+            : 'Téléphone BOUTIKA',
+        senderPubB64: parsed.senderPubB64.trim(),
+        senderNonce: parsed.senderNonce.trim(),
+        boutiquePreviewName:
+          typeof parsed.boutiquePreviewName === 'string' && parsed.boutiquePreviewName.trim()
+            ? parsed.boutiquePreviewName.trim()
+            : 'Boutique BOUTIKA',
+        snapshotBytes:
+          typeof parsed.snapshotBytes === 'number' &&
+          Number.isFinite(parsed.snapshotBytes) &&
+          parsed.snapshotBytes >= 0
+            ? parsed.snapshotBytes
+            : 0,
         expiresAtMs: parsed.expiresAtMs,
-        endpoints: Array.isArray(parsed.endpoints) ? parsed.endpoints : [],
+        endpoints: sanitizedEndpoints,
       },
     };
   } catch {
@@ -883,6 +975,16 @@ export async function decryptAndAssembleChunks(params: {
   }
 
   const totalChunks = params.chunks[0].totalChunks;
+  if (
+    !Number.isInteger(totalChunks) ||
+    totalChunks <= 0 ||
+    totalChunks > MAX_TRANSFER_CHUNKS
+  ) {
+    return {
+      ok: false,
+      error: 'Nombre total de blocs invalide ou hors limite.',
+    };
+  }
   if (params.chunks.length !== totalChunks) {
     return {
       ok: false,
@@ -994,12 +1096,14 @@ export class ResumableChunkAssembler {
       return { accepted: false, reason: 'Identifiant de session différent.' };
     }
     if (
-      typeof chunk.totalChunks !== 'number' ||
+      !Number.isInteger(chunk.totalChunks) ||
+      !Number.isInteger(chunk.chunkIndex) ||
       chunk.totalChunks <= 0 ||
+      chunk.totalChunks > MAX_TRANSFER_CHUNKS ||
       chunk.chunkIndex < 0 ||
       chunk.chunkIndex >= chunk.totalChunks
     ) {
-      return { accepted: false, reason: 'Index de bloc invalide.' };
+      return { accepted: false, reason: 'Index ou volume de blocs invalide.' };
     }
     if (this.expectedTotalChunks !== null && this.expectedTotalChunks !== chunk.totalChunks) {
       return { accepted: false, reason: 'Nombre total de blocs incohérent.' };
