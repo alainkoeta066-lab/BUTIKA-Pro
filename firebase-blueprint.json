@@ -26,6 +26,20 @@
       },
       "required": ["plans", "platformSettings", "updatedByUid", "updatedAt"]
     },
+    "PublicPlatformConfig": {
+      "title": "PublicPlatformConfig",
+      "description": "Tarifs et informations de mise à jour publics (sans codes marchands ni PII)",
+      "type": "object",
+      "properties": {
+        "plans": { "type": "array" },
+        "latestAppVersion": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "apkDownloadUrl": { "type": "string", "maxLength": 1500 },
+        "releaseNotes": { "type": "string", "maxLength": 300 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["plans", "latestAppVersion", "apkDownloadUrl", "updatedByUid", "updatedAt"]
+    },
     "AppRelease": {
       "title": "AppRelease",
       "description": "Information publique de version et lien de mise à jour diffusée à tous les appareils",
@@ -335,11 +349,54 @@
         "updatedByUid": { "type": "string" }
       },
       "required": ["boutiqueId", "internalNote", "updatedAt", "updatedByUid"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "Résumé d'un fil de messagerie privée entre l'Admin et le propriétaire d'une boutique",
+      "type": "object",
+      "properties": {
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "lastMessagePreview": { "type": "string", "maxLength": 200 },
+        "lastSenderRole": { "type": "string", "enum": ["admin", "merchant"] },
+        "lastMessageAtStr": { "type": "string", "maxLength": 32 },
+        "unreadByAdmin": { "type": "number" },
+        "unreadByMerchant": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "boutiqueId", "boutiqueName", "ownerUid", "ownerName",
+        "lastMessagePreview", "lastSenderRole", "lastMessageAtStr",
+        "unreadByAdmin", "unreadByMerchant", "updatedAt"
+      ]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Message privé échangé dans l'application entre l'Admin et une boutique connectée",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderRole": { "type": "string", "enum": ["admin", "merchant"] },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderLabel": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "topic": { "type": "string", "enum": ["general", "trial_limit", "payment", "bug", "subscription"] },
+        "createdAtStr": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "boutiqueId", "ownerUid", "senderRole", "senderUid",
+        "senderLabel", "body", "topic", "createdAtStr", "createdAt"
+      ]
     }
   },
   "firestore": {
     "/admins/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Administrateurs autorisés sur la plateforme" },
-    "/platformConfig/{configId}": { "schema": { "$ref": "#/entities/PlatformConfig" }, "description": "Configuration globale des tarifs et modèles IA (document settings)" },
+    "/platformConfig/{configId}": { "schema": { "$ref": "#/entities/PlatformConfig" }, "description": "Configuration globale des tarifs et modèles IA (settings privé connecté, public pour la page d'accueil)" },
     "/appReleases/{releaseId}": { "schema": { "$ref": "#/entities/AppRelease" }, "description": "Canal public de diffusion des mises à jour APK vers tous les appareils (document latest)" },
     "/boutiques/{boutiqueId}": { "schema": { "$ref": "#/entities/Boutique" }, "description": "Boutiques enregistrées et reliées à la console Admin" },
     "/boutiques/{boutiqueId}/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Produits d'une boutique" },
@@ -350,6 +407,8 @@
     "/boutiques/{boutiqueId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Dépenses d'une boutique" },
     "/boutiques/{boutiqueId}/memories/{memoryId}": { "schema": { "$ref": "#/entities/Memory" }, "description": "Règles et documents mémorisés d'une boutique" },
     "/boutiques/{boutiqueId}/subscriptionPayments/{paymentId}": { "schema": { "$ref": "#/entities/SubscriptionPayment" }, "description": "Paiements d'abonnement de la boutique" },
+    "/boutiques/{boutiqueId}/supportMessages/{messageId}": { "schema": { "$ref": "#/entities/SupportMessage" }, "description": "Messages privés entre le commerçant propriétaire et l'Admin" },
+    "/supportThreads/{boutiqueId}": { "schema": { "$ref": "#/entities/SupportThread" }, "description": "Index des fils de messagerie privée par boutique" },
     "/adminPayments/{txId}": { "schema": { "$ref": "#/entities/AdminPayment" }, "description": "Journal centralisé des paiements visibles dans l'Admin" },
     "/unsupportedQuestions/{entryId}": { "schema": { "$ref": "#/entities/UnsupportedQuestion" }, "description": "Journal centralisé des questions sans réponse remontées vers l'Admin" },
     "/platformEvents/{eventId}": { "schema": { "$ref": "#/entities/PlatformEvent" }, "description": "Journal des événements opérationnels et sécurité plateforme" },

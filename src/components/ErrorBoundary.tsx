@@ -1,21 +1,24 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { isDynamicImportError } from '../utils/lazyWithRetry';
 
 interface State {
   hasError: boolean;
   message: string;
+  isModuleLoadError: boolean;
 }
 
 export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false, message: '' };
+    this.state = { hasError: false, message: '', isModuleLoadError: false };
   }
 
   static getDerivedStateFromError(error: Error): State {
     return {
       hasError: true,
       message: error.message || 'Une erreur inattendue est survenue.',
+      isModuleLoadError: isDynamicImportError(error),
     };
   }
 
@@ -26,13 +29,18 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       let friendly = 'Une erreur technique est survenue lors de la communication avec la base de données.';
-      try {
-        const parsed = JSON.parse(this.state.message);
-        if (parsed?.error) {
-          friendly = `Accès ou opération refusée : ${parsed.error}`;
+      if (this.state.isModuleLoadError) {
+        friendly =
+          'Le chargement de cet écran a été interrompu (reconnexion ou mise à jour du serveur en cours). Appuyez sur « Recharger l’application » pour continuer.';
+      } else {
+        try {
+          const parsed = JSON.parse(this.state.message);
+          if (parsed?.error) {
+            friendly = `Accès ou opération refusée : ${parsed.error}`;
+          }
+        } catch {
+          friendly = this.state.message;
         }
-      } catch {
-        friendly = this.state.message;
       }
 
       return (

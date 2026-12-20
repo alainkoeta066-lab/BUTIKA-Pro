@@ -18,6 +18,13 @@ import {
 } from 'lucide-react';
 import { BOUTIKA_HERO_IMAGE, formatFCFA, resolveBoutikaImageUrl } from '../../data/boutikaSeed';
 import { PlanId, SubscriptionPlan } from '../../types/boutika';
+import {
+  APP_VERSION,
+  type AppReleaseInfo,
+  isUpdateAvailable,
+  sanitizeUpdateUrl,
+} from '../../utils/appVersion';
+import { derivePublicTariffSummary, type PublicTariffSummary } from '../../utils/publicTariffs';
 import { BoutikaLogo } from './BoutikaLogo';
 
 export interface PublicAutoUpdateBanner {
@@ -35,40 +42,50 @@ interface Props {
   onStartAuth: (mode: 'register' | 'login', planId?: PlanId) => void;
   onEnterMerchantSpace: () => void;
   onSecurityBadgeClick?: () => void;
+  appRelease?: AppReleaseInfo | null;
+  currentAppVersion?: string;
+  onTriggerPublicUpdate?: (release: AppReleaseInfo) => void;
   pendingUpdate?: PublicAutoUpdateBanner | null;
   onRetryApkDownload?: () => void;
   onReturnToShopAfterUpdate?: () => void;
   onDismissUpdateBanner?: () => void;
 }
 
-const FAQ_ITEMS = [
-  {
-    q: 'Puis-je tester BOUTIKA-GESTION gratuitement avant de payer ?',
-    a: 'Oui. L’Essai Gratuit vous donne accès à votre boutique pendant 2 jours (limité à 100 ventes par jour) pour tester en conditions réelles. Ensuite, passez à une formule mensuelle dès 2 000 F CFA/mois.',
-  },
-  {
-    q: 'Comment fonctionnent les paiements Orange Money et Moov Money ?',
-    a: 'Lors de la souscription ou du renouvellement, le commerçant règle via Orange Money, Moov Money ou un agrégateur compatible UEMOA. La validation finale dépend exclusivement d’une confirmation serveur vérifiée (jamais d’une simple capture d’écran).',
-  },
-  {
-    q: 'Que deviennent mes produits et mes ventes si mon abonnement expire ?',
-    a: 'Toutes les données de votre boutique sont conservées en sécurité. L’accès au tableau de bord est simplement bloqué jusqu’au renouvellement de votre formule.',
-  },
-  {
-    q: 'L’assistant IA fonctionne-t-il en mooré et en dioula ?',
-    a: 'La première version est entièrement conçue en français simple et naturel. L’architecture prévoit l’ajout progressif des commandes vocales et textuelles en mooré et en dioula pour accompagner un maximum de commerçants.',
-  },
-  {
-    q: 'Un autre commerçant peut-il voir les chiffres de ma boutique ?',
-    a: 'Non. Chaque boutique dispose d’un identifiant unique et d’une isolation stricte au niveau de la base de données. Même en modifiant une URL, aucun utilisateur ne peut consulter les données d’une autre boutique.',
-  },
-];
+function buildFaqItems(summary: PublicTariffSummary) {
+  return [
+    {
+      q: 'Puis-je tester BOUTIKA-GESTION gratuitement avant de payer ?',
+      a: summary.trialAvailable
+        ? `Oui. L’Essai Gratuit vous donne accès à votre boutique pendant ${summary.trialDays} jours (limité à ${summary.trialMaxDailySales} ventes par jour) pour tester en conditions réelles. Ensuite, passez à une formule mensuelle dès ${summary.entryPaidPriceFormatted}.`
+        : `L’accès démarre avec nos formules d’abonnement dès ${summary.entryPaidPriceFormatted}. Consultez les tarifs ci-dessus pour choisir la formule adaptée à votre boutique.`,
+    },
+    {
+      q: 'Comment fonctionnent les paiements Orange Money et Moov Money ?',
+      a: 'Lors de la souscription ou du renouvellement, le commerçant règle via Orange Money, Moov Money ou un agrégateur compatible UEMOA. La validation finale dépend exclusivement d’une confirmation serveur vérifiée (jamais d’une simple capture d’écran).',
+    },
+    {
+      q: 'Que deviennent mes produits et mes ventes si mon abonnement expire ?',
+      a: 'Toutes les données de votre boutique sont conservées en sécurité. L’accès au tableau de bord est simplement bloqué jusqu’au renouvellement de votre formule.',
+    },
+    {
+      q: 'L’assistant IA fonctionne-t-il en mooré et en dioula ?',
+      a: 'La première version est entièrement conçue en français simple et naturel. L’architecture prévoit l’ajout progressif des commandes vocales et textuelles en mooré et en dioula pour accompagner un maximum de commerçants.',
+    },
+    {
+      q: 'Un autre commerçant peut-il voir les chiffres de ma boutique ?',
+      a: 'Non. Chaque boutique dispose d’un identifiant unique et d’une isolation stricte au niveau de la base de données. Même en modifiant une URL, aucun utilisateur ne peut consulter les données d’une autre boutique.',
+    },
+  ];
+}
 
 export const PublicLanding: React.FC<Props> = ({
   plans,
   onStartAuth,
   onEnterMerchantSpace,
   onSecurityBadgeClick,
+  appRelease = null,
+  currentAppVersion = APP_VERSION,
+  onTriggerPublicUpdate,
   pendingUpdate,
   onRetryApkDownload,
   onReturnToShopAfterUpdate,
@@ -79,6 +96,14 @@ export const PublicLanding: React.FC<Props> = ({
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const heroImageSrc = resolveBoutikaImageUrl(BOUTIKA_HERO_IMAGE);
+  const tariffSummary = derivePublicTariffSummary(plans);
+  const faqItems = buildFaqItems(tariffSummary);
+  const hasPublicReleaseUpdate = Boolean(
+    !pendingUpdate &&
+      appRelease &&
+      isUpdateAvailable(currentAppVersion, appRelease.latestAppVersion),
+  );
+  const publicSafeApkUrl = sanitizeUpdateUrl(appRelease?.apkDownloadUrl);
 
   return (
     <div className="min-h-screen bg-[#F4F7FA] text-[#172B3A] overflow-x-hidden">
@@ -126,7 +151,7 @@ export const PublicLanding: React.FC<Props> = ({
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <button
               type="button"
-              onClick={() => onStartAuth('register', 'decouverte')}
+              onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
               className="px-2.5 sm:px-4 py-2 sm:py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl transition-colors whitespace-nowrap shrink-0"
             >
               <span className="min-[380px]:hidden">Créer</span>
@@ -287,6 +312,58 @@ export const PublicLanding: React.FC<Props> = ({
         </section>
       )}
 
+      {hasPublicReleaseUpdate && appRelease && (
+        <section
+          role="region"
+          aria-label="Mise à jour disponible"
+          className="bg-[#EEF5FC] border-b border-[#C4D9EE] text-[#172B3A]"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white border border-[#C4D9EE] text-[#2864A5] flex items-center justify-center shrink-0">
+                <Download className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-sm font-display font-bold text-[#17324D]">
+                  Mise à jour BOUTIKA-GESTION v{appRelease.latestAppVersion} disponible
+                </p>
+                <p className="text-xs text-[#172B3A]">
+                  {appRelease.releaseNotes?.trim()
+                    ? appRelease.releaseNotes.trim()
+                    : `Nouvelle version publiée par l’administrateur (version actuelle : v${currentAppVersion}).`}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onTriggerPublicUpdate ? (
+                <button
+                  type="button"
+                  onClick={() => onTriggerPublicUpdate(appRelease)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#087E83] hover:bg-[#06696D] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>
+                    {publicSafeApkUrl
+                      ? `Télécharger l’APK v${appRelease.latestAppVersion}`
+                      : `Mettre à jour v${appRelease.latestAppVersion}`}
+                  </span>
+                </button>
+              ) : publicSafeApkUrl ? (
+                <a
+                  href={publicSafeApkUrl}
+                  download
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#087E83] hover:bg-[#06696D] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span>Télécharger l’APK v{appRelease.latestAppVersion}</span>
+                </a>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* B. Section principale (Hero) */}
       <section id="accueil" className="bg-[#17324D] text-white border-b border-[#25476B]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 lg:py-20">
@@ -311,10 +388,14 @@ export const PublicLanding: React.FC<Props> = ({
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => onStartAuth('register', 'decouverte')}
+                  onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
                   className="inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] text-sm font-semibold text-white bg-[#087E83] hover:bg-[#06696D] rounded-xl transition-colors whitespace-nowrap"
                 >
-                  <span>Créer ma boutique (Essai 2 jours)</span>
+                  <span>
+                    {tariffSummary.trialAvailable
+                      ? `Créer ma boutique (Essai ${tariffSummary.trialDays} jours)`
+                      : 'Créer ma boutique'}
+                  </span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
                 <a
@@ -327,8 +408,13 @@ export const PublicLanding: React.FC<Props> = ({
 
               <div className="pt-6 border-t border-[#25476B] grid grid-cols-1 min-[400px]:grid-cols-3 gap-3 sm:gap-4 text-xs text-[#D5E1EC]">
                 <div>
-                  <p className="font-mono text-base font-bold text-white tabular-nums">2 000 F CFA</p>
-                  <p className="text-[#9DB4CA] mt-0.5">Formule Standard / mois</p>
+                  <p className="font-mono text-base font-bold text-white tabular-nums">
+                    {tariffSummary.entryPaidPriceFormatted}
+                  </p>
+                  <p className="text-[#9DB4CA] mt-0.5">
+                    {tariffSummary.entryPaidPlan?.name || 'Formule Standard'} /{' '}
+                    {tariffSummary.entryPaidPlan?.durationDays || 30} j
+                  </p>
                 </div>
                 <div>
                   <p className="font-mono text-base font-bold text-[#7FD4D7]">Orange · Moov</p>
@@ -471,7 +557,7 @@ export const PublicLanding: React.FC<Props> = ({
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => onStartAuth('register', 'decouverte')}
+                onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
                 className="px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl transition-colors whitespace-nowrap"
               >
                 Créer ma boutique vierge
@@ -608,12 +694,18 @@ export const PublicLanding: React.FC<Props> = ({
       <section id="tarifs" className="bg-white border-b border-[#E1E8EF]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-20 space-y-10">
           <div className="max-w-2xl space-y-3">
-            <p className="text-xs font-semibold text-[#087E83]">Abonnements SaaS · Essai gratuit 2 jours</p>
+            <p className="text-xs font-semibold text-[#087E83]">
+              {tariffSummary.trialAvailable
+                ? `Abonnements SaaS · Essai gratuit ${tariffSummary.trialDays} jours`
+                : `Abonnements SaaS · Dès ${tariffSummary.entryPaidPriceFormatted}`}
+            </p>
             <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#17324D] [text-wrap:balance]">
               Des formules transparentes en F CFA, adaptées à chaque taille de boutique.
             </h2>
             <p className="text-sm sm:text-base text-[#617282]">
-              Testez gratuitement pendant 2 jours (100 ventes/jour max), puis activez une formule mensuelle (Standard, Premium ou Business).
+              {tariffSummary.trialAvailable
+                ? `Testez gratuitement pendant ${tariffSummary.trialDays} jours (${tariffSummary.trialMaxDailySales} ventes/jour max), puis activez une formule mensuelle dès ${tariffSummary.entryPaidPriceFormatted}.`
+                : `Choisissez une formule mensuelle transparente en F CFA dès ${tariffSummary.entryPaidPriceFormatted}.`}
             </p>
           </div>
 
@@ -685,7 +777,7 @@ export const PublicLanding: React.FC<Props> = ({
                         }`}
                       >
                         {plan.priceFCFA === 0
-                          ? 'Tester 2 jours gratuits'
+                          ? `Tester ${plan.durationDays} jours gratuits`
                           : `Choisir ${plan.name.replace('Formule ', '')}`}
                       </button>
                     ) : (
@@ -736,7 +828,9 @@ export const PublicLanding: React.FC<Props> = ({
                 },
                 {
                   step: '02. Choisir votre formule',
-                  desc: 'Démarrez avec 2 jours gratuits (100 ventes/jour) ou choisissez Standard, Premium ou Business.',
+                  desc: tariffSummary.trialAvailable
+                    ? `Démarrez avec ${tariffSummary.trialDays} jours gratuits (${tariffSummary.trialMaxDailySales} ventes/jour) ou choisissez dès ${tariffSummary.entryPaidPriceFormatted}.`
+                    : `Choisissez directement la formule adaptée à votre boutique dès ${tariffSummary.entryPaidPriceFormatted}.`,
                 },
                 {
                   step: '03. Créer votre boutique vierge',
@@ -768,7 +862,7 @@ export const PublicLanding: React.FC<Props> = ({
           </div>
 
           <div className="divide-y divide-[#E1E8EF] border-y border-[#E1E8EF]">
-            {FAQ_ITEMS.map((item, idx) => {
+            {faqItems.map((item, idx) => {
               const open = openFaq === idx;
               return (
                 <div key={item.q} className="py-4">
@@ -833,10 +927,12 @@ export const PublicLanding: React.FC<Props> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onStartAuth('register', 'decouverte')}
+                onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
                 className="block text-left text-[#D5E1EC] hover:text-white"
               >
-                Créer ma boutique vierge (Essai 2 jours)
+                {tariffSummary.trialAvailable
+                  ? `Créer ma boutique vierge (Essai ${tariffSummary.trialDays} jours)`
+                  : 'Créer ma boutique vierge'}
               </button>
             </div>
           </div>

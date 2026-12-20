@@ -29,7 +29,8 @@ export type MerchantSection =
   | 'expenses'
   | 'reports'
   | 'settings'
-  | 'subscription';
+  | 'subscription'
+  | 'help';
 
 export type AppSurface = 'public' | 'auth' | 'onboarding' | 'merchant' | 'admin';
 
@@ -532,3 +533,35 @@ export interface BoutiqueAdminMetaRecord {
   updatedByUid: string;
 }
 
+export type SupportMessageSender = 'admin' | 'merchant';
+
+export type SupportMessageTopic =
+  | 'general'
+  | 'trial_limit'
+  | 'payment'
+  | 'bug'
+  | 'subscription';
+
+export interface SupportMessage {
+  id: string;
+  boutiqueId: string;
+  ownerUid: string;
+  senderRole: SupportMessageSender;
+  senderUid: string;
+  senderLabel: string;
+  body: string;
+  topic: SupportMessageTopic;
+  createdAtStr: string;
+}
+
+export interface SupportThreadSummary {
+  boutiqueId: string;
+  boutiqueName: string;
+  ownerUid: string;
+  ownerName: string;
+  lastMessagePreview: string;
+  lastSenderRole: SupportMessageSender;
+  lastMessageAtStr: string;
+  unreadByAdmin: number;
+  unreadByMerchant: number;
+}

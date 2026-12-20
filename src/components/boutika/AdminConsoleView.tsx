@@ -12,9 +12,11 @@ import {
   History,
   KeyRound,
   Lock,
+  MessageSquare,
   Plus,
   RefreshCw,
   Search,
+  Send,
   Settings,
   ShieldAlert,
   ShieldCheck,
@@ -35,8 +37,19 @@ import {
   fetchAdminBoutiqueDetail,
   fetchPlatformComplianceAudit,
   formatAuthErrorFr,
+  markSupportThreadRead,
+  sendSupportMessage,
+  subscribeBoutiqueSupportMessages,
   type AdminBoutiqueDetail,
 } from '../../services/boutikaCloud';
+import { auth } from '../../firebase';
+import {
+  ADMIN_SUPPORT_TEMPLATES,
+  evaluateSupportSchedule,
+  SUPPORT_HOURS_HINT,
+  SUPPORT_MESSAGE_MAX_LENGTH,
+  SUPPORT_TOPIC_LABELS,
+} from '../../utils/supportSchedule';
 import {
   changeAdminMasterPasscode,
   decideAdminAlertServer,
@@ -77,6 +90,9 @@ import {
   PlatformPaymentRecord,
   SubscriptionPlan,
   SubscriptionStatus,
+  SupportMessage,
+  SupportMessageTopic,
+  SupportThreadSummary,
   UnsupportedQuestionEntry,
 } from '../../types/boutika';
 import { useDelayedValidation } from '../../hooks/useDelayedValidation';
@@ -109,17 +125,20 @@ interface Props {
   onApprovePayment?: (tx: PlatformPaymentRecord) => Promise<void>;
   onRejectPayment?: (tx: PlatformPaymentRecord) => Promise<void>;
   onBackToPublic: () => void;
+  adminUid?: string | null;
+  supportThreads?: SupportThreadSummary[];
 }
 
 type AdminTab =
   | 'overview'
   | 'merchants'
+  | 'messages'
   | 'events'
   | 'compliance'
   | 'payments'
   | 'plans'
   | 'settings';
-type DetailTab = 'sales' | 'movements' | 'products' | 'finance' | 'notes_audit';
+type DetailTab = 'sales' | 'movements' | 'products' | 'finance' | 'notes_audit' | 'messages';
 
 const NAV_TABS: {
   id: AdminTab;
@@ -128,6 +147,7 @@ const NAV_TABS: {
 }[] = [
   { id: 'overview', label: 'Vue d’ensemble', icon: BarChart3 },
   { id: 'merchants', label: 'Boutiques', icon: Store },
+  { id: 'messages', label: 'Messages', icon: MessageSquare },
   { id: 'events', label: 'Activité & Audit', icon: History },
   { id: 'compliance', label: 'Alertes & Règles', icon: ShieldAlert },
   { id: 'payments', label: 'Paiements', icon: CreditCard },
@@ -165,6 +185,8 @@ export const AdminConsoleView: React.FC<Props> = ({
   onApprovePayment,
   onRejectPayment,
   onBackToPublic,
+  adminUid = null,
+  supportThreads = [],
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [settingsForm, setSettingsForm] = useState<AiPlatformSettings>(platformSettings);
@@ -251,6 +273,16 @@ export const AdminConsoleView: React.FC<Props> = ({
   const [remainingSeconds, setRemainingSeconds] = useState<number>(() =>
     Math.max(0, Math.floor((adminSessionExpiresAt - Date.now()) / 1000)),
   );
+
+  // Messagerie privée Admin ↔ Boutiques
+  const [messageSearchTerm, setMessageSearchTerm] = useState('');
+  const [inspectedMessages, setInspectedMessages] = useState<SupportMessage[]>([]);
+  const [inspectedMessagesLoading, setInspectedMessagesLoading] = useState(false);
+  const [adminMsgTopic, setAdminMsgTopic] = useState<SupportMessageTopic>('general');
+  const [adminMsgBody, setAdminMsgBody] = useState('');
+  const [adminMsgSending, setAdminMsgSending] = useState(false);
+  const [adminMsgError, setAdminMsgError] = useState<string | null>(null);
+  const [adminMsgSuccess, setAdminMsgSuccess] = useState<string | null>(null);
 
   const openedLoggedTokenRef = useRef<string | null>(null);
 
@@ -345,12 +377,60 @@ export const AdminConsoleView: React.FC<Props> = ({
     }
   }, [loadSecurityLog, loadPlatformActivityAndAudit, tab]);
 
-  const openInspectDrawer = async (boutiqueId: string, forceReload = false) => {
+  const supportThreadsByBoutiqueId = useMemo(() => {
+    const map = new Map<string, SupportThreadSummary>();
+    for (const thread of supportThreads) {
+      map.set(thread.boutiqueId, thread);
+    }
+    return map;
+  }, [supportThreads]);
+
+  const totalUnreadSupportMessages = useMemo(
+    () => supportThreads.reduce((sum, t) => sum + (t.unreadByAdmin || 0), 0),
+    [supportThreads],
+  );
+
+  useEffect(() => {
+    if (!inspectedBoutiqueId) {
+      setInspectedMessages([]);
+      setInspectedMessagesLoading(false);
+      return;
+    }
+    setInspectedMessagesLoading(true);
+    const unsub = subscribeBoutiqueSupportMessages({
+      boutiqueId: inspectedBoutiqueId,
+      isAdminMode: true,
+      onUpdate: (msgs) => {
+        setInspectedMessages(msgs);
+        setInspectedMessagesLoading(false);
+      },
+      onError: () => {
+        setInspectedMessagesLoading(false);
+      },
+    });
+    return () => unsub();
+  }, [inspectedBoutiqueId]);
+
+  useEffect(() => {
+    if (!inspectedBoutiqueId || detailTab !== 'messages') return;
+    const thread = supportThreadsByBoutiqueId.get(inspectedBoutiqueId);
+    if (thread && thread.unreadByAdmin > 0) {
+      void markSupportThreadRead({ boutiqueId: inspectedBoutiqueId, readerRole: 'admin' });
+    }
+  }, [inspectedBoutiqueId, detailTab, supportThreadsByBoutiqueId]);
+
+  const openInspectDrawer = async (
+    boutiqueId: string,
+    forceReload = false,
+    initialTab: DetailTab = 'sales',
+  ) => {
     setInspectedBoutiqueId(boutiqueId);
-    setDetailTab('sales');
+    setDetailTab(initialTab);
     setDetailError(null);
     setShopNoteNotice(null);
     setShopNoteError(null);
+    setAdminMsgError(null);
+    setAdminMsgSuccess(null);
 
     if (adminSessionToken) {
       const targetShop = merchants.find((m) => m.boutiqueId === boutiqueId);
@@ -465,6 +545,50 @@ export const AdminConsoleView: React.FC<Props> = ({
       }
     } finally {
       setAlertSavingId(null);
+    }
+  };
+
+  const handleSendAdminSupportMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inspectedMerchant || adminMsgSending) return;
+    const cleanBody = adminMsgBody.trim();
+    if (!cleanBody) {
+      setAdminMsgError('Veuillez saisir un message avant l’envoi.');
+      return;
+    }
+    const resolvedOwnerUid = (inspectedMerchant.ownerUid || '').trim();
+    const resolvedSenderUid = (adminUid || auth.currentUser?.uid || '').trim();
+    if (!resolvedOwnerUid || !resolvedSenderUid) {
+      setAdminMsgError(
+        'Identifiant UID du propriétaire ou de l’administrateur manquant pour cette boutique.',
+      );
+      return;
+    }
+    setAdminMsgSending(true);
+    setAdminMsgError(null);
+    setAdminMsgSuccess(null);
+    try {
+      await sendSupportMessage({
+        boutiqueId: inspectedMerchant.boutiqueId,
+        boutiqueName: inspectedMerchant.boutiqueName,
+        ownerUid: resolvedOwnerUid,
+        ownerName: inspectedMerchant.ownerName,
+        senderUid: resolvedSenderUid,
+        senderRole: 'admin',
+        senderLabel: 'Administration BOUTIKA-GESTION',
+        body: cleanBody,
+        topic: adminMsgTopic,
+        existingThread: supportThreadsByBoutiqueId.get(inspectedMerchant.boutiqueId) ?? null,
+      });
+      setAdminMsgBody('');
+      setAdminMsgSuccess(
+        `Message privé transmis à ${inspectedMerchant.boutiqueName}. Visible dès connexion du commerçant.`,
+      );
+      window.setTimeout(() => setAdminMsgSuccess(null), 5000);
+    } catch (err) {
+      setAdminMsgError(formatAuthErrorFr(err));
+    } finally {
+      setAdminMsgSending(false);
     }
   };
 
@@ -962,13 +1086,15 @@ export const AdminConsoleView: React.FC<Props> = ({
               const active = tab === item.id;
               const Icon = item.icon;
               const badgeCount =
-                item.id === 'compliance'
-                  ? complianceSummary.counts.critical + complianceSummary.counts.high
-                  : item.id === 'payments'
-                    ? stats.pendingPay
-                    : item.id === 'events'
-                      ? platformEvents.filter((e) => e.severity === 'critical').length
-                      : 0;
+                item.id === 'messages'
+                  ? totalUnreadSupportMessages
+                  : item.id === 'compliance'
+                    ? complianceSummary.counts.critical + complianceSummary.counts.high
+                    : item.id === 'payments'
+                      ? stats.pendingPay
+                      : item.id === 'events'
+                        ? platformEvents.filter((e) => e.severity === 'critical').length
+                        : 0;
 
               return (
                 <button
@@ -1590,7 +1716,26 @@ export const AdminConsoleView: React.FC<Props> = ({
                         <span className="text-xs font-mono text-[#9DB4CA]">
                           {m.boutiqueId} {detailLoaded ? '· Audit chargé' : ''}
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(() => {
+                            const shopThread = supportThreadsByBoutiqueId.get(m.boutiqueId);
+                            const unread = shopThread?.unreadByAdmin ?? 0;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => void openInspectDrawer(m.boutiqueId, false, 'messages')}
+                                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-[#087E83] bg-[#102438] hover:bg-[#087E83] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5 text-[#7FD4D7]" />
+                                <span>Écrire</span>
+                                {unread > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#C34242] text-white text-[11px] font-mono font-bold">
+                                    {unread}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => void openInspectDrawer(m.boutiqueId)}
@@ -1629,6 +1774,163 @@ export const AdminConsoleView: React.FC<Props> = ({
             )}
           </div>
         )}
+
+        {/* MESSAGERIE PRIVÉE ADMIN ↔ BOUTIQUES CONNECTÉES */}
+        {tab === 'messages' && (() => {
+          const schedule = evaluateSupportSchedule();
+          const q = messageSearchTerm.trim().toLowerCase();
+          const sortedMerchants = [...merchants]
+            .filter((m) => {
+              if (!q) return true;
+              return (
+                m.boutiqueName.toLowerCase().includes(q) ||
+                m.ownerName.toLowerCase().includes(q) ||
+                m.phone.toLowerCase().includes(q) ||
+                m.city.toLowerCase().includes(q) ||
+                m.boutiqueId.toLowerCase().includes(q)
+              );
+            })
+            .sort((a, b) => {
+              const ta = supportThreadsByBoutiqueId.get(a.boutiqueId);
+              const tb = supportThreadsByBoutiqueId.get(b.boutiqueId);
+              const unreadDiff = (tb?.unreadByAdmin ?? 0) - (ta?.unreadByAdmin ?? 0);
+              if (unreadDiff !== 0) return unreadDiff;
+              const dateA = ta?.lastMessageAtStr || '';
+              const dateB = tb?.lastMessageAtStr || '';
+              if (dateB !== dateA) return dateB.localeCompare(dateA);
+              return a.boutiqueName.localeCompare(b.boutiqueName);
+            });
+
+          return (
+            <div className="space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-display font-bold text-white">
+                    Messagerie privée avec les boutiques
+                  </h1>
+                  <p className="text-xs text-[#C6DAEE]">
+                    Écrivez directement au propriétaire de n’importe quelle boutique connectée (ex.
+                    rappel sur les limites de l’essai gratuit de 2 jours, paiement ou assistance).
+                  </p>
+                </div>
+
+                <div className="relative min-w-[240px] sm:w-72">
+                  <Search className="w-4 h-4 text-[#9DB4CA] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={messageSearchTerm}
+                    onChange={(e) => setMessageSearchTerm(e.target.value)}
+                    placeholder="Rechercher boutique, gérant, tél..."
+                    className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs rounded-xl border border-[#25476B] bg-[#17324D] text-white placeholder-[#9DB4CA] focus:outline-none focus:border-[#087E83]"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#25476B] bg-[#17324D] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[#D5E1EC]">
+                  Plage affichée aux commerçants :{' '}
+                  <strong className="text-[#7FD4D7]">{SUPPORT_HOURS_HINT}</strong>
+                </span>
+                <span
+                  className="px-2.5 py-0.5 rounded font-semibold"
+                  style={{
+                    backgroundColor: schedule.isOpen ? '#134E32' : '#452809',
+                    color: schedule.isOpen ? '#72D6A3' : '#F3C87D',
+                  }}
+                >
+                  {schedule.badgeLabel} · {schedule.burkinaTimeLabel}
+                </span>
+              </div>
+
+              {sortedMerchants.length === 0 ? (
+                <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-8 text-center text-xs text-[#C6DAEE]">
+                  Aucune boutique connectée ne correspond à votre recherche.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {sortedMerchants.map((m) => {
+                    const thread = supportThreadsByBoutiqueId.get(m.boutiqueId);
+                    const unread = thread?.unreadByAdmin ?? 0;
+                    return (
+                      <div
+                        key={m.boutiqueId}
+                        className="rounded-xl border bg-[#17324D] p-4 space-y-3 flex flex-col justify-between"
+                        style={{
+                          borderColor: unread > 0 ? '#087E83' : '#25476B',
+                        }}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h2 className="text-sm font-display font-bold text-white truncate">
+                                  {m.boutiqueName}
+                                </h2>
+                                {unread > 0 && (
+                                  <span className="px-2 py-0.5 rounded bg-[#C34242] text-white text-xs font-mono font-bold">
+                                    {unread} non lu(s)
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-[#9DB4CA] truncate">
+                                {m.ownerName} · {m.phone} · {m.city}
+                              </p>
+                            </div>
+                            <span
+                              className="text-xs font-semibold shrink-0"
+                              style={{ color: statusColor(m.status) }}
+                            >
+                              {m.status}
+                            </span>
+                          </div>
+
+                          <div className="rounded-xl border border-[#25476B] bg-[#102438] p-3 text-xs space-y-1">
+                            {thread ? (
+                              <>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-[#7FD4D7]">
+                                    {thread.lastSenderRole === 'admin'
+                                      ? 'Dernier envoi : Admin'
+                                      : `Message de ${m.ownerName}`}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-[#9DB4CA]">
+                                    {thread.lastMessageAtStr.slice(0, 16).replace('T', ' ')}
+                                  </span>
+                                </div>
+                                <p className="text-[#D5E1EC] line-clamp-2">
+                                  {thread.lastMessagePreview}
+                                </p>
+                              </>
+                            ) : (
+                              <p className="text-[#9DB4CA]">
+                                Aucun échange démarré. Cliquez ci-dessous pour envoyer un premier
+                                message privé à cette boutique.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <span className="text-[11px] font-mono text-[#9DB4CA] uppercase">
+                            {m.planId} · {m.boutiqueId}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void openInspectDrawer(m.boutiqueId, false, 'messages')}
+                            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#087E83] hover:bg-[#06696D] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>{thread ? 'Ouvrir la discussion' : 'Écrire un message'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* JOURNAL D'ACTIVITÉ PLATEFORME & JOURNAL D'AUDIT ADMIN */}
         {tab === 'events' && (
@@ -3349,61 +3651,226 @@ export const AdminConsoleView: React.FC<Props> = ({
                 </div>
               )}
 
-              {detailLoadingId === inspectedMerchant.boutiqueId ? (
-                <div className="py-12 flex items-center justify-center gap-2.5 text-xs text-[#D5E1EC]">
-                  <ValidationSpinner size="sm" />
-                  <span>Chargement des indicateurs opérationnels Firestore…</span>
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-1.5 border-b border-[#25476B] pb-3">
+                  {(
+                    [
+                      {
+                        id: 'messages',
+                        label: `Messages privés (${inspectedMessages.length})`,
+                      },
+                      {
+                        id: 'sales',
+                        label: `Ventes agrégées (${inspectedDetail?.sales.length ?? '…'})`,
+                      },
+                      {
+                        id: 'movements',
+                        label: `Mouvements stock (${inspectedDetail?.movements.length ?? '…'})`,
+                      },
+                      {
+                        id: 'products',
+                        label: `Catalogue (${inspectedDetail?.products.length ?? '…'})`,
+                      },
+                      {
+                        id: 'finance',
+                        label: `Dépenses & Abo (${inspectedDetail ? `${inspectedDetail.expenses.length}/${inspectedDetail.subscriptionPayments.length}` : '…'})`,
+                      },
+                      {
+                        id: 'notes_audit',
+                        label: `Notes & Journal (${inspectedEvents.length + inspectedAuditLogs.length})`,
+                      },
+                    ] as const
+                  ).map((dt) => (
+                    <button
+                      key={dt.id}
+                      type="button"
+                      onClick={() => setDetailTab(dt.id)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5"
+                      style={
+                        detailTab === dt.id
+                          ? {
+                              backgroundColor: '#087E83',
+                              borderColor: '#087E83',
+                              color: '#FFFFFF',
+                            }
+                          : {
+                              backgroundColor: '#17324D',
+                              borderColor: '#25476B',
+                              color: '#D5E1EC',
+                            }
+                      }
+                    >
+                      <span>{dt.label}</span>
+                      {dt.id === 'messages' &&
+                        (supportThreadsByBoutiqueId.get(inspectedMerchant.boutiqueId)?.unreadByAdmin ??
+                          0) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#C34242] text-white text-[11px] font-mono font-bold">
+                            {
+                              supportThreadsByBoutiqueId.get(inspectedMerchant.boutiqueId)
+                                ?.unreadByAdmin
+                            }
+                          </span>
+                        )}
+                    </button>
+                  ))}
                 </div>
-              ) : inspectedDetail ? (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap gap-1.5 border-b border-[#25476B] pb-3">
-                    {(
-                      [
-                        {
-                          id: 'sales',
-                          label: `Ventes agrégées (${inspectedDetail.sales.length})`,
-                        },
-                        {
-                          id: 'movements',
-                          label: `Mouvements stock (${inspectedDetail.movements.length})`,
-                        },
-                        {
-                          id: 'products',
-                          label: `Catalogue (${inspectedDetail.products.length})`,
-                        },
-                        {
-                          id: 'finance',
-                          label: `Dépenses & Abo (${inspectedDetail.expenses.length}/${inspectedDetail.subscriptionPayments.length})`,
-                        },
-                        {
-                          id: 'notes_audit',
-                          label: `Notes & Journal (${inspectedEvents.length + inspectedAuditLogs.length})`,
-                        },
-                      ] as const
-                    ).map((dt) => (
-                      <button
-                        key={dt.id}
-                        type="button"
-                        onClick={() => setDetailTab(dt.id)}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold border"
-                        style={
-                          detailTab === dt.id
-                            ? {
-                                backgroundColor: '#087E83',
-                                borderColor: '#087E83',
-                                color: '#FFFFFF',
-                              }
-                            : {
-                                backgroundColor: '#17324D',
-                                borderColor: '#25476B',
-                                color: '#D5E1EC',
-                              }
-                        }
-                      >
-                        {dt.label}
-                      </button>
-                    ))}
+
+                {detailTab === 'messages' && (
+                  <div className="space-y-4">
+                    {/* Modèles rapides Admin (dont avertissement essai 2 jours) */}
+                    <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-4 space-y-2.5">
+                      <p className="text-xs font-semibold text-[#7FD4D7]">
+                        Modèles rapides d’avertissement ou d’assistance
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {ADMIN_SUPPORT_TEMPLATES.map((tpl) => (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => {
+                              setAdminMsgTopic(tpl.topic);
+                              setAdminMsgBody(tpl.body);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#3E648B] bg-[#102438] hover:bg-[#1E4163] text-xs font-medium text-[#D5E1EC] transition-colors"
+                          >
+                            {tpl.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Historique des messages privés */}
+                    <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-4 space-y-3 max-h-80 overflow-y-auto">
+                      {inspectedMessagesLoading && inspectedMessages.length === 0 ? (
+                        <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#C6DAEE]">
+                          <ValidationSpinner size="xs" />
+                          <span>Chargement des messages privés…</span>
+                        </div>
+                      ) : inspectedMessages.length === 0 ? (
+                        <p className="text-xs text-[#C6DAEE] text-center py-6">
+                          Aucun message échangé avec {inspectedMerchant.boutiqueName}. Envoyez un
+                          message ci-dessous pour notifier directement le propriétaire dans son
+                          espace boutique.
+                        </p>
+                      ) : (
+                        inspectedMessages.map((msg) => {
+                          const isAdminMsg = msg.senderRole === 'admin';
+                          return (
+                            <div
+                              key={msg.id}
+                              className={`flex ${isAdminMsg ? 'justify-end' : 'justify-start'}`}
+                            >
+                              <div
+                                className="max-w-[85%] rounded-xl border p-3 text-xs space-y-1"
+                                style={
+                                  isAdminMsg
+                                    ? {
+                                        backgroundColor: '#0E4B52',
+                                        borderColor: '#087E83',
+                                        color: '#FFFFFF',
+                                      }
+                                    : {
+                                        backgroundColor: '#102438',
+                                        borderColor: '#3E648B',
+                                        color: '#E1E8EF',
+                                      }
+                                }
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-bold text-[#7FD4D7]">
+                                    {isAdminMsg
+                                      ? 'Vous (Admin)'
+                                      : msg.senderLabel || inspectedMerchant.ownerName}
+                                  </span>
+                                  <span className="px-1.5 py-0.5 rounded bg-[#17324D] text-[11px] font-mono text-[#D5E1EC]">
+                                    {SUPPORT_TOPIC_LABELS[msg.topic] ?? msg.topic}
+                                  </span>
+                                </div>
+                                <p className="whitespace-pre-wrap leading-relaxed">{msg.body}</p>
+                                <p className="text-[11px] font-mono text-[#9DB4CA]">
+                                  {msg.createdAtStr.slice(0, 16).replace('T', ' ')} UTC
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {/* Formulaire d'envoi privé Admin -> Boutique */}
+                    <form
+                      onSubmit={(e) => void handleSendAdminSupportMessage(e)}
+                      className="rounded-xl border border-[#25476B] bg-[#17324D] p-4 space-y-3"
+                    >
+                      {adminMsgError && (
+                        <div className="rounded-xl border border-[#C34242] bg-[#4A1818] px-3 py-2 text-xs text-[#FAD4D4]">
+                          {adminMsgError}
+                        </div>
+                      )}
+                      {adminMsgSuccess && (
+                        <div className="rounded-xl border border-[#218653] bg-[#134E32] px-3 py-2 text-xs text-[#D1FAE5]">
+                          {adminMsgSuccess}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                            Catégorie du message
+                          </label>
+                          <select
+                            value={adminMsgTopic}
+                            onChange={(e) =>
+                              setAdminMsgTopic(e.target.value as SupportMessageTopic)
+                            }
+                            className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                          >
+                            {(Object.keys(SUPPORT_TOPIC_LABELS) as SupportMessageTopic[]).map(
+                              (key) => (
+                                <option key={key} value={key}>
+                                  {SUPPORT_TOPIC_LABELS[key]}
+                                </option>
+                              ),
+                            )}
+                          </select>
+                        </div>
+                        <div className="flex items-end justify-end text-xs font-mono text-[#9DB4CA]">
+                          {adminMsgBody.length}/{SUPPORT_MESSAGE_MAX_LENGTH}
+                        </div>
+                      </div>
+
+                      <textarea
+                        rows={3}
+                        maxLength={SUPPORT_MESSAGE_MAX_LENGTH}
+                        value={adminMsgBody}
+                        onChange={(e) => setAdminMsgBody(e.target.value)}
+                        placeholder={`Écrire en privé à ${inspectedMerchant.ownerName} (${inspectedMerchant.boutiqueName})...`}
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white placeholder-[#9DB4CA] focus:outline-none focus:border-[#087E83]"
+                      />
+
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={adminMsgSending || !adminMsgBody.trim()}
+                          className="min-h-[42px] px-4 py-2 rounded-xl bg-[#087E83] hover:bg-[#06696D] text-xs font-bold text-white inline-flex items-center gap-2 disabled:opacity-55"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>
+                            {adminMsgSending ? 'Envoi en cours…' : 'Envoyer en privé au commerçant'}
+                          </span>
+                        </button>
+                      </div>
+                    </form>
                   </div>
+                )}
+
+                {detailTab !== 'messages' && detailLoadingId === inspectedMerchant.boutiqueId ? (
+                  <div className="py-12 flex items-center justify-center gap-2.5 text-xs text-[#D5E1EC]">
+                    <ValidationSpinner size="sm" />
+                    <span>Chargement des indicateurs opérationnels Firestore…</span>
+                  </div>
+                ) : detailTab !== 'messages' && inspectedDetail ? (
+                  <div className="space-y-4">
 
                   {detailTab === 'sales' && (
                     <div className="overflow-x-auto rounded-xl border border-[#25476B] bg-[#17324D]">
@@ -3698,8 +4165,9 @@ export const AdminConsoleView: React.FC<Props> = ({
                       </div>
                     </div>
                   )}
-                </div>
-              ) : null}
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>

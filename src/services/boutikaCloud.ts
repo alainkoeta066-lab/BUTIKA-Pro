@@ -1,4 +1,3 @@
-import { Capacitor } from '@capacitor/core';
 import {
   browserPopupRedirectResolver,
   getRedirectResult,
@@ -55,11 +54,16 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
 import { signInWithNativeGoogle, signOutNativeGoogle } from './nativeGoogleAuth';
+import { isNativeApp, isWebView } from '../utils/platformRuntime';
 import {
   collectAuthEnvironmentSnapshot,
   recordAuthDiagnosticEvent,
   type AuthEnvironmentSnapshot,
 } from './authDiagnostics';
+import {
+  assertMerchantSupportWindowOpen,
+  sanitizeSupportMessageBody,
+} from '../utils/supportSchedule';
 import type {
   AdminMerchantRecord,
   AiPlatformSettings,
@@ -79,6 +83,10 @@ import type {
   SubscriptionPlan,
   SubscriptionRecord,
   SubscriptionStatus,
+  SupportMessage,
+  SupportMessageSender,
+  SupportMessageTopic,
+  SupportThreadSummary,
   UnsupportedQuestionEntry,
 } from '../types/boutika';
 
@@ -198,17 +206,19 @@ function isRunningInsideIframe(): boolean {
   }
 }
 
+export { isNativeApp, isWebView };
+
 export function isNativeCapacitorWebView(): boolean {
-  try {
-    return typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
+  return isNativeApp();
 }
 
 export function isAndroidCapacitorLocalhostWebView(): boolean {
   const env = collectAuthEnvironmentSnapshot();
-  return env.runtimeContext === 'capacitor-webview' || env.localhostRedirectRisk;
+  return (
+    env.runtimeContext === 'capacitor-webview' ||
+    env.localhostRedirectRisk ||
+    (!isNativeApp() && isWebView())
+  );
 }
 
 export function validatePublicWebOAuthOrigin(): {
@@ -336,7 +346,7 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
   }
 
   // 1. APK Android Capacitor : exclusivement Google Sign-In natif (jamais de popup/redirect Web)
-  if (isNativeCapacitorWebView()) {
+  if (isNativeApp()) {
     const nativeRun = signInWithNativeGoogle().then((res) => res.user);
     activeGoogleSignInPromise = nativeRun;
     try {
@@ -348,9 +358,9 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
     }
   }
 
-  // 2. Garde anti-https://localhost : empêche l'envoi de redirectUrl=https://localhost/ depuis une WebView Capacitor
+  // 2. Garde anti-WebView / https://localhost : jamais de signInWithPopup/signInWithRedirect en WebView Android
   const originValidation = validatePublicWebOAuthOrigin();
-  if (!originValidation.ok) {
+  if (!originValidation.ok || isWebView()) {
     const webviewErr = Object.assign(
       new Error(
         originValidation.reason === 'auth-domain-mismatch'
@@ -647,7 +657,7 @@ export function formatAuthErrorFr(error: unknown): string {
     return 'Connexion Google Android réussie mais la synchronisation de session Firebase a échoué. Vérifiez votre connexion internet puis réessayez.';
   }
   if (code.includes('capacitor-native-oauth-unsupported')) {
-    return 'Connexion Google native indisponible dans cet APK Android (plugin non synchronisé). Mettez à jour l’APK, ouvrez BOUTIKA-GESTION dans Google Chrome, ou utilisez le compte téléphone (+ PIN).';
+    return 'Sauvegarde Cloud Google disponible dans la version Chrome/PWA (plugin Google natif non installé dans cet APK Android). Votre boutique fonctionne 100% hors-ligne sur cet appareil.';
   }
   if (code.includes('redirect-operation-pending')) {
     return 'Une redirection de connexion Google est déjà en cours. Patientez quelques secondes puis réessayez.';
@@ -1917,25 +1927,63 @@ export function subscribeAppRelease(
 }
 
 export function subscribePublicPlatformConfig(
-  onUpdate: (data: { plans: SubscriptionPlan[] | null; platformSettings: AiPlatformSettings | null }) => void,
+  onUpdate: (data: {
+    plans: SubscriptionPlan[] | null;
+    platformSettings: AiPlatformSettings | null;
+    release?: AppReleaseInfo | null;
+  }) => void,
 ): Unsubscribe {
-  return onSnapshot(
-    doc(db, 'platformConfig', 'settings'),
+  let publicLoaded = false;
+
+  const unsubPublic = onSnapshot(
+    doc(db, 'platformConfig', 'public'),
     (snap) => {
-      if (!snap.exists()) return;
+      if (!snap.exists()) {
+        if (!publicLoaded && auth.currentUser?.emailVerified) {
+          void getDoc(doc(db, 'platformConfig', 'settings'))
+            .then((settingsSnap) => {
+              if (!settingsSnap.exists() || publicLoaded) return;
+              const sData = settingsSnap.data();
+              onUpdate({
+                plans: Array.isArray(sData.plans) ? (sData.plans as SubscriptionPlan[]) : null,
+                platformSettings:
+                  typeof sData.platformSettings === 'object' && sData.platformSettings !== null
+                    ? (sData.platformSettings as AiPlatformSettings)
+                    : null,
+              });
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+
+      publicLoaded = true;
       const data = snap.data();
+      const latestAppVersion = asString(data.latestAppVersion).trim();
+      const apkDownloadUrl = asString(data.apkDownloadUrl).trim();
+      const releaseNotes = asString(data.releaseNotes).trim();
       onUpdate({
         plans: Array.isArray(data.plans) ? (data.plans as SubscriptionPlan[]) : null,
-        platformSettings:
-          typeof data.platformSettings === 'object' && data.platformSettings !== null
-            ? (data.platformSettings as AiPlatformSettings)
-            : null,
+        platformSettings: null,
+        ...(latestAppVersion
+          ? {
+              release: {
+                latestAppVersion,
+                apkDownloadUrl,
+                ...(releaseNotes ? { releaseNotes } : {}),
+              },
+            }
+          : {}),
       });
     },
     () => {
       // Silencieux en mode local / hors ligne
     },
   );
+
+  return () => {
+    unsubPublic();
+  };
 }
 
 export async function saveCloudPlatformConfig(
@@ -1969,6 +2017,14 @@ export async function saveCloudPlatformConfig(
   batch.set(doc(db, 'platformConfig', 'settings'), {
     plans,
     platformSettings: normalizedSettings,
+    updatedByUid: userUid,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'platformConfig', 'public'), {
+    plans,
+    latestAppVersion,
+    apkDownloadUrl: safeApkUrl,
+    ...(releaseNotes ? { releaseNotes } : {}),
     updatedByUid: userUid,
     updatedAt: serverTimestamp(),
   });
@@ -3039,3 +3095,245 @@ export async function fetchPlatformComplianceAudit(
 
   return results;
 }
+
+function mapDocToSupportThread(data: DocumentData): SupportThreadSummary {
+  const senderRole: SupportMessageSender =
+    asString(data.lastSenderRole) === 'admin' ? 'admin' : 'merchant';
+  return {
+    boutiqueId: asString(data.boutiqueId),
+    boutiqueName: asString(data.boutiqueName, 'Boutique'),
+    ownerUid: asString(data.ownerUid),
+    ownerName: asString(data.ownerName, 'Commerçant'),
+    lastMessagePreview: asString(data.lastMessagePreview),
+    lastSenderRole: senderRole,
+    lastMessageAtStr: asString(data.lastMessageAtStr),
+    unreadByAdmin: Math.min(999, clampInt(data.unreadByAdmin)),
+    unreadByMerchant: Math.min(999, clampInt(data.unreadByMerchant)),
+  };
+}
+
+function mapDocToSupportMessage(data: DocumentData): SupportMessage {
+  const senderRole: SupportMessageSender =
+    asString(data.senderRole) === 'admin' ? 'admin' : 'merchant';
+  const rawTopic = asString(data.topic, 'general');
+  const topic: SupportMessageTopic =
+    rawTopic === 'trial_limit' ||
+    rawTopic === 'payment' ||
+    rawTopic === 'bug' ||
+    rawTopic === 'subscription'
+      ? rawTopic
+      : 'general';
+  return {
+    id: asString(data.id),
+    boutiqueId: asString(data.boutiqueId),
+    ownerUid: asString(data.ownerUid),
+    senderRole,
+    senderUid: asString(data.senderUid),
+    senderLabel: asString(data.senderLabel, senderRole === 'admin' ? 'Administration BOUTIKA' : 'Boutique'),
+    body: asString(data.body),
+    topic,
+    createdAtStr: asString(data.createdAtStr),
+  };
+}
+
+export function subscribeAdminSupportThreads(
+  onUpdate: (threads: SupportThreadSummary[]) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'supportThreads'), orderBy('updatedAt', 'desc'), limit(120)),
+    (snap) => {
+      onUpdate(snap.docs.map((d) => mapDocToSupportThread(d.data())));
+    },
+    () => {
+      // Ne bloque pas la console si la collection est vide ou en cours d'initialisation
+    },
+  );
+}
+
+export function subscribeMerchantSupportThread(
+  boutiqueId: string,
+  onUpdate: (thread: SupportThreadSummary | null) => void,
+): Unsubscribe {
+  const cleanId = boutiqueId.trim();
+  if (!cleanId) {
+    onUpdate(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'supportThreads', cleanId),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      onUpdate(mapDocToSupportThread(snap.data()));
+    },
+    () => {
+      // Silencieux hors ligne
+    },
+  );
+}
+
+export function subscribeBoutiqueSupportMessages(params: {
+  boutiqueId: string;
+  ownerUid?: string;
+  isAdminMode?: boolean;
+  onUpdate: (messages: SupportMessage[]) => void;
+  onError?: (err: unknown) => void;
+}): Unsubscribe {
+  const cleanBoutiqueId = params.boutiqueId.trim();
+  if (!cleanBoutiqueId) {
+    params.onUpdate([]);
+    return () => {};
+  }
+
+  const colRef = collection(db, `boutiques/${cleanBoutiqueId}/supportMessages`);
+  const q = params.isAdminMode
+    ? query(colRef, orderBy('createdAt', 'asc'), limit(150))
+    : query(colRef, where('ownerUid', '==', (params.ownerUid || '').trim()), limit(150));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const mapped = snap.docs
+        .map((d) => ({
+          msg: mapDocToSupportMessage(d.data()),
+          ts: extractCreatedAtMillis(d.data()),
+        }))
+        .sort((a, b) => {
+          if (a.ts !== b.ts) return a.ts - b.ts;
+          return a.msg.createdAtStr.localeCompare(b.msg.createdAtStr);
+        })
+        .map((item) => item.msg);
+      params.onUpdate(mapped);
+    },
+    (err) => {
+      params.onError?.(err);
+    },
+  );
+}
+
+export async function sendSupportMessage(params: {
+  boutiqueId: string;
+  boutiqueName: string;
+  ownerUid: string;
+  ownerName: string;
+  senderUid: string;
+  senderRole: SupportMessageSender;
+  senderLabel: string;
+  body: string;
+  topic?: SupportMessageTopic;
+  existingThread?: SupportThreadSummary | null;
+  nowMs?: number;
+}): Promise<void> {
+  if (params.senderRole === 'merchant') {
+    assertMerchantSupportWindowOpen(params.nowMs ?? Date.now());
+  }
+
+  const cleanBody = sanitizeSupportMessageBody(params.body);
+  if (!cleanBody) {
+    throw new Error('Veuillez saisir un message avant l’envoi.');
+  }
+
+  const cleanBoutiqueId = params.boutiqueId.trim();
+  const cleanOwnerUid = params.ownerUid.trim();
+  if (!cleanBoutiqueId || !cleanOwnerUid) {
+    throw new Error('Identifiant boutique ou propriétaire manquant.');
+  }
+
+  const msgId = sanitizeId(
+    `MSG-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    `MSG-${Date.now()}`,
+  );
+  const nowStr = toSubscriptionIsoUtc();
+  const topic: SupportMessageTopic = params.topic ?? 'general';
+  const preview = cleanBody.replace(/\s+/g, ' ').slice(0, 180);
+
+  let threadSnapData: SupportThreadSummary | null =
+    params.existingThread !== undefined ? params.existingThread : null;
+  if (params.existingThread === undefined) {
+    try {
+      const existingDoc = await getDoc(doc(db, 'supportThreads', cleanBoutiqueId));
+      if (existingDoc.exists()) {
+        threadSnapData = mapDocToSupportThread(existingDoc.data());
+      }
+    } catch {
+      threadSnapData = null;
+    }
+  }
+
+  const nextUnreadByAdmin =
+    params.senderRole === 'merchant'
+      ? Math.min(999, Math.max(1, (threadSnapData?.unreadByAdmin ?? 0) + 1))
+      : 0;
+  const nextUnreadByMerchant =
+    params.senderRole === 'admin'
+      ? Math.min(999, Math.max(1, (threadSnapData?.unreadByMerchant ?? 0) + 1))
+      : 0;
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, `boutiques/${cleanBoutiqueId}/supportMessages`, msgId), {
+    id: msgId,
+    boutiqueId: cleanBoutiqueId,
+    ownerUid: cleanOwnerUid,
+    senderRole: params.senderRole,
+    senderUid: params.senderUid.trim(),
+    senderLabel: (params.senderLabel || 'Boutique').trim().slice(0, 120),
+    body: cleanBody,
+    topic,
+    createdAtStr: nowStr,
+    createdAt: serverTimestamp(),
+  });
+
+  const threadRef = doc(db, 'supportThreads', cleanBoutiqueId);
+  if (threadSnapData) {
+    batch.update(threadRef, {
+      boutiqueName: (params.boutiqueName || 'Boutique').trim().slice(0, 120),
+      ownerName: (params.ownerName || 'Commerçant').trim().slice(0, 120),
+      lastMessagePreview: preview,
+      lastSenderRole: params.senderRole,
+      lastMessageAtStr: nowStr,
+      unreadByAdmin: nextUnreadByAdmin,
+      unreadByMerchant: nextUnreadByMerchant,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    batch.set(threadRef, {
+      boutiqueId: cleanBoutiqueId,
+      boutiqueName: (params.boutiqueName || 'Boutique').trim().slice(0, 120),
+      ownerUid: cleanOwnerUid,
+      ownerName: (params.ownerName || 'Commerçant').trim().slice(0, 120),
+      lastMessagePreview: preview,
+      lastSenderRole: params.senderRole,
+      lastMessageAtStr: nowStr,
+      unreadByAdmin: nextUnreadByAdmin,
+      unreadByMerchant: nextUnreadByMerchant,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `boutiques/${cleanBoutiqueId}/supportMessages/${msgId}`);
+  }
+}
+
+export async function markSupportThreadRead(params: {
+  boutiqueId: string;
+  readerRole: SupportMessageSender;
+}): Promise<void> {
+  const cleanId = params.boutiqueId.trim();
+  if (!cleanId) return;
+  try {
+    await updateDoc(
+      doc(db, 'supportThreads', cleanId),
+      params.readerRole === 'admin'
+        ? { unreadByAdmin: 0, updatedAt: serverTimestamp() }
+        : { unreadByMerchant: 0, updatedAt: serverTimestamp() },
+    );
+  } catch {
+    // Le fil n'existe pas encore ou l'appareil est hors ligne : sans incidence
+  }
+}
+

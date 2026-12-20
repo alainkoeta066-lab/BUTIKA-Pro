@@ -6,6 +6,16 @@ const mockNativeState = vi.hoisted(() => {
   const getPlatformMock = vi.fn(() => 'android');
   const pluginSignInWithGoogleMock = vi.fn();
   const pluginSignOutMock = vi.fn(() => Promise.resolve());
+  const googleAuthInitializeMock = vi.fn(() => Promise.resolve());
+  const googleAuthSignInMock = vi.fn();
+  const googleAuthSignOutMock = vi.fn(() => Promise.resolve());
+  const pluginsMock: {
+    GoogleAuth?: {
+      initialize?: typeof googleAuthInitializeMock;
+      signIn: typeof googleAuthSignInMock;
+      signOut?: typeof googleAuthSignOutMock;
+    };
+  } = {};
   const googleCredentialMock = vi.fn((idToken: string | null, accessToken: string | null) => ({
     providerId: 'google.com',
     idToken,
@@ -27,6 +37,10 @@ const mockNativeState = vi.hoisted(() => {
     getPlatformMock,
     pluginSignInWithGoogleMock,
     pluginSignOutMock,
+    googleAuthInitializeMock,
+    googleAuthSignInMock,
+    googleAuthSignOutMock,
+    pluginsMock,
     googleCredentialMock,
     signInWithCredentialMock,
     getIdTokenMock,
@@ -38,6 +52,7 @@ vi.mock('@capacitor/core', () => ({
   Capacitor: {
     isNativePlatform: mockNativeState.isNativePlatformMock,
     getPlatform: mockNativeState.getPlatformMock,
+    Plugins: mockNativeState.pluginsMock,
   },
 }));
 
@@ -59,7 +74,11 @@ vi.mock('../../firebase', () => ({
   auth: mockNativeState.authMock,
 }));
 
-import { signInWithNativeGoogle, signOutNativeGoogle } from '../nativeGoogleAuth';
+import {
+  GOOGLE_WEB_CLIENT_ID,
+  signInWithNativeGoogle,
+  signOutNativeGoogle,
+} from '../nativeGoogleAuth';
 import { clearAuthDiagnosticsForTests, getRecentAuthDiagnostics } from '../authDiagnostics';
 
 describe('nativeGoogleAuth — SDK natif Android & repli GoogleSignIn', () => {
@@ -72,6 +91,12 @@ describe('nativeGoogleAuth — SDK natif Android & repli GoogleSignIn', () => {
     mockNativeState.pluginSignInWithGoogleMock.mockReset();
     mockNativeState.pluginSignOutMock.mockReset();
     mockNativeState.pluginSignOutMock.mockResolvedValue(undefined);
+    mockNativeState.googleAuthInitializeMock.mockReset();
+    mockNativeState.googleAuthInitializeMock.mockResolvedValue(undefined);
+    mockNativeState.googleAuthSignInMock.mockReset();
+    mockNativeState.googleAuthSignOutMock.mockReset();
+    mockNativeState.googleAuthSignOutMock.mockResolvedValue(undefined);
+    delete mockNativeState.pluginsMock.GoogleAuth;
     mockNativeState.googleCredentialMock.mockClear();
     mockNativeState.signInWithCredentialMock.mockReset();
     mockNativeState.getIdTokenMock.mockReset();
@@ -271,5 +296,51 @@ describe('nativeGoogleAuth — SDK natif Android & repli GoogleSignIn', () => {
     await expect(signInWithNativeGoogle()).rejects.toMatchObject({
       code: 'auth/android-no-google-account',
     });
+  });
+
+  it('utilise le pont natif @codetrix-studio/capacitor-google-auth (initialize avec clientId + GoogleAuth.signIn -> idToken -> signInWithCredential)', async () => {
+    const fakeUser = {
+      uid: 'u-googleauth-bridge',
+      email: 'bridge@gmail.com',
+      displayName: 'Seydou Bridge',
+      photoURL: null,
+      getIdToken: mockNativeState.getIdTokenMock,
+    } as unknown as User;
+
+    mockNativeState.pluginsMock.GoogleAuth = {
+      initialize: mockNativeState.googleAuthInitializeMock,
+      signIn: mockNativeState.googleAuthSignInMock,
+      signOut: mockNativeState.googleAuthSignOutMock,
+    };
+
+    mockNativeState.googleAuthSignInMock.mockResolvedValueOnce({
+      authentication: { idToken: 'codetrix-id-token', accessToken: 'codetrix-access-token' },
+      email: 'bridge@gmail.com',
+      displayName: 'Seydou Bridge',
+    });
+    mockNativeState.signInWithCredentialMock.mockImplementationOnce(async () => {
+      mockNativeState.authMock.currentUser = fakeUser;
+      return { user: fakeUser };
+    });
+
+    const user = await signInWithNativeGoogle();
+
+    expect(mockNativeState.googleAuthInitializeMock).toHaveBeenCalledWith({
+      clientId: GOOGLE_WEB_CLIENT_ID,
+      scopes: ['profile', 'email'],
+      grantOfflineAccess: true,
+    });
+    expect(mockNativeState.googleAuthSignInMock).toHaveBeenCalledTimes(1);
+    expect(mockNativeState.pluginSignInWithGoogleMock).not.toHaveBeenCalled();
+    expect(mockNativeState.googleCredentialMock).toHaveBeenCalledWith(
+      'codetrix-id-token',
+      'codetrix-access-token',
+    );
+    expect(mockNativeState.signInWithCredentialMock).toHaveBeenCalledTimes(1);
+    expect(user.uid).toBe('u-googleauth-bridge');
+    expect(user.email).toBe('bridge@gmail.com');
+
+    await signOutNativeGoogle();
+    expect(mockNativeState.googleAuthSignOutMock).toHaveBeenCalledTimes(1);
   });
 });

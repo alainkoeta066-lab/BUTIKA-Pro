@@ -3,7 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyWithRetry } from './utils/lazyWithRetry';
+import { AdminAccessDeniedView } from './components/boutika/AdminAccessDeniedView';
+import { AdminSecurityGate } from './components/boutika/AdminSecurityGate';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -29,6 +32,7 @@ import {
   importLocalShopToCloud,
   isPendingPromiseAssertionError,
   markCloudBoutiqueExpired,
+  markSupportThreadRead,
   type MerchantCloudState,
   recordCloudCreditRepayment,
   recordCloudUnsupportedQuestion,
@@ -36,11 +40,15 @@ import {
   renewCloudSubscription,
   resetPendingGoogleRedirect,
   saveCloudPlatformConfig,
+  sendSupportMessage,
   signInWithGoogleCloud,
   signOutCloud,
   subscribeAdminCloudData,
+  subscribeAdminSupportThreads,
   subscribeAppRelease,
+  subscribeBoutiqueSupportMessages,
   subscribeMerchantCloudData,
+  subscribeMerchantSupportThread,
   subscribePublicPlatformConfig,
   toggleCloudMerchantStatus,
   updateCloudBoutiqueProfile,
@@ -86,36 +94,27 @@ import {
   type LocalPhoneAccountSummary,
 } from './utils/googleAuthDraft';
 
-const AdminAccessDeniedView = lazy(() =>
-  import('./components/boutika/AdminAccessDeniedView').then((m) => ({
-    default: m.AdminAccessDeniedView,
-  })),
-);
-const AdminConsoleView = lazy(() =>
+const AdminConsoleView = lazyWithRetry(() =>
   import('./components/boutika/AdminConsoleView').then((m) => ({
     default: m.AdminConsoleView,
   })),
 );
-const AdminSecurityGate = lazy(() =>
-  import('./components/boutika/AdminSecurityGate').then((m) => ({
-    default: m.AdminSecurityGate,
-  })),
-);
-const AuthAndBillingFlow = lazy(() =>
+const AuthAndBillingFlow = lazyWithRetry(() =>
   import('./components/boutika/AuthAndBillingFlow').then((m) => ({
     default: m.AuthAndBillingFlow,
   })),
 );
-const MerchantShell = lazy(() =>
+const MerchantShell = lazyWithRetry(() =>
   import('./components/boutika/MerchantShell').then((m) => ({
     default: m.MerchantShell,
   })),
 );
-const ShopLockScreen = lazy(() =>
+const ShopLockScreen = lazyWithRetry(() =>
   import('./components/boutika/ShopLockScreen').then((m) => ({
     default: m.ShopLockScreen,
   })),
 );
+import { CLOUD_FALLBACK_TO_LOCAL_MSG } from './services/nativeGoogleAuth';
 import {
   createLocalPhoneAccount,
   listLocalAccountsSummary,
@@ -123,12 +122,14 @@ import {
   registerOrAttachLocalAccountForRestoredShop,
   restoreActiveLocalSessionState,
   signOutLocalAccountSession,
+  validateLocalAccountPin,
   verifyActiveLocalAccountPin,
 } from './services/localMerchantAuth';
 import {
   migrateLegacyLocalShopIfNeeded,
   readSyncLocalSession,
   saveIsolatedShop,
+  setActiveLocalSession,
   updateShopBackupTimestamp,
   type PersistedIsolatedShop,
 } from './services/localShopDatabase';
@@ -235,6 +236,9 @@ import {
   SubscriptionPlan,
   SubscriptionRecord,
   SubscriptionStatus,
+  SupportMessage,
+  SupportMessageTopic,
+  SupportThreadSummary,
   UnsupportedQuestionEntry,
 } from './types/boutika';
 
@@ -814,6 +818,7 @@ export default function App() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [cloudAuthBusy, setCloudAuthBusy] = useState(false);
   const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
+  const [cloudFallbackNotice, setCloudFallbackNotice] = useState<string | null>(null);
   const [merchantCloud, setMerchantCloud] = useState<MerchantCloudState>(emptyMerchantCloudState);
   const [lastCloudSyncedAt, setLastCloudSyncedAt] = useState<string | null>(null);
   const [adminCloud, setAdminCloud] = useState<AdminCloudState>(emptyAdminCloudState);
@@ -821,6 +826,10 @@ export default function App() {
   const [cloudConversations, setCloudConversations] = useState<AiConversationThread[]>([]);
   const [cloudUsageLogs, setCloudUsageLogs] = useState<AiUsageLogEntry[]>([]);
   const [appRelease, setAppRelease] = useState<AppReleaseInfo | null>(null);
+  const [merchantSupportThread, setMerchantSupportThread] = useState<SupportThreadSummary | null>(null);
+  const [merchantSupportMessages, setMerchantSupportMessages] = useState<SupportMessage[]>([]);
+  const [merchantSupportLoading, setMerchantSupportLoading] = useState(false);
+  const [adminSupportThreads, setAdminSupportThreads] = useState<SupportThreadSummary[]>([]);
   const [dismissedUpdate, setDismissedUpdate] = useState<DismissedUpdateRecord | null>(() =>
     safeLoad(DISMISSED_UPDATE_STORAGE_KEY, isDismissedUpdateRecord),
   );
@@ -1031,6 +1040,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    return subscribePublicPlatformConfig((cfg) => {
+      if (cfg.plans && cfg.plans.length > 0) {
+        setPlans(cfg.plans);
+      }
+      if (cfg.platformSettings) {
+        setPlatformSettings(cfg.platformSettings);
+      }
+      if (cfg.release) {
+        setAppRelease((prev) => {
+          if (
+            prev &&
+            prev.latestAppVersion === cfg.release?.latestAppVersion &&
+            prev.apkDownloadUrl === cfg.release?.apkDownloadUrl &&
+            prev.releaseNotes === cfg.release?.releaseNotes
+          ) {
+            return prev;
+          }
+          return cfg.release ?? prev;
+        });
+      }
+    });
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified]);
+
+  useEffect(() => {
     const handleFirebasePopupRace = (event: PromiseRejectionEvent) => {
       if (!isPendingPromiseAssertionError(event.reason)) return;
       event.preventDefault();
@@ -1074,8 +1107,6 @@ export default function App() {
   );
 
   useEffect(() => {
-    let unsubPublicConfig: (() => void) | null = null;
-
     const pendingDraft = loadPendingGoogleAuthDraft();
     if (pendingDraft) {
       setAuthMode(pendingDraft.authMode);
@@ -1118,10 +1149,6 @@ export default function App() {
         merchantUnsubRef.current();
         merchantUnsubRef.current = null;
       }
-      if (unsubPublicConfig) {
-        unsubPublicConfig();
-        unsubPublicConfig = null;
-      }
 
       setFirebaseUser(user);
       setAuthReady(true);
@@ -1147,15 +1174,6 @@ export default function App() {
       }
 
       startMerchantCloudSubscription(user.uid);
-
-      unsubPublicConfig = subscribePublicPlatformConfig((cfg) => {
-        if (cfg.plans && cfg.plans.length > 0) {
-          setPlans(cfg.plans);
-        }
-        if (cfg.platformSettings) {
-          setPlatformSettings(cfg.platformSettings);
-        }
-      });
     });
 
     return () => {
@@ -1164,7 +1182,6 @@ export default function App() {
         merchantUnsubRef.current();
         merchantUnsubRef.current = null;
       }
-      if (unsubPublicConfig) unsubPublicConfig();
     };
   }, [startMerchantCloudSubscription]);
 
@@ -1272,6 +1289,7 @@ export default function App() {
       adminSession.expiresAt <= Date.now()
     ) {
       setAdminCloud(emptyAdminCloudState());
+      setAdminSupportThreads([]);
       return;
     }
 
@@ -1279,10 +1297,47 @@ export default function App() {
     const unsubAdmin = subscribeAdminCloudData((next) => {
       setAdminCloud(next);
     });
+    const unsubSupportThreads = subscribeAdminSupportThreads((threads) => {
+      setAdminSupportThreads(threads);
+    });
     return () => {
       unsubAdmin();
+      unsubSupportThreads();
     };
   }, [firebaseUser, isCloudAdmin, surface, adminSession, adminRefreshNonce]);
+
+  // Synchronisation temps réel de la messagerie privée Admin <-> Boutique côté commerçant
+  useEffect(() => {
+    const bId = merchantCloud.boutique?.id;
+    const ownerUid = firebaseUser?.uid;
+    if (!isCloudMerchantActive || !bId || !ownerUid) {
+      setMerchantSupportThread(null);
+      setMerchantSupportMessages([]);
+      setMerchantSupportLoading(false);
+      return;
+    }
+
+    setMerchantSupportLoading(true);
+    const unsubThread = subscribeMerchantSupportThread(bId, (thread) => {
+      setMerchantSupportThread(thread);
+    });
+    const unsubMsgs = subscribeBoutiqueSupportMessages({
+      boutiqueId: bId,
+      ownerUid,
+      isAdminMode: false,
+      onUpdate: (msgs) => {
+        setMerchantSupportMessages(msgs);
+        setMerchantSupportLoading(false);
+      },
+      onError: () => {
+        setMerchantSupportLoading(false);
+      },
+    });
+    return () => {
+      unsubThread();
+      unsubMsgs();
+    };
+  }, [isCloudMerchantActive, merchantCloud.boutique?.id, firebaseUser?.uid]);
 
   useEffect(() => {
     if (!authReady || !localDbReady) return;
@@ -2299,8 +2354,14 @@ export default function App() {
       ownerName: string;
       boutiqueName: string;
       city: string;
+      address?: string;
+      openingHours?: string;
+      category?: string;
+      acceptedPayments?: PaymentMethodBF[];
+      currency?: string;
       logoPreset: BoutiqueProfile['logoPreset'];
       planId: PlanId;
+      fallbackFromCloud?: boolean;
     }): Promise<{ ok: true } | { ok: false; error: string }> => {
       const selectedPlan = plans.find((p) => p.id === params.planId) || plans[0];
       const res = await createLocalPhoneAccount({
@@ -2310,14 +2371,27 @@ export default function App() {
       if (!res.ok) {
         return { ok: false, error: res.error };
       }
+      if (firebaseUser) {
+        setMerchantCloud(emptyMerchantCloudState());
+        setFirebaseUser(null);
+        await signOutCloud().catch(() => {});
+      }
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       applyIsolatedShopToReactState(res.shop, res.account);
       await refreshLocalAccountsSummary();
+      setCloudFallbackNotice(params.fallbackFromCloud ? CLOUD_FALLBACK_TO_LOCAL_MSG : null);
       enterMerchantSurface('local', true);
+      setMerchantSection('dashboard');
       return { ok: true };
     },
-    [plans, applyIsolatedShopToReactState, refreshLocalAccountsSummary, enterMerchantSurface],
+    [
+      plans,
+      firebaseUser,
+      applyIsolatedShopToReactState,
+      refreshLocalAccountsSummary,
+      enterMerchantSurface,
+    ],
   );
 
   const handleLoginLocalPhoneAccount = useCallback(
@@ -2330,14 +2404,21 @@ export default function App() {
       if (!res.ok) {
         return { ok: false, error: res.error };
       }
+      if (firebaseUser) {
+        setMerchantCloud(emptyMerchantCloudState());
+        setFirebaseUser(null);
+        await signOutCloud().catch(() => {});
+      }
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       applyIsolatedShopToReactState(res.shop, res.account);
       await refreshLocalAccountsSummary();
+      setCloudFallbackNotice(null);
       enterMerchantSurface('local', true);
+      setMerchantSection('dashboard');
       return { ok: true };
     },
-    [applyIsolatedShopToReactState, refreshLocalAccountsSummary, enterMerchantSurface],
+    [firebaseUser, applyIsolatedShopToReactState, refreshLocalAccountsSummary, enterMerchantSurface],
   );
 
   const handleLocalSignOut = useCallback(async (): Promise<void> => {
@@ -2769,6 +2850,12 @@ export default function App() {
     planId: PlanId;
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
     boutique: BoutiqueProfile;
+    fallbackCredentials?: {
+      phoneRaw: string;
+      countryDialCode: string;
+      pin: string;
+      pinConfirm: string;
+    };
   }) => {
     const plan = plans.find((p) => p.id === params.planId) || plans[1];
     const nowMs = Date.now();
@@ -2776,49 +2863,202 @@ export default function App() {
     const rawExp = addExactDurationIso(nowMs, plan.durationDays || 30);
     const exp = plan.id === 'decouverte' ? clampTrialExpirationDate(start, rawExp) : rawExp;
 
-    const activeUser = firebaseUser ?? auth.currentUser;
-    if (!activeUser) {
-      const missingAuthErr = Object.assign(
-        new Error('Connexion Google requise avant de créer votre boutique Cloud.'),
-        { code: 'auth/invalid-credential' },
-      );
-      recordAuthDiagnosticEvent({
-        flow: 'onboarding',
-        step: 'require-authenticated-user',
-        error: missingAuthErr,
-      });
-      setCloudAuthError(
-        'Connexion Google requise pour créer votre boutique Cloud. Connectez votre compte Google puis réessayez sans perdre vos informations.',
-      );
-      return;
-    }
+    const fallbackToLocalCreation = async () => {
+      setCloudAuthError(null);
 
-    if (!activeUser.emailVerified) {
-      const unverifiedErr = Object.assign(new Error('Google account email not verified'), {
-        code: 'auth/unverified-email',
+      // Tenter d'abord la création complète Numéro + PIN si l'utilisateur a saisi un PIN valide
+      const creds = params.fallbackCredentials;
+      if (
+        creds &&
+        validateLocalAccountPin(creds.pin).valid &&
+        creds.pin.trim() === creds.pinConfirm.trim()
+      ) {
+        const res = await createLocalPhoneAccount({
+          phoneRaw: creds.phoneRaw || params.boutique.phone,
+          countryDialCode: creds.countryDialCode || '+226',
+          pin: creds.pin,
+          pinConfirm: creds.pinConfirm,
+          ownerName: params.boutique.ownerName,
+          boutiqueName: params.boutique.name,
+          city: params.boutique.city,
+          address: params.boutique.address,
+          openingHours: params.boutique.openingHours,
+          category: params.boutique.category,
+          acceptedPayments: params.boutique.acceptedPayments,
+          currency: params.boutique.currency,
+          logoPreset: params.boutique.logoPreset,
+          planId: plan.id,
+          plan,
+        });
+        if (res.ok) {
+          safeRemove(LOCAL_SHOP_STORAGE_KEY);
+          safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
+          applyIsolatedShopToReactState(res.shop, res.account);
+          await refreshLocalAccountsSummary();
+          clearPendingGoogleAuthDraft();
+          setMerchantCloud(emptyMerchantCloudState());
+          setFirebaseUser(null);
+          await signOutCloud().catch(() => {});
+          setCloudFallbackNotice(CLOUD_FALLBACK_TO_LOCAL_MSG);
+          enterMerchantSurface('local', true);
+          setMerchantSection('dashboard');
+          return;
+        }
+      }
+
+      // Repli immédiat sans PIN (boutique locale opérationnelle directement sur cet appareil)
+      const fallbackSuffix = Math.random().toString(36).toUpperCase().slice(2, 6);
+      const localBoutiqueId = `BTK-LOC-${nowMs.toString(36).toUpperCase().slice(-5)}${fallbackSuffix}`;
+      const localBoutique: BoutiqueProfile = {
+        ...params.boutique,
+        id: localBoutiqueId,
+        accountMode: 'local',
+        createdAt: start,
+        subdomainSlug: params.boutique.subdomainSlug || 'ma-boutique',
+        address: params.boutique.address || params.boutique.city,
+        openingHours: params.boutique.openingHours || '08h00 - 20h00',
+        category: params.boutique.category || 'Commerce général',
+      };
+      const localSub: SubscriptionRecord = {
+        planId: plan.id,
+        status: 'Actif',
+        startDate: start,
+        expirationDate: exp,
+        autoRenew: false,
+      };
+      const today = start.slice(0, 10);
+      const stamp = `${today} ${start.slice(11, 16)}`;
+      const localShop: PersistedIsolatedShop = {
+        boutiqueId: localBoutiqueId,
+        accountId: null,
+        accountMode: 'local',
+        boutique: localBoutique,
+        subscription: localSub,
+        subscriptionPayments: [],
+        ownerProfile: {
+          fullName: params.boutique.ownerName,
+          whatsappPhone: params.boutique.phone,
+          secondaryPhone: '',
+          email: '',
+          notes: 'Boutique créée en mode local (repli automatique depuis Cloud).',
+          passwordHash: null,
+          passwordSalt: null,
+          updatedAt: today,
+        },
+        products: [],
+        movements: [],
+        sales: [],
+        orders: [],
+        clients: [],
+        expenses: [],
+        memories: [],
+        conversations: [
+          {
+            id: `CONV-LOC-${nowMs.toString().slice(-5)}`,
+            boutiqueId: localBoutiqueId,
+            title: `Assistant · ${localBoutique.name}`,
+            createdAt: stamp,
+            updatedAt: stamp,
+            messages: [
+              {
+                id: `ai-loc-welcome-${nowMs}`,
+                sender: 'assistant',
+                timestamp: stamp.slice(11, 16),
+                executionMode: 'structured_function',
+                sources: [`Boutique locale ${localBoutique.name}`],
+                text: `Bonjour ${localBoutique.ownerName}. Votre boutique « ${localBoutique.name} » est enregistrée en mode local sur cet appareil (0 produit, 0 vente). Vous pouvez travailler sans Internet et activer la sauvegarde Cloud plus tard dans les Paramètres.`,
+              },
+            ],
+          },
+        ],
+        usageLogs: [],
+        digestSettings: {
+          enabled: false,
+          time: '19:00',
+          recipientPhone: params.boutique.phone,
+          appendMonthEnd: true,
+          appendYearEnd: true,
+          includePdf: true,
+          lastTriggeredDate: null,
+          lastTriggeredSlot: null,
+          lastTriggeredBoutiqueId: null,
+        },
+        digestLogs: [],
+        unsupportedQuestions: [],
+        shopLock: createDefaultShopLockConfig(),
+        lastBackupAt: null,
+        updatedAt: start,
+      };
+
+      await saveIsolatedShop(localShop).catch(() => {});
+      await setActiveLocalSession({
+        activeAccountId: 'LOCAL-DEVICE',
+        activeBoutiqueId: localBoutiqueId,
+        signedInAt: start,
+      }).catch(() => {});
+      safeRemove(LOCAL_SHOP_STORAGE_KEY);
+      safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
+      applyIsolatedShopToReactState(localShop, null);
+      await refreshLocalAccountsSummary();
+      clearPendingGoogleAuthDraft();
+      setMerchantCloud(emptyMerchantCloudState());
+      setFirebaseUser(null);
+      await signOutCloud().catch(() => {});
+      setCloudFallbackNotice(CLOUD_FALLBACK_TO_LOCAL_MSG);
+      enterMerchantSurface('local', true);
+      setMerchantSection('dashboard');
+    };
+
+    const withCloudTimeout = <T,>(promise: Promise<T>, timeoutMs = 12_000): Promise<T> =>
+      new Promise<T>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          reject(
+            Object.assign(new Error('Délai de connexion Cloud dépassé.'), {
+              code: 'auth/network-request-failed',
+            }),
+          );
+        }, timeoutMs);
+        promise.then(
+          (val) => {
+            window.clearTimeout(timer);
+            resolve(val);
+          },
+          (err) => {
+            window.clearTimeout(timer);
+            reject(err);
+          },
+        );
       });
+
+    const activeUser = firebaseUser ?? auth.currentUser;
+    if (!isOnline || !activeUser || !activeUser.emailVerified) {
       recordAuthDiagnosticEvent({
         flow: 'onboarding',
-        step: 'verify-owner-email',
-        error: unverifiedErr,
+        step: !isOnline ? 'cloud-offline-fallback' : 'cloud-unauthenticated-fallback',
+        error: new Error(
+          !isOnline ? 'Offline during Cloud boutique creation' : 'Missing or unverified Google user',
+        ),
       });
-      setCloudAuthError(formatAuthErrorFr(unverifiedErr));
+      await fallbackToLocalCreation();
       return;
     }
 
     setCloudAuthError(null);
     try {
       if (typeof activeUser.getIdToken === 'function') {
-        await activeUser.getIdToken(false);
+        await withCloudTimeout(activeUser.getIdToken(false));
       }
       const existingCloudId =
-        merchantCloud.boutique?.id ?? (await findExistingMerchantBoutiqueId(activeUser.uid));
+        merchantCloud.boutique?.id ??
+        (await withCloudTimeout(findExistingMerchantBoutiqueId(activeUser.uid)));
       if (existingCloudId) {
         // Ce compte Google possède déjà une boutique Cloud : on la rouvre sans créer de doublon
         if (merchantCloud.boutique && merchantCloud.boutique.id === existingCloudId) {
-          await updateCloudBoutiqueProfile(
-            { ...params.boutique, id: merchantCloud.boutique.id },
-            computeBoutiqueMetrics(activeSales, activeProducts),
+          await withCloudTimeout(
+            updateCloudBoutiqueProfile(
+              { ...params.boutique, id: merchantCloud.boutique.id },
+              computeBoutiqueMetrics(activeSales, activeProducts),
+            ),
           );
         } else {
           // Passer en chargement Cloud avant d'ouvrir l'espace marchand pour éviter tout retour vers l'étape 1
@@ -2827,29 +3067,32 @@ export default function App() {
         clearPendingGoogleAuthDraft();
         safeRemove(LOCAL_SHOP_STORAGE_KEY);
         safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
+        setCloudFallbackNotice(null);
         enterMerchantSurface('cloud');
         return;
       }
-      const createdId = await createCloudBoutique({
-        user: activeUser,
-        boutiqueInput: {
-          name: params.boutique.name,
-          logoPreset: params.boutique.logoPreset,
-          ownerName: params.boutique.ownerName,
-          phone: params.boutique.phone,
-          city: params.boutique.city,
-          address: params.boutique.address,
-          openingHours: params.boutique.openingHours,
-          category: params.boutique.category,
-          acceptedPayments: params.boutique.acceptedPayments,
-          currency: params.boutique.currency,
-        },
-        plan,
-        provider: params.provider,
-        startDate: start,
-        expirationDate: exp,
-        skipDuplicateCheck: false,
-      });
+      const createdId = await withCloudTimeout(
+        createCloudBoutique({
+          user: activeUser,
+          boutiqueInput: {
+            name: params.boutique.name,
+            logoPreset: params.boutique.logoPreset,
+            ownerName: params.boutique.ownerName,
+            phone: params.boutique.phone,
+            city: params.boutique.city,
+            address: params.boutique.address,
+            openingHours: params.boutique.openingHours,
+            category: params.boutique.category,
+            acceptedPayments: params.boutique.acceptedPayments,
+            currency: params.boutique.currency,
+          },
+          plan,
+          provider: params.provider,
+          startDate: start,
+          expirationDate: exp,
+          skipDuplicateCheck: false,
+        }),
+      );
       clearPendingGoogleAuthDraft();
       void postPlatformEvent({
         boutiqueId: createdId,
@@ -2860,7 +3103,7 @@ export default function App() {
       });
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
-      setOwnerProfile({
+      const nextOwnerProfile: OwnerProfileRecord = {
         fullName: params.boutique.ownerName,
         whatsappPhone: params.boutique.phone,
         secondaryPhone: '',
@@ -2869,14 +3112,19 @@ export default function App() {
         passwordHash: null,
         passwordSalt: null,
         updatedAt: start,
-      });
-      setDigestSettings((prev) => ({
-        ...prev,
+      };
+      const nextDigestSettings: DailyDigestSettings = {
+        ...digestSettings,
         recipientPhone: params.boutique.phone,
-      }));
+      };
+      setOwnerProfile(nextOwnerProfile);
+      setDigestSettings(nextDigestSettings);
       const optimisticBoutique: BoutiqueProfile = {
         ...params.boutique,
         id: createdId,
+        ownerUid: activeUser.uid,
+        accountMode: 'google',
+        createdAt: start,
         subdomainSlug: params.boutique.subdomainSlug || 'ma-boutique',
       };
       const optimisticSub: SubscriptionRecord = {
@@ -2886,6 +3134,34 @@ export default function App() {
         expirationDate: exp,
         autoRenew: false,
       };
+
+      // Sauvegarder également une copie locale de secours sur l'appareil après création Cloud réussie
+      const localMirrorShop: PersistedIsolatedShop = {
+        boutiqueId: createdId,
+        accountId: null,
+        accountMode: 'google',
+        boutique: optimisticBoutique,
+        subscription: optimisticSub,
+        subscriptionPayments: [],
+        ownerProfile: nextOwnerProfile,
+        products: [],
+        movements: [],
+        sales: [],
+        orders: [],
+        clients: [],
+        expenses: [],
+        memories: [],
+        conversations: [],
+        usageLogs: [],
+        digestSettings: nextDigestSettings,
+        digestLogs: [],
+        unsupportedQuestions: [],
+        shopLock,
+        lastBackupAt: start,
+        updatedAt: start,
+      };
+      await saveIsolatedShop(localMirrorShop).catch(() => {});
+
       setMerchantCloud({
         ...emptyMerchantCloudState(),
         loading: false,
@@ -2893,15 +3169,16 @@ export default function App() {
         boutique: optimisticBoutique,
         subscription: optimisticSub,
       });
+      setCloudFallbackNotice(null);
       startMerchantCloudSubscription(activeUser.uid, { preserveCurrent: true });
       enterMerchantSurface('cloud');
     } catch (err) {
       recordAuthDiagnosticEvent({
         flow: 'onboarding',
-        step: 'boutique-create',
+        step: 'boutique-create-fallback-local',
         error: err,
       });
-      setCloudAuthError(formatAuthErrorFr(err));
+      await fallbackToLocalCreation();
     }
   };
 
@@ -4010,9 +4287,11 @@ export default function App() {
         expenses: activeExpenses,
         memories: activeMemories,
       });
+      setCloudFallbackNotice(null);
+      startMerchantCloudSubscription(user.uid);
       return {
         ok: true,
-        text: `Sauvegarde Cloud réussie (${result.uploadedItems} élément(s) synchronisé(s) sur ${user.email || 'votre compte'}).`,
+        text: `Sauvegarde Cloud activée et synchronisée (${result.uploadedItems} élément(s) sur ${user.email || 'votre compte'}).`,
       };
     } catch (err) {
       return { ok: false, text: formatAuthErrorFr(err) };
@@ -4031,13 +4310,53 @@ export default function App() {
     activeClients,
     activeExpenses,
     activeMemories,
+    startMerchantCloudSubscription,
   ]);
+
+  const handleSendMerchantSupportMessage = useCallback(
+    async ({ body, topic }: { body: string; topic: SupportMessageTopic }) => {
+      if (!firebaseUser?.uid || !merchantCloud.boutique) {
+        throw new Error('Connexion Google requise pour discuter en direct avec l’Admin.');
+      }
+      await sendSupportMessage({
+        boutiqueId: merchantCloud.boutique.id,
+        boutiqueName: merchantCloud.boutique.name,
+        ownerUid: firebaseUser.uid,
+        ownerName: merchantCloud.boutique.ownerName,
+        senderUid: firebaseUser.uid,
+        senderRole: 'merchant',
+        senderLabel: `${merchantCloud.boutique.ownerName} (${merchantCloud.boutique.name})`,
+        body,
+        topic,
+        existingThread: merchantSupportThread,
+      });
+    },
+    [firebaseUser?.uid, merchantCloud.boutique, merchantSupportThread],
+  );
+
+  const handleMarkMerchantSupportRead = useCallback(() => {
+    const bId = merchantCloud.boutique?.id;
+    if (!bId || !merchantSupportThread || merchantSupportThread.unreadByMerchant <= 0) return;
+    void markSupportThreadRead({ boutiqueId: bId, readerRole: 'merchant' });
+  }, [merchantCloud.boutique?.id, merchantSupportThread]);
 
   return (
     <ErrorBoundary>
       {surface === 'public' && (
         <PublicLanding
           plans={plans}
+          appRelease={
+            appRelease ??
+            (platformSettings.latestAppVersion
+              ? {
+                  latestAppVersion: platformSettings.latestAppVersion,
+                  apkDownloadUrl: platformSettings.apkDownloadUrl ?? '',
+                  releaseNotes: platformSettings.releaseNotes,
+                }
+              : null)
+          }
+          currentAppVersion={APP_VERSION}
+          onTriggerPublicUpdate={handleStartPublicAutoUpdate}
           onStartAuth={handleStartAuth}
           onSecurityBadgeClick={openAdminPortalFromShield}
           pendingUpdate={
@@ -4390,6 +4709,14 @@ export default function App() {
             onEnableReminders={handleEnableReminders}
             onRequestNotificationPermission={() => void handleRequestNotificationPermission()}
             onDismissInAppReminder={() => setInAppReminderVisible(false)}
+            supportUnreadCount={merchantSupportThread?.unreadByMerchant ?? 0}
+            supportThread={merchantSupportThread}
+            supportMessages={merchantSupportMessages}
+            supportMessagesLoading={merchantSupportLoading}
+            onSendSupportMessage={handleSendMerchantSupportMessage}
+            onMarkSupportRead={handleMarkMerchantSupportRead}
+            cloudFallbackNotice={cloudFallbackNotice}
+            onDismissCloudFallbackNotice={() => setCloudFallbackNotice(null)}
           />
           </Suspense>
         )}
@@ -4508,6 +4835,8 @@ export default function App() {
               onApprovePayment={handleApproveAdminPayment}
               onRejectPayment={handleRejectAdminPayment}
               onBackToPublic={exitToPublicSurface}
+              adminUid={firebaseUser?.uid ?? null}
+              supportThreads={adminSupportThreads}
             />
           </Suspense>
         ) : (

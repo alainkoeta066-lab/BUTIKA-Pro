@@ -87,6 +87,12 @@ service cloud.firestore {
       return val in ['Orange Money', 'Moov Money', 'Agrégateur UEMOA'];
     }
 
+    function isSupportOpenUtc() {
+      return request.time.dayOfWeek() != 7
+        && request.time.hours() >= 8
+        && request.time.hours() < 18;
+    }
+
     // =========================================================================
     // Entity Validation Blueprints (Aligned verbatim with src/types/boutika.ts)
     // =========================================================================
@@ -106,6 +112,18 @@ service cloud.firestore {
         && data.keys().hasOnly(['plans', 'platformSettings', 'updatedByUid', 'updatedAt'])
         && data.plans is list && data.plans.size() >= 1 && data.plans.size() <= 10 && data.plans[0] is map
         && data.platformSettings is map
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicPlatformConfig(data) {
+      return data.keys().hasAll(['plans', 'latestAppVersion', 'apkDownloadUrl', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['plans', 'latestAppVersion', 'apkDownloadUrl', 'releaseNotes', 'updatedByUid', 'updatedAt'])
+        && data.plans is list && data.plans.size() >= 1 && data.plans.size() <= 10 && data.plans[0] is map
+        && data.latestAppVersion is string && data.latestAppVersion.size() >= 1 && data.latestAppVersion.size() <= 24
+        && data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 1500
+        && (data.apkDownloadUrl.size() == 0 || data.apkDownloadUrl.matches('^https?://.*'))
+        && (!('releaseNotes' in data) || (data.releaseNotes is string && data.releaseNotes.size() <= 300))
         && isValidId(data.updatedByUid)
         && data.updatedAt is timestamp;
     }
@@ -497,6 +515,52 @@ service cloud.firestore {
         && isValidId(data.updatedByUid);
     }
 
+    function isValidSupportThread(data) {
+      return data.keys().hasAll([
+          'boutiqueId', 'boutiqueName', 'ownerUid', 'ownerName',
+          'lastMessagePreview', 'lastSenderRole', 'lastMessageAtStr',
+          'unreadByAdmin', 'unreadByMerchant', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'boutiqueId', 'boutiqueName', 'ownerUid', 'ownerName',
+          'lastMessagePreview', 'lastSenderRole', 'lastMessageAtStr',
+          'unreadByAdmin', 'unreadByMerchant', 'updatedAt'
+        ])
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && isValidId(data.ownerUid)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200
+        && data.lastSenderRole in ['admin', 'merchant']
+        && data.lastMessageAtStr is string && data.lastMessageAtStr.size() <= 32
+        && data.unreadByAdmin is number && data.unreadByAdmin >= 0 && data.unreadByAdmin <= 999
+        && data.unreadByMerchant is number && data.unreadByMerchant >= 0 && data.unreadByMerchant <= 999
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'senderRole',
+          'senderUid', 'senderLabel', 'body', 'topic',
+          'createdAtStr', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'senderRole',
+          'senderUid', 'senderLabel', 'body', 'topic',
+          'createdAtStr', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.senderRole in ['admin', 'merchant']
+        && isValidId(data.senderUid)
+        && data.senderLabel is string && data.senderLabel.size() >= 1 && data.senderLabel.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1500
+        && data.topic in ['general', 'trial_limit', 'payment', 'bug', 'subscription']
+        && data.createdAtStr is string && data.createdAtStr.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
     // =========================================================================
     // Collections & Master Gate Rules
     // =========================================================================
@@ -517,11 +581,14 @@ service cloud.firestore {
     }
 
     match /platformConfig/{configId} {
-      allow get: if isValidId(configId) && isVerifiedSignedIn();
+      allow get: if configId == 'public' || (isValidId(configId) && isVerifiedSignedIn());
       allow list: if isSuperAdmin();
       allow create, update: if isValidId(configId)
         && isAdmin()
-        && isValidPlatformConfig(incoming())
+        && (
+          (configId == 'public' && isValidPublicPlatformConfig(incoming()))
+          || (configId != 'public' && isValidPlatformConfig(incoming()))
+        )
         && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if false;
@@ -626,6 +693,75 @@ service cloud.firestore {
         && isValidBoutiqueAdminMeta(incoming())
         && incoming().boutiqueId == boutiqueId
         && incoming().updatedByUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /supportThreads/{boutiqueId} {
+      allow get: if isValidId(boutiqueId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+      allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(boutiqueId)
+        && isValidSupportThread(incoming())
+        && incoming().boutiqueId == boutiqueId
+        && exists(/databases/$(database)/documents/boutiques/$(boutiqueId))
+        && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isBoutiqueOwner(boutiqueId)
+            && isSupportOpenUtc()
+            && incoming().lastSenderRole == 'merchant'
+            && incoming().unreadByAdmin >= 1
+            && incoming().unreadByMerchant == 0
+          )
+          || (
+            isAdmin()
+            && incoming().lastSenderRole == 'admin'
+            && incoming().unreadByMerchant >= 1
+            && incoming().unreadByAdmin == 0
+          )
+        );
+      allow update: if isValidId(boutiqueId)
+        && isValidSupportThread(incoming())
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isBoutiqueOwner(boutiqueId)
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['unreadByMerchant', 'updatedAt'])
+                && incoming().unreadByMerchant == 0
+              )
+              || (
+                isSupportOpenUtc()
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'boutiqueName', 'ownerName', 'lastMessagePreview', 'lastSenderRole',
+                  'lastMessageAtStr', 'unreadByAdmin', 'unreadByMerchant', 'updatedAt'
+                ])
+                && incoming().lastSenderRole == 'merchant'
+                && incoming().unreadByAdmin >= 1
+              )
+            )
+          )
+          || (
+            isAdmin()
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['unreadByAdmin', 'updatedAt'])
+                && incoming().unreadByAdmin == 0
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'boutiqueName', 'ownerName', 'lastMessagePreview', 'lastSenderRole',
+                  'lastMessageAtStr', 'unreadByAdmin', 'unreadByMerchant', 'updatedAt'
+                ])
+                && incoming().lastSenderRole == 'admin'
+                && incoming().unreadByMerchant >= 1
+              )
+            )
+          )
+        );
       allow delete: if false;
     }
 
@@ -841,6 +977,24 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
         allow delete: if false;
+      }
+
+      match /supportMessages/{messageId} {
+        allow get: if isValidId(messageId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(messageId)
+          && isValidSupportMessage(incoming())
+          && incoming().id == messageId
+          && incoming().boutiqueId == boutiqueId
+          && exists(/databases/$(database)/documents/boutiques/$(boutiqueId))
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            (isBoutiqueOwner(boutiqueId) && isSupportOpenUtc() && incoming().senderRole == 'merchant')
+            || (isAdmin() && incoming().senderRole == 'admin')
+          );
+        allow update, delete: if false;
       }
     }
   }

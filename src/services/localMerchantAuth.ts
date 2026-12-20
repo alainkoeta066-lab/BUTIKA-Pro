@@ -420,7 +420,7 @@ export async function loginLocalPhoneAccount(
     return {
       ok: false,
       error:
-        'Aucun compte local trouvé pour ce numéro sur cet appareil. Vérifiez le numéro ou restaurez votre fichier de sauvegarde chiffrée.',
+        'Aucune boutique locale trouvée avec ce numéro sur cet appareil. Créez une nouvelle boutique ou connectez-vous avec Google pour restaurer votre sauvegarde Cloud.',
     };
   }
 

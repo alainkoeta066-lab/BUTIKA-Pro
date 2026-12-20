@@ -397,6 +397,18 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
     // Vérification PIN hors ligne dans ShopLockScreen pour compte local
     const lockPinOk = await verifyActiveLocalAccountPin(created.account.accountId, '4826', driver);
     expect(lockPinOk.ok).toBe(true);
+
+    // Numéro absent sur cet appareil -> message exact demandant création ou restauration Google Cloud
+    const missingAccount = await loginLocalPhoneAccount(
+      { phoneRaw: '70 00 99 88', countryDialCode: '+226', pin: '1234' },
+      driver,
+    );
+    expect(missingAccount.ok).toBe(false);
+    if (!missingAccount.ok) {
+      expect(missingAccount.error).toBe(
+        'Aucune boutique locale trouvée avec ce numéro sur cet appareil. Créez une nouvelle boutique ou connectez-vous avec Google pour restaurer votre sauvegarde Cloud.',
+      );
+    }
   });
 
   it('Scénario 4 : Redémarrage de l’application et migration d’anciennes données locales v1', async () => {

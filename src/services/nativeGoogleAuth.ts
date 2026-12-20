@@ -2,7 +2,22 @@ import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { GoogleAuthProvider, signInWithCredential, type User } from 'firebase/auth';
 import { auth } from '../firebase';
+import { isNativeApp } from '../utils/platformRuntime';
 import { recordAuthDiagnosticEvent } from './authDiagnostics';
+
+export const GOOGLE_WEB_CLIENT_ID =
+  (typeof import.meta !== 'undefined' &&
+    (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GOOGLE_WEB_CLIENT_ID?.trim()) ||
+  '933004437311-erlu8lm9jq7cl23mttseqtejmkoourfo.apps.googleusercontent.com';
+
+export const GOOGLE_CLOUD_UNAVAILABLE_NON_BLOCKING_MSG =
+  'Sauvegarde Cloud Google disponible dans la version Chrome/PWA. Votre boutique fonctionne 100% hors-ligne sur cet appareil.';
+
+export const CLOUD_FALLBACK_TO_LOCAL_MSG =
+  "La création Cloud n'a pas abouti. Votre boutique a été créée en mode local. Vos données sont sauvegardées directement et en sécurité sur cet appareil Android ou Windows. Vous pourrez activer la sauvegarde Cloud plus tard dans les Paramètres.";
+
+export const LOCAL_MODE_BACKUP_REMINDER =
+  'En mode local, vos données restent sur cet appareil Android ou Windows. Pensez à faire une sauvegarde régulière.';
 
 export interface NativeGoogleSignInResult {
   user: User;
@@ -12,13 +27,58 @@ export interface NativeGoogleSignInResult {
   photoUrl: string | null;
 }
 
+interface CapacitorGoogleAuthPluginBridge {
+  initialize?: (options?: {
+    clientId?: string;
+    scopes?: string[];
+    grantOfflineAccess?: boolean;
+  }) => Promise<void>;
+  signIn: () => Promise<{
+    authentication?: { idToken?: string | null; accessToken?: string | null };
+    idToken?: string | null;
+    email?: string | null;
+    name?: string | null;
+    displayName?: string | null;
+    givenName?: string | null;
+    familyName?: string | null;
+    imageUrl?: string | null;
+  }>;
+  signOut?: () => Promise<void>;
+}
+
+function getCapacitorGoogleAuthBridge(): CapacitorGoogleAuthPluginBridge | null {
+  try {
+    const capPlugins = (Capacitor as unknown as { Plugins?: { GoogleAuth?: CapacitorGoogleAuthPluginBridge } })?.Plugins;
+    if (capPlugins?.GoogleAuth && typeof capPlugins.GoogleAuth.signIn === 'function') {
+      return capPlugins.GoogleAuth;
+    }
+    if (typeof window !== 'undefined') {
+      const winPlugins = (
+        window as Window & {
+          Capacitor?: { Plugins?: { GoogleAuth?: CapacitorGoogleAuthPluginBridge } };
+        }
+      ).Capacitor?.Plugins;
+      if (winPlugins?.GoogleAuth && typeof winPlugins.GoogleAuth.signIn === 'function') {
+        return winPlugins.GoogleAuth;
+      }
+    }
+  } catch {
+    // Plugin GoogleAuth non enregistré
+  }
+  return null;
+}
+
+export function hasCapacitorGoogleAuthBridge(): boolean {
+  return getCapacitorGoogleAuthBridge() !== null;
+}
+
 /**
- * Authentification Google native pour l'APK Android (Capacitor) via `@capacitor-firebase/authentication`.
+ * Authentification Google native pour l'APK Android (Capacitor) via `@codetrix-studio/capacitor-google-auth`
+ * ou `@capacitor-firebase/authentication`.
  *
- * Stratégie de synchronisation officielle (skipNativeAuth: true) :
- * 1. Le plugin ouvre le sélecteur Google natif Android (Credential Manager / Google Play Services),
- *    sans jamais passer par une WebView OAuth (évite `auth/unauthorized-domain` sur `localhost`,
- *    `403: disallowed_useragent` et `The requested action is invalid.`).
+ * Stratégie de synchronisation officielle :
+ * 1. Le plugin ouvre le sélecteur Google natif Android, sans jamais passer par une WebView OAuth
+ *    (évite `auth/unauthorized-domain` sur `localhost` et `403: disallowed_useragent`).
  * 2. Le Google OAuth `idToken` retourné par la couche native est immédiatement échangé via
  *    `GoogleAuthProvider.credential(idToken)` + `signInWithCredential(auth, credential)` sur
  *    l'instance unique Firebase JavaScript (`src/firebase.ts`).
@@ -71,8 +131,72 @@ function isExplicitUserCancel(combined: string, phase: 'primary' | 'fallback'): 
   return /(?:^|[^\d])(?:13|16)(?::|\b)|cancel|dismissed|aborted/i.test(combined);
 }
 
+export async function signInWithCapacitorGoogleAuthPlugin(): Promise<NativeGoogleSignInResult> {
+  if (!isNativeApp()) {
+    throw Object.assign(
+      new Error('Cette méthode est réservée à l’application native Android.'),
+      { code: 'auth/operation-not-supported-in-this-environment' },
+    );
+  }
+  const googleAuth = getCapacitorGoogleAuthBridge();
+  if (!googleAuth) {
+    throw Object.assign(new Error('Plugin GoogleAuth non installé dans cet APK.'), {
+      code: 'auth/capacitor-native-oauth-unsupported',
+    });
+  }
+
+  if (typeof googleAuth.initialize === 'function') {
+    await googleAuth
+      .initialize({
+        clientId: GOOGLE_WEB_CLIENT_ID,
+        scopes: ['profile', 'email'],
+        grantOfflineAccess: true,
+      })
+      .catch(() => {});
+  }
+
+  const googleUser = await googleAuth.signIn();
+  const idToken = googleUser?.authentication?.idToken ?? googleUser?.idToken ?? null;
+  const accessToken = googleUser?.authentication?.accessToken ?? null;
+  if (!idToken && !accessToken) {
+    throw Object.assign(
+      new Error(
+        'Impossible de récupérer le jeton idToken Google natif. Vérifiez google-services.json, le Web Client ID et le SHA-1 dans Firebase Console.',
+      ),
+      { code: 'auth/invalid-credential' },
+    );
+  }
+
+  const credential = GoogleAuthProvider.credential(idToken, accessToken);
+  const userCredential = await signInWithCredential(auth, credential);
+
+  if (!auth.currentUser || auth.currentUser.uid !== userCredential.user.uid) {
+    throw Object.assign(
+      new Error('La session Firebase JavaScript n’est pas initialisée après la connexion Google native.'),
+      { code: 'auth/native-sync-failed' },
+    );
+  }
+
+  const firebaseIdToken = await auth.currentUser.getIdToken();
+  if (!firebaseIdToken) {
+    throw Object.assign(
+      new Error('Impossible de récupérer le jeton Firebase après la connexion native.'),
+      { code: 'auth/native-sync-failed' },
+    );
+  }
+
+  return {
+    user: userCredential.user,
+    uid: userCredential.user.uid,
+    email: userCredential.user.email ?? googleUser?.email ?? null,
+    displayName:
+      userCredential.user.displayName ?? googleUser?.displayName ?? googleUser?.name ?? null,
+    photoUrl: userCredential.user.photoURL ?? googleUser?.imageUrl ?? null,
+  };
+}
+
 export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult> {
-  if (!Capacitor.isNativePlatform()) {
+  if (!isNativeApp()) {
     const envErr = Object.assign(
       new Error('Cette méthode est réservée à l’application native Android.'),
       { code: 'auth/operation-not-supported-in-this-environment' },
@@ -88,6 +212,20 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
   let currentStep = 'native-credential-manager';
   let usedFallback = false;
   try {
+    // Préférer le plugin natif @codetrix-studio/capacitor-google-auth lorsqu'il est présent
+    if (hasCapacitorGoogleAuthBridge()) {
+      currentStep = 'capacitor-google-auth-plugin';
+      try {
+        return await signInWithCapacitorGoogleAuthPlugin();
+      } catch (bridgeError: unknown) {
+        const { combined: combinedBridge } = extractNativeErrorParts(bridgeError);
+        if (!isPluginMissingError(combinedBridge)) {
+          throw bridgeError;
+        }
+      }
+    }
+
+    currentStep = 'native-credential-manager';
     let result;
     try {
       result = await FirebaseAuthentication.signInWithGoogle({
@@ -101,7 +239,14 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
       });
 
       const { combined: combinedPrimary } = extractNativeErrorParts(primaryError);
-      if (isExplicitUserCancel(combinedPrimary, 'primary') || isPluginMissingError(combinedPrimary)) {
+      if (isPluginMissingError(combinedPrimary)) {
+        if (hasCapacitorGoogleAuthBridge()) {
+          currentStep = 'capacitor-google-auth-plugin';
+          return await signInWithCapacitorGoogleAuthPlugin();
+        }
+        throw primaryError;
+      }
+      if (isExplicitUserCancel(combinedPrimary, 'primary')) {
         throw primaryError;
       }
 
@@ -217,10 +362,18 @@ export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult
  * le changement de compte Google lors de la prochaine connexion.
  */
 export async function signOutNativeGoogle(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
+  if (!isNativeApp()) return;
   try {
     await FirebaseAuthentication.signOut();
   } catch {
-    // Silencieux si la couche native n'avait pas de session active
+    // Silencieux si la couche native FirebaseAuthentication n'avait pas de session active
+  }
+  try {
+    const googleAuth = getCapacitorGoogleAuthBridge();
+    if (googleAuth && typeof googleAuth.signOut === 'function') {
+      await googleAuth.signOut();
+    }
+  } catch {
+    // Silencieux si le plugin GoogleAuth n'avait pas de session active
   }
 }

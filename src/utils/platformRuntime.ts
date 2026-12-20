@@ -26,9 +26,54 @@ export interface PlatformEnvSnapshot {
   isStandaloneDisplayMode?: boolean;
 }
 
+export function isNativeApp(): boolean {
+  try {
+    if (typeof window !== 'undefined') {
+      const winCap = (window as Window & {
+        Capacitor?: { isNativePlatform?: () => boolean };
+      }).Capacitor;
+      if (typeof winCap?.isNativePlatform === 'function') {
+        return Boolean(winCap.isNativePlatform());
+      }
+    }
+    return typeof Capacitor?.isNativePlatform === 'function' && Boolean(Capacitor.isNativePlatform());
+  } catch {
+    return false;
+  }
+}
+
+export function isWebView(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (isNativeApp()) return true;
+    const protocol = (window.location?.protocol || '').toLowerCase();
+    const hostname = (window.location?.hostname || '').toLowerCase();
+    const port = window.location?.port || '';
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+
+    if (protocol === 'capacitor:' || protocol === 'file:') return true;
+
+    // Android WebView standard (; wv) ou Version/x.x Chrome/...
+    if (/;\s*wv\)/i.test(ua)) return true;
+    if (/Android/i.test(ua) && /\bVersion\/\d+\.\d+\b/i.test(ua) && /\bChrome\/\d+/i.test(ua)) {
+      return true;
+    }
+
+    // WebView Capacitor servie depuis https://localhost (sans port de dev)
+    if (hostname === 'localhost' && !port && (protocol === 'https:' || /Android/i.test(ua))) {
+      return true;
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function readBrowserPlatformSnapshot(): PlatformEnvSnapshot {
-  const isNativeCapacitor = Capacitor.isNativePlatform();
-  const capacitorPlatform = Capacitor.getPlatform();
+  const isNativeCapacitor = isNativeApp();
+  const capacitorPlatform =
+    typeof Capacitor?.getPlatform === 'function' ? Capacitor.getPlatform() : 'web';
   if (typeof window === 'undefined') {
     return {
       isNativeCapacitor,

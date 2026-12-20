@@ -4,6 +4,7 @@ import {
   BellRing,
   Check,
   Cloud,
+  Download,
   HardDrive,
   Info,
   KeyRound,
@@ -376,6 +377,11 @@ export const BoutiqueSettingsView: React.FC<{
   const [closingPinFeedback, setClosingPinFeedback] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
+  const [cloudEnableFeedback, setCloudEnableFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [backupButtonFeedback, setBackupButtonFeedback] = useState<string | null>(null);
   const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
 
   useEffect(() => {
@@ -451,15 +457,20 @@ export const BoutiqueSettingsView: React.FC<{
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E1E8EF] text-xs">
-          <div className="p-5 space-y-1.5">
-            <div className="flex items-center gap-2 font-bold text-[#17324D]">
-              <Cloud className="w-4 h-4 text-[#2864A5] shrink-0" />
-              <span>Sauvegarde Cloud Google</span>
+          <div className="p-5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-bold text-[#17324D]">
+                <Cloud className="w-4 h-4 text-[#2864A5] shrink-0" />
+                <span>Sauvegarde Cloud Google</span>
+              </div>
+              <StatusBadge tone={isCloudMode || cloudUserEmail ? 'success' : 'info'}>
+                {isCloudMode || cloudUserEmail ? 'Mode actuel : Cloud' : 'Mode actuel : Local'}
+              </StatusBadge>
             </div>
-            {cloudUserEmail ? (
+            {cloudUserEmail || isCloudMode ? (
               <>
                 <p className="font-semibold text-[#218653] break-all">
-                  Active · {cloudUserEmail}
+                  Active{cloudUserEmail ? ` · ${cloudUserEmail}` : ''}
                 </p>
                 <p className="text-[#617282] leading-relaxed">
                   {isOnline
@@ -467,23 +478,100 @@ export const BoutiqueSettingsView: React.FC<{
                     : 'Mode hors ligne actif : vos ventes locales seront synchronisées dès reconnexion.'}
                 </p>
               </>
-            ) : localAccount ? (
-              <>
-                <p className="font-semibold text-[#087E83] break-all">
-                  Compte téléphone local · {localAccount.phoneDisplay}
-                </p>
-                <p className="text-[#617282] leading-relaxed">
-                  Boutique enregistrée sur cet appareil (numéro utilisé comme identifiant local,
-                  sans vérification SMS). Sauvegardez régulièrement sur un autre support.
-                </p>
-              </>
             ) : (
               <>
-                <p className="font-semibold text-[#B7791F]">Compte Google non connecté</p>
-                <p className="text-[#617282] leading-relaxed">
-                  Les données sont stockées sur cet appareil. Connectez un compte Google pour
-                  activer la sauvegarde Cloud ou exportez un fichier chiffré.
-                </p>
+                {localAccount ? (
+                  <>
+                    <p className="font-semibold text-[#087E83] break-all">
+                      Compte téléphone local · {localAccount.phoneDisplay}
+                    </p>
+                    <p className="text-[#617282] leading-relaxed">
+                      Boutique enregistrée sur cet appareil (numéro utilisé comme identifiant local,
+                      sans vérification SMS). Sauvegardez régulièrement sur un autre support.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-semibold text-[#2864A5]">Sauvegarde locale sur l’appareil</p>
+                    <p className="text-[#617282] leading-relaxed">
+                      Vos données sont enregistrées directement et en sécurité sur cet appareil.
+                      Vous pouvez activer la sauvegarde Cloud Google ou exporter une sauvegarde à tout moment.
+                    </p>
+                  </>
+                )}
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {(onBackupLocalShopToCloud || onRequestGoogleReconnect) && (
+                    <button
+                      type="button"
+                      disabled={isPendingKey('settings-enable-cloud')}
+                      onClick={() => {
+                        setCloudEnableFeedback(null);
+                        if (onBackupLocalShopToCloud) {
+                          void runWithMinDelay('settings-enable-cloud', async () => {
+                            const res = await onBackupLocalShopToCloud();
+                            setCloudEnableFeedback(res);
+                          });
+                        } else {
+                          onRequestGoogleReconnect?.();
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold bg-[#2864A5] hover:bg-[#1F538C] text-white disabled:opacity-75 transition-colors"
+                    >
+                      {isPendingKey('settings-enable-cloud') ? (
+                        <>
+                          <ValidationSpinner size="xs" />
+                          <span>Connexion Cloud…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Cloud className="w-3.5 h-3.5 shrink-0" />
+                          <span>Activer la sauvegarde Cloud Google</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onExportBackup?.();
+                      const exportSection = document.getElementById('local-backup-export-section');
+                      if (exportSection) {
+                        exportSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        const passInput = exportSection.querySelector<HTMLInputElement>('input[type="password"]');
+                        passInput?.focus();
+                      }
+                      setBackupButtonFeedback(
+                        onExportBackup
+                          ? 'Sauvegarde JSON exportée. Vous pouvez aussi créer une sauvegarde chiffrée (.boutika) ci-dessous.'
+                          : 'Utilisez la section Sauvegarde chiffrée (.boutika) ci-dessous pour exporter votre fichier.',
+                      );
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold border border-[#C6DAEE] bg-[#EEF5FC] hover:bg-[#E1EEF9] text-[#17324D] transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5 shrink-0 text-[#2864A5]" />
+                    <span>Exporter une sauvegarde</span>
+                  </button>
+                </div>
+
+                {cloudEnableFeedback && (
+                  <div
+                    className={`rounded-lg border px-3 py-2 text-xs leading-relaxed ${
+                      cloudEnableFeedback.ok
+                        ? 'border-[#BCE3CE] bg-[#EDF8F2] text-[#218653]'
+                        : 'border-[#9EC0E5] bg-[#EEF5FC] text-[#17324D]'
+                    }`}
+                  >
+                    {cloudEnableFeedback.text}
+                  </div>
+                )}
+
+                {backupButtonFeedback && (
+                  <div className="rounded-lg border border-[#9EC0E5] bg-[#EEF5FC] px-3 py-2 text-xs text-[#17324D] leading-relaxed">
+                    {backupButtonFeedback}
+                  </div>
+                )}
               </>
             )}
           </div>

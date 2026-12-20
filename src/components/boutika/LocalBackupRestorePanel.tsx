@@ -308,6 +308,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Colonne 1 : Exportation chiffrée */}
         <form
+          id="local-backup-export-section"
           onSubmit={(e) => void handleExportEncrypted(e)}
           className="rounded-xl border border-[#E1E8EF] bg-[#FAFBFD] p-4 sm:p-5 space-y-4"
         >

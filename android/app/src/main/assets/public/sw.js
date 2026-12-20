@@ -91,7 +91,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "0f780a59614ecb5c9203d4680e164b22"
   }, {
     "url": "index.html",
-    "revision": "83cd66859a255498e458d372714f870a"
+    "revision": "7c89f040bfae2e4b3364b3e6fcb1b7bb"
   }, {
     "url": "icon.svg",
     "revision": "dffd2058c66b5ee2dd57e1dd6d8fafce"
@@ -126,7 +126,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/rolldown-runtime-BLXQ4ufn.js",
     "revision": null
   }, {
-    "url": "assets/react-vendor-BJ7Z-tqm.js",
+    "url": "assets/react-vendor-BNBicUnM.js",
     "revision": null
   }, {
     "url": "assets/product_sac_elegance_1795729698086-HEjF6dKU.webp",
@@ -141,13 +141,13 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/ownerSecurity-BBg4O9ZM.js",
     "revision": null
   }, {
-    "url": "assets/lucide-vendor-BXg0jc52.js",
+    "url": "assets/lucide-vendor-DKFvghDh.js",
     "revision": null
   }, {
-    "url": "assets/index-P5KOPNPz.js",
+    "url": "assets/index-tEQ1DL_h.css",
     "revision": null
   }, {
-    "url": "assets/index-DdertoFG.css",
+    "url": "assets/index-D9OtfVd9.js",
     "revision": null
   }, {
     "url": "assets/firebase-core-BxuQxWkz.js",
@@ -165,46 +165,49 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/aiQuotas-foyh-p0y.js",
     "revision": null
   }, {
-    "url": "assets/TrustPrimitives-T9iPP3j_.js",
+    "url": "assets/TrustPrimitives-DJkEPP6R.js",
     "revision": null
   }, {
-    "url": "assets/StockManagementView-m4_Z8TUY.js",
+    "url": "assets/StockManagementView-BhP36JUj.js",
     "revision": null
   }, {
-    "url": "assets/ShopLockScreen-NiH6SpG4.js",
+    "url": "assets/ShopLockScreen-CweCiK3k.js",
     "revision": null
   }, {
-    "url": "assets/ReportsSettingsSubViews-DZKkmcQV.js",
+    "url": "assets/ReportsSettingsSubViews-LuyC_vpX.js",
     "revision": null
   }, {
-    "url": "assets/OrdersClientsExpensesViews-Cm0U6CnC.js",
+    "url": "assets/OrdersClientsExpensesViews-CSm_10Db.js",
     "revision": null
   }, {
-    "url": "assets/MerchantShell-D-zW2xHM.js",
+    "url": "assets/MerchantShell-BtGjaLP0.js",
     "revision": null
   }, {
-    "url": "assets/DirectShopTransferPanel-CEikd5ni.js",
+    "url": "assets/HelpSupportView-B7mJKLjK.js",
     "revision": null
   }, {
-    "url": "assets/BoutikaSalesView-D207ASqB.js",
+    "url": "assets/DirectShopTransferPanel-D2sQ0ne3.js",
     "revision": null
   }, {
-    "url": "assets/BoutikaProductsView-Dnu2P6Vq.js",
+    "url": "assets/BoutikaSalesView-L18BPWSF.js",
     "revision": null
   }, {
-    "url": "assets/AuthAndBillingFlow-Cku1sRjs.js",
+    "url": "assets/BoutikaProductsView-6a7xE4lT.js",
     "revision": null
   }, {
-    "url": "assets/AssistantAiView-CP7znoxu.js",
+    "url": "assets/AuthAndBillingFlow-CyK55Z_0.js",
     "revision": null
   }, {
-    "url": "assets/AdminSecurityGate-DhNptsM4.js",
+    "url": "assets/AssistantAiView-fRPKD8jZ.js",
     "revision": null
   }, {
-    "url": "assets/AdminConsoleView-CNeF2NOB.js",
+    "url": "assets/AdminSecurityGate-BmXZlAJz.js",
     "revision": null
   }, {
-    "url": "assets/AdminAccessDeniedView-Di55xv3E.js",
+    "url": "assets/AdminConsoleView-FpGUHniJ.js",
+    "revision": null
+  }, {
+    "url": "assets/AdminAccessDeniedView-CfLXwOwT.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",

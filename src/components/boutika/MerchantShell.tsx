@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, useState } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
   BarChart3,
   BellRing,
@@ -8,7 +9,9 @@ import {
   CreditCard,
   Download,
   FileText,
+  Info,
   LayoutDashboard,
+  LifeBuoy,
   Lock,
   LogOut,
   Menu,
@@ -63,8 +66,12 @@ import {
   SubscriptionPlan,
   SubscriptionRecord,
   SubscriptionStatus,
+  SupportMessage,
+  SupportMessageTopic,
+  SupportThreadSummary,
   UnsupportedQuestionEntry,
 } from '../../types/boutika';
+import { SUPPORT_HOURS_SHORT_HINT } from '../../utils/supportSchedule';
 import type { FullEncryptedShopBundle } from '../../utils/encryptedBackup';
 import type { DirectTransferPanelProps } from './DirectShopTransferPanel';
 import type { RestoreBackupMode } from './LocalBackupRestorePanel';
@@ -74,35 +81,38 @@ import { MerchantDashboardView } from './MerchantDashboardView';
 import { QuickAccessFab } from './QuickAccessFab';
 import { TrustSyncBanner } from './ui/TrustPrimitives';
 
-const AssistantAiView = lazy(() =>
+const AssistantAiView = lazyWithRetry(() =>
   import('./AssistantAiView').then((m) => ({ default: m.AssistantAiView })),
 );
-const BoutikaProductsView = lazy(() =>
+const BoutikaProductsView = lazyWithRetry(() =>
   import('./BoutikaProductsView').then((m) => ({ default: m.BoutikaProductsView })),
 );
-const StockManagementView = lazy(() =>
+const StockManagementView = lazyWithRetry(() =>
   import('./StockManagementView').then((m) => ({ default: m.StockManagementView })),
 );
-const BoutikaSalesView = lazy(() =>
+const BoutikaSalesView = lazyWithRetry(() =>
   import('./BoutikaSalesView').then((m) => ({ default: m.BoutikaSalesView })),
 );
-const ClientsView = lazy(() =>
+const ClientsView = lazyWithRetry(() =>
   import('./OrdersClientsExpensesViews').then((m) => ({ default: m.ClientsView })),
 );
-const ExpensesView = lazy(() =>
+const ExpensesView = lazyWithRetry(() =>
   import('./OrdersClientsExpensesViews').then((m) => ({ default: m.ExpensesView })),
 );
-const OrdersView = lazy(() =>
+const OrdersView = lazyWithRetry(() =>
   import('./OrdersClientsExpensesViews').then((m) => ({ default: m.OrdersView })),
 );
-const BoutiqueSettingsView = lazy(() =>
+const BoutiqueSettingsView = lazyWithRetry(() =>
   import('./ReportsSettingsSubViews').then((m) => ({ default: m.BoutiqueSettingsView })),
 );
-const ReportsView = lazy(() =>
+const ReportsView = lazyWithRetry(() =>
   import('./ReportsSettingsSubViews').then((m) => ({ default: m.ReportsView })),
 );
-const SubscriptionView = lazy(() =>
+const SubscriptionView = lazyWithRetry(() =>
   import('./ReportsSettingsSubViews').then((m) => ({ default: m.SubscriptionView })),
+);
+const HelpSupportView = lazyWithRetry(() =>
+  import('./HelpSupportView').then((m) => ({ default: m.HelpSupportView })),
 );
 
 export interface DigestReadyBannerData {
@@ -256,6 +266,14 @@ interface Props {
   onEnableReminders?: () => void;
   onRequestNotificationPermission?: () => void;
   onDismissInAppReminder?: () => void;
+  supportUnreadCount?: number;
+  supportThread?: SupportThreadSummary | null;
+  supportMessages?: SupportMessage[];
+  supportMessagesLoading?: boolean;
+  onSendSupportMessage?: (params: { body: string; topic: SupportMessageTopic }) => Promise<void>;
+  onMarkSupportRead?: () => void;
+  cloudFallbackNotice?: string | null;
+  onDismissCloudFallbackNotice?: () => void;
 }
 
 const OPERATIONS_ITEMS: { id: MerchantSection; label: string; icon: React.ReactNode }[] = [
@@ -273,6 +291,7 @@ const MANAGEMENT_ITEMS: { id: MerchantSection; label: string; icon: React.ReactN
   { id: 'reports', label: 'Rapports', icon: <BarChart3 className="w-4 h-4 shrink-0" /> },
   { id: 'settings', label: 'Paramètres & infos boutique', icon: <Settings className="w-4 h-4 shrink-0" /> },
   { id: 'subscription', label: 'Mon abonnement', icon: <CreditCard className="w-4 h-4 shrink-0" /> },
+  { id: 'help', label: 'Aide / Contacter l’Admin', icon: <LifeBuoy className="w-4 h-4 shrink-0" /> },
 ];
 
 const ALL_SIDEBAR_ITEMS = [...OPERATIONS_ITEMS, ...MANAGEMENT_ITEMS];
@@ -374,20 +393,35 @@ export const MerchantShell: React.FC<Props> = (props) => {
 
             {MANAGEMENT_ITEMS.map((item) => {
               const active = section === item.id;
+              const unreadSupport =
+                item.id === 'help' ? Math.max(0, props.supportUnreadCount ?? 0) : 0;
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[#087E83] text-white font-semibold'
-                      : 'text-[#D6E3F0] hover:bg-[#1E3F61] hover:text-white'
-                  }`}
-                >
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
-                </button>
+                <div key={item.id}>
+                  <button
+                    type="button"
+                    onClick={() => selectSection(item.id)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#087E83] text-white font-semibold'
+                        : 'text-[#D6E3F0] hover:bg-[#1E3F61] hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      {item.icon}
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {unreadSupport > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-[#C34242] text-white text-[11px] font-bold font-mono shrink-0">
+                        {unreadSupport}
+                      </span>
+                    )}
+                  </button>
+                  {item.id === 'help' && (
+                    <p className="px-3 pt-0.5 pb-1 text-[11px] text-[#9EB7D0]">
+                      Indice : {SUPPORT_HOURS_SHORT_HINT}
+                    </p>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -481,23 +515,38 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   Gestion &amp; Pilotage
                 </p>
               </div>
-              {MANAGEMENT_ITEMS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm font-medium ${
-                    section === item.id
-                      ? 'bg-[#087E83] text-white font-semibold'
-                      : 'text-[#D6E3F0] hover:bg-[#1E3F61]'
-                  }`}
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    {item.icon}
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                </button>
-              ))}
+              {MANAGEMENT_ITEMS.map((item) => {
+                const unreadSupport =
+                  item.id === 'help' ? Math.max(0, props.supportUnreadCount ?? 0) : 0;
+                return (
+                  <div key={item.id}>
+                    <button
+                      type="button"
+                      onClick={() => selectSection(item.id)}
+                      className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm font-medium ${
+                        section === item.id
+                          ? 'bg-[#087E83] text-white font-semibold'
+                          : 'text-[#D6E3F0] hover:bg-[#1E3F61]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        {item.icon}
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {unreadSupport > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#C34242] text-white text-xs font-bold font-mono shrink-0">
+                          {unreadSupport}
+                        </span>
+                      )}
+                    </button>
+                    {item.id === 'help' && (
+                      <p className="px-3 pt-0.5 pb-1 text-xs text-[#9EB7D0]">
+                        Indice : {SUPPORT_HOURS_SHORT_HINT}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </nav>
             <div className="p-3 border-t border-[#1E3F61] text-xs shrink-0 space-y-1.5">
               {props.cloudUserEmail ? (
@@ -618,6 +667,36 @@ export const MerchantShell: React.FC<Props> = (props) => {
               storageWarning={props.storageWarning}
               onOpenSettings={() => selectSection('settings')}
             />
+          )}
+
+          {!isLocked && props.cloudFallbackNotice && (
+            <div
+              role="status"
+              className="rounded-xl border border-[#9EC0E5] bg-[#EEF5FC] px-4 py-3.5 text-xs text-[#17324D] shadow-xs flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <Info className="w-4 h-4 text-[#2864A5] shrink-0 mt-0.5" />
+                <p className="leading-relaxed font-medium">{props.cloudFallbackNotice}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                <button
+                  type="button"
+                  onClick={() => selectSection('settings')}
+                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#2864A5] hover:bg-[#1F538C] text-white font-semibold transition-colors"
+                >
+                  Paramètres
+                </button>
+                {props.onDismissCloudFallbackNotice && (
+                  <button
+                    type="button"
+                    onClick={props.onDismissCloudFallbackNotice}
+                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#9EC0E5] bg-white hover:bg-[#F4F7FA] text-[#17324D] font-semibold transition-colors"
+                  >
+                    Fermer
+                  </button>
+                )}
+              </div>
+            </div>
           )}
 
           {!isLocked && props.digestReadyBanner && (() => {
@@ -746,7 +825,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
             );
           })()}
 
-          {isLocked && section !== 'subscription' ? (
+          {isLocked && section !== 'subscription' && section !== 'help' ? (
             <div className="max-w-xl mx-auto my-10 rounded-xl border border-[#EFC2C2] bg-white p-6 sm:p-8 text-center space-y-4 shadow-xs">
               <div className="w-12 h-12 rounded-xl bg-[#FDF1F1] border border-[#EFC2C2] text-[#C34242] flex items-center justify-center mx-auto">
                 <Lock className="w-6 h-6" />
@@ -781,17 +860,32 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   </>
                 )}
               </p>
-              <button
-                type="button"
-                onClick={() => selectSection('subscription')}
-                className="px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#10253A] rounded-lg"
-              >
-                {props.subscription.status === 'En attente de paiement'
-                  ? 'Voir mon abonnement & paiements'
-                  : props.trialStatus?.isTrial && props.trialStatus?.expired
-                    ? 'Choisir un abonnement'
-                    : 'Renouveler mon abonnement'}
-              </button>
+              {(props.supportUnreadCount ?? 0) > 0 && (
+                <div className="rounded-lg border border-[#F2DAA3] bg-[#FFFBEB] px-3.5 py-2 text-xs font-semibold text-[#17324D]">
+                  Vous avez {props.supportUnreadCount} message(s) privé(s) de l’Administration BOUTIKA.
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => selectSection('subscription')}
+                  className="px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#10253A] rounded-lg"
+                >
+                  {props.subscription.status === 'En attente de paiement'
+                    ? 'Voir mon abonnement & paiements'
+                    : props.trialStatus?.isTrial && props.trialStatus?.expired
+                      ? 'Choisir un abonnement'
+                      : 'Renouveler mon abonnement'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectSection('help')}
+                  className="inline-flex items-center gap-2 px-4 py-3 min-h-[46px] text-sm font-semibold text-[#17324D] bg-[#F4F7FA] hover:bg-[#E1E8EF] border border-[#E1E8EF] rounded-lg"
+                >
+                  <LifeBuoy className="w-4 h-4 text-[#087E83]" />
+                  <span>Contacter l’Admin ({SUPPORT_HOURS_SHORT_HINT})</span>
+                </button>
+              </div>
             </div>
           ) : (
             <Suspense
@@ -1005,6 +1099,26 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onRequestNotificationPermission={props.onRequestNotificationPermission}
                   onChangeSubscriptionStatus={props.onChangeSubscriptionStatus}
                   onRenewSubscription={props.onRenewSubscription}
+                />
+              )}
+              {section === 'help' && (
+                <HelpSupportView
+                  boutique={props.boutique}
+                  isCloudMode={Boolean(props.cloudUserEmail)}
+                  isOnline={props.isOnline}
+                  subscription={props.subscription}
+                  supportThread={props.supportThread}
+                  messages={props.supportMessages ?? []}
+                  messagesLoading={props.supportMessagesLoading}
+                  onSendMessage={
+                    props.onSendSupportMessage ??
+                    (async () => {
+                      throw new Error('Messagerie Cloud indisponible en mode hors ligne.');
+                    })
+                  }
+                  onMarkRead={props.onMarkSupportRead}
+                  onGoToSettings={() => selectSection('settings')}
+                  onRequestGoogleReconnect={props.onRequestGoogleReconnect}
                 />
               )}
             </Suspense>
