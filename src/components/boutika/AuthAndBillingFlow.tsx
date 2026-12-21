@@ -57,7 +57,7 @@ import {
   type LocalPhoneAccountSummary,
   type PendingGoogleAuthDraft,
 } from '../../utils/googleAuthDraft';
-import { isNativeApp, isWebView } from '../../utils/platformRuntime';
+import { isAndroidDevice, isNativeApp, isWebView } from '../../utils/platformRuntime';
 import {
   CLOUD_FALLBACK_TO_LOCAL_MSG,
   LOCAL_MODE_BACKUP_REMINDER,
@@ -175,18 +175,22 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   const isCloudSignedIn = Boolean(cloudUserEmail);
   const runningInNativeApk = isNativeApp();
   const runningInWebView = isWebView();
+  const runningOnAndroid = isAndroidDevice();
+  const androidLocalOnlyRegister = runningOnAndroid && !isCloudSignedIn;
   const [initialDraft] = useState<PendingGoogleAuthDraft | null>(() => loadPendingGoogleAuthDraft());
-  const [step, setStep] = useState<'auth' | 'billing' | 'onboarding'>(
-    initialDraft?.step ?? initialStep,
+  const [step, setStep] = useState<'auth' | 'billing' | 'onboarding'>(() =>
+    androidLocalOnlyRegister && (initialDraft?.authMode ?? initialAuthMode) === 'register'
+      ? 'auth'
+      : initialDraft?.step ?? initialStep,
   );
   const [authMode, setAuthMode] = useState<'register' | 'login'>(
     initialDraft?.authMode ?? initialAuthMode,
   );
   const [creationMethod, setCreationMethod] = useState<'google' | 'local'>(() =>
-    cloudUserEmail ? 'google' : 'local',
+    androidLocalOnlyRegister ? 'local' : cloudUserEmail ? 'google' : 'local',
   );
   const [loginMethod, setLoginMethod] = useState<'google' | 'local'>(() =>
-    cloudUserEmail ? 'google' : 'local',
+    runningOnAndroid && !cloudUserEmail ? 'local' : cloudUserEmail ? 'google' : 'local',
   );
   const [fellBackFromCloud, setFellBackFromCloud] = useState(false);
   const [identityError, setIdentityError] = useState<string | null>(null);
@@ -434,6 +438,61 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
     if (cleanCity.length < 2) {
       runDelayed('identity-submit', () => setIdentityError('Veuillez saisir votre ville.'));
+      return;
+    }
+
+    // Parcours unique 100% local sur Android (infos commerçant + boutique + code personnel)
+    if (androidLocalOnlyRegister) {
+      const cleanBoutiqueName = boutiqueName.trim();
+      if (cleanBoutiqueName.length < 2) {
+        runDelayed('identity-submit', () =>
+          setIdentityError('Veuillez saisir le nom de votre boutique.'),
+        );
+        return;
+      }
+      const pinCheck = validateLocalAccountPin(localPin);
+      if (!pinCheck.valid) {
+        runDelayed('identity-submit', () =>
+          setIdentityError(
+            pinCheck.reason || 'Veuillez créer un code personnel valide (min. 4 chiffres).',
+          ),
+        );
+        return;
+      }
+      if (localPin.trim() !== localPinConfirm.trim()) {
+        runDelayed('identity-submit', () =>
+          setIdentityError('La confirmation du code personnel ne correspond pas.'),
+        );
+        return;
+      }
+      if (!onCreateLocalPhoneAccount) {
+        setIdentityError('Module de création locale indisponible.');
+        return;
+      }
+      await runWithMinDelay('identity-submit', async () => {
+        const res = await onCreateLocalPhoneAccount({
+          phoneRaw: phoneCheck.display,
+          countryDialCode,
+          pin: localPin,
+          pinConfirm: localPinConfirm,
+          ownerName: cleanName,
+          boutiqueName: cleanBoutiqueName,
+          city: cleanCity,
+          address: address.trim(),
+          openingHours: openingHours.trim(),
+          category: category.trim() || 'Commerce général',
+          acceptedPayments,
+          currency,
+          logoPreset,
+          planId: selectedPlanId,
+          fallbackFromCloud: false,
+        });
+        if (res.ok === false) {
+          setIdentityError(res.error);
+          return;
+        }
+        clearPendingGoogleAuthDraft();
+      });
       return;
     }
 
@@ -727,51 +786,59 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
             <BoutikaLogo />
           </div>
 
-          <div className="hidden sm:flex items-center gap-2 text-xs text-[#617282] shrink-0">
-            <span className={step === 'auth' ? 'font-bold text-[#2864A5]' : 'text-[#617282]'}>
-              1. Identité
-            </span>
-            <span>/</span>
-            <span className={step === 'billing' ? 'font-bold text-[#2864A5]' : 'text-[#617282]'}>
-              2. Formule
-            </span>
-            <span>/</span>
-            <span className={step === 'onboarding' ? 'font-bold text-[#2864A5]' : 'text-[#617282]'}>
-              3. Boutique vierge
-            </span>
-          </div>
+          {androidLocalOnlyRegister && authMode === 'register' ? (
+            <div className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-[#087E83] shrink-0">
+              <HardDrive className="w-3.5 h-3.5" />
+              <span>Inscription locale Android</span>
+            </div>
+          ) : (
+            <div className="hidden sm:flex items-center gap-2 text-xs text-[#617282] shrink-0">
+              <span className={step === 'auth' ? 'font-bold text-[#2864A5]' : 'text-[#617282]'}>
+                1. Identité
+              </span>
+              <span>/</span>
+              <span className={step === 'billing' ? 'font-bold text-[#2864A5]' : 'text-[#617282]'}>
+                2. Formule
+              </span>
+              <span>/</span>
+              <span className={step === 'onboarding' ? 'font-bold text-[#2864A5]' : 'text-[#617282]'}>
+                3. Boutique vierge
+              </span>
+            </div>
+          )}
         </div>
-        {(step !== 'auth' || authMode === 'register') && (
-          <div className="sm:hidden border-t border-[#E1E8EF] bg-[#F8FAFC] px-3 py-2 grid grid-cols-3 gap-1.5 text-[11px] text-center">
-            <span
-              className={`py-1 px-1.5 rounded-lg truncate ${
-                step === 'auth'
-                  ? 'bg-[#EEF5FC] text-[#2864A5] font-bold border border-[#C4D9EE]'
-                  : 'text-[#617282]'
-              }`}
-            >
-              1. Identité
-            </span>
-            <span
-              className={`py-1 px-1.5 rounded-lg truncate ${
-                step === 'billing'
-                  ? 'bg-[#EEF5FC] text-[#2864A5] font-bold border border-[#C4D9EE]'
-                  : 'text-[#617282]'
-              }`}
-            >
-              2. Formule
-            </span>
-            <span
-              className={`py-1 px-1.5 rounded-lg truncate ${
-                step === 'onboarding'
-                  ? 'bg-[#EEF5FC] text-[#2864A5] font-bold border border-[#C4D9EE]'
-                  : 'text-[#617282]'
-              }`}
-            >
-              3. Boutique
-            </span>
-          </div>
-        )}
+        {!(androidLocalOnlyRegister && authMode === 'register') &&
+          (step !== 'auth' || authMode === 'register') && (
+            <div className="sm:hidden border-t border-[#E1E8EF] bg-[#F8FAFC] px-3 py-2 grid grid-cols-3 gap-1.5 text-[11px] text-center">
+              <span
+                className={`py-1 px-1.5 rounded-lg truncate ${
+                  step === 'auth'
+                    ? 'bg-[#EEF5FC] text-[#2864A5] font-bold border border-[#C4D9EE]'
+                    : 'text-[#617282]'
+                }`}
+              >
+                1. Identité
+              </span>
+              <span
+                className={`py-1 px-1.5 rounded-lg truncate ${
+                  step === 'billing'
+                    ? 'bg-[#EEF5FC] text-[#2864A5] font-bold border border-[#C4D9EE]'
+                    : 'text-[#617282]'
+                }`}
+              >
+                2. Formule
+              </span>
+              <span
+                className={`py-1 px-1.5 rounded-lg truncate ${
+                  step === 'onboarding'
+                    ? 'bg-[#EEF5FC] text-[#2864A5] font-bold border border-[#C4D9EE]'
+                    : 'text-[#617282]'
+                }`}
+              >
+                3. Boutique
+              </span>
+            </div>
+          )}
       </header>
 
       <main className="flex-1 max-w-4xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-10">
@@ -1397,76 +1464,97 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 <>
                   <div className="space-y-1.5">
                     <h1 className="text-xl font-display font-bold text-[#17324D] inline-flex items-center gap-2">
-                      <UserCheck className="w-5 h-5 text-[#2864A5]" />
-                      <span>1. Identité du commerçant</span>
+                      {androidLocalOnlyRegister ? (
+                        <HardDrive className="w-5 h-5 text-[#087E83]" />
+                      ) : (
+                        <UserCheck className="w-5 h-5 text-[#2864A5]" />
+                      )}
+                      <span>
+                        {androidLocalOnlyRegister
+                          ? 'Inscription locale de votre boutique'
+                          : '1. Identité du commerçant'}
+                      </span>
                     </h1>
                     <p className="text-xs text-[#617282] leading-relaxed">
-                      Choisissez comment sauvegarder votre boutique dès maintenant. Vous ne serez
-                      jamais bloqué, même sans Internet.
+                      {androidLocalOnlyRegister
+                        ? 'Sur Android, votre boutique se crée directement en local sur ce téléphone avec votre numéro, les informations de votre boutique et votre code personnel. Aucun compte Cloud n’est demandé.'
+                        : 'Choisissez comment sauvegarder votre boutique dès maintenant. Vous ne serez jamais bloqué, même sans Internet.'}
                     </p>
                   </div>
 
-                  {/* PARTIE 1 : 2 choix clairs de création de boutique */}
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCreationMethod('google');
-                          setIdentityError(null);
-                        }}
-                        className={`p-3.5 min-h-[58px] rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
-                          creationMethod === 'google'
-                            ? 'border-[#2864A5] bg-[#EEF5FC] text-[#17324D] ring-1 ring-[#2864A5]'
-                            : 'border-[#E1E8EF] bg-white text-[#617282] hover:bg-[#F4F7FA]'
-                        }`}
-                      >
-                        <Cloud
-                          className={`w-4 h-4 shrink-0 mt-0.5 ${
-                            creationMethod === 'google' ? 'text-[#2864A5]' : 'text-[#617282]'
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#17324D]">
-                            Créer avec Google - Sauvegarde Cloud
-                          </p>
-                          <p className="text-[11px] text-[#617282] mt-0.5">
-                            Synchronisation en ligne + copie locale
-                          </p>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCreationMethod('local');
-                          setIdentityError(null);
-                        }}
-                        className={`p-3.5 min-h-[58px] rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
-                          creationMethod === 'local'
-                            ? 'border-[#087E83] bg-[#EDF8F7] text-[#17324D] ring-1 ring-[#087E83]'
-                            : 'border-[#E1E8EF] bg-white text-[#617282] hover:bg-[#F4F7FA]'
-                        }`}
-                      >
-                        <HardDrive
-                          className={`w-4 h-4 shrink-0 mt-0.5 ${
-                            creationMethod === 'local' ? 'text-[#087E83]' : 'text-[#617282]'
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-[#17324D]">
-                            Créer avec Numéro + PIN - Sauvegarde sur l&apos;appareil
-                          </p>
-                          <p className="text-[11px] text-[#617282] mt-0.5">
-                            100% hors ligne, sans compte Google
-                          </p>
-                        </div>
-                      </button>
+                  {/* Android : inscription locale unique (pas de Cloud demandé) ; Autres appareils : 2 choix clairs */}
+                  {androidLocalOnlyRegister ? (
+                    <div className="rounded-xl border border-[#B5E0E1] bg-[#EBF7F7] px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-[#17324D]">
+                      <HardDrive className="w-4 h-4 text-[#087E83] shrink-0 mt-0.5" />
+                      <div className="space-y-0.5">
+                        <p className="font-bold">Mode local Android — 100 % hors ligne</p>
+                        <p className="text-[11px] text-[#3C5165] leading-relaxed">
+                          {LOCAL_MODE_BACKUP_REMINDER}
+                        </p>
+                      </div>
                     </div>
-                    <p className="text-[11px] text-[#617282] leading-relaxed">
-                      {LOCAL_MODE_BACKUP_REMINDER}
-                    </p>
-                  </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreationMethod('google');
+                            setIdentityError(null);
+                          }}
+                          className={`p-3.5 min-h-[58px] rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
+                            creationMethod === 'google'
+                              ? 'border-[#2864A5] bg-[#EEF5FC] text-[#17324D] ring-1 ring-[#2864A5]'
+                              : 'border-[#E1E8EF] bg-white text-[#617282] hover:bg-[#F4F7FA]'
+                          }`}
+                        >
+                          <Cloud
+                            className={`w-4 h-4 shrink-0 mt-0.5 ${
+                              creationMethod === 'google' ? 'text-[#2864A5]' : 'text-[#617282]'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#17324D]">
+                              Créer avec Google - Sauvegarde Cloud
+                            </p>
+                            <p className="text-[11px] text-[#617282] mt-0.5">
+                              Synchronisation en ligne + copie locale
+                            </p>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCreationMethod('local');
+                            setIdentityError(null);
+                          }}
+                          className={`p-3.5 min-h-[58px] rounded-xl border text-left transition-colors flex items-start gap-2.5 ${
+                            creationMethod === 'local'
+                              ? 'border-[#087E83] bg-[#EDF8F7] text-[#17324D] ring-1 ring-[#087E83]'
+                              : 'border-[#E1E8EF] bg-white text-[#617282] hover:bg-[#F4F7FA]'
+                          }`}
+                        >
+                          <HardDrive
+                            className={`w-4 h-4 shrink-0 mt-0.5 ${
+                              creationMethod === 'local' ? 'text-[#087E83]' : 'text-[#617282]'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#17324D]">
+                              Créer avec Numéro + PIN - Sauvegarde sur l&apos;appareil
+                            </p>
+                            <p className="text-[11px] text-[#617282] mt-0.5">
+                              100% hors ligne, sans compte Google
+                            </p>
+                          </div>
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-[#617282] leading-relaxed">
+                        {LOCAL_MODE_BACKUP_REMINDER}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Encadré informatif BLEU (jamais rouge) lors d'une bascule Cloud -> Local ou info Google */}
                   {nonBlockingCloudMessage && (
@@ -1511,7 +1599,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     onSubmit={(e) => void handleIdentitySubmit(e)}
                     className="space-y-4"
                   >
-                    {creationMethod === 'google' && (
+                    {!androidLocalOnlyRegister && creationMethod === 'google' && (
                       <div className="rounded-xl border border-[#C4D9EE] bg-[#EEF5FC] p-3.5 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <p className="text-xs font-bold text-[#17324D] inline-flex items-center gap-1.5">
@@ -1660,15 +1748,80 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       />
                     </div>
 
-                    {(creationMethod === 'local' || !isCloudSignedIn) && (
+                    {androidLocalOnlyRegister && (
+                      <div className="pt-2 border-t border-[#E1E8EF] space-y-3.5">
+                        <p className="text-xs font-display font-bold text-[#17324D] flex items-center gap-1.5">
+                          <Store className="w-4 h-4 text-[#087E83]" />
+                          <span>Informations de votre boutique</span>
+                        </p>
+
+                        <div>
+                          <label
+                            htmlFor="android-boutique-name"
+                            className="block text-xs font-medium text-[#172B3A] mb-1.5"
+                          >
+                            Nom de la boutique *
+                          </label>
+                          <input
+                            id="android-boutique-name"
+                            type="text"
+                            required
+                            value={boutiqueName}
+                            onChange={(e) => setBoutiqueName(e.target.value)}
+                            placeholder="Ex. Alimentation Wend-Panga"
+                            className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label
+                              htmlFor="android-boutique-category"
+                              className="block text-xs font-medium text-[#172B3A] mb-1.5"
+                            >
+                              Catégorie (optionnel)
+                            </label>
+                            <input
+                              id="android-boutique-category"
+                              type="text"
+                              value={category}
+                              onChange={(e) => setCategory(e.target.value)}
+                              placeholder="Ex. Alimentation, Mode..."
+                              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="android-boutique-address"
+                              className="block text-xs font-medium text-[#172B3A] mb-1.5"
+                            >
+                              Quartier / adresse (optionnel)
+                            </label>
+                            <input
+                              id="android-boutique-address"
+                              type="text"
+                              value={address}
+                              onChange={(e) => setAddress(e.target.value)}
+                              placeholder="Ex. Marché Central"
+                              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {(androidLocalOnlyRegister || creationMethod === 'local' || !isCloudSignedIn) && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                           <label
                             htmlFor="identity-pin"
                             className="block text-xs font-medium text-[#172B3A] mb-1.5"
                           >
-                            Créez votre code PIN à 4 chiffres{' '}
-                            {creationMethod === 'local' ? '*' : '(optionnel)'}
+                            {androidLocalOnlyRegister
+                              ? 'Code personnel de la boutique (4+ chiffres) *'
+                              : `Créez votre code PIN à 4 chiffres ${
+                                  creationMethod === 'local' ? '*' : '(optionnel)'
+                                }`}
                           </label>
                           <div className="relative">
                             <input
@@ -1676,7 +1829,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                               type={showLocalPin ? 'text' : 'password'}
                               inputMode="numeric"
                               autoComplete="new-password"
-                              required={creationMethod === 'local'}
+                              required={androidLocalOnlyRegister || creationMethod === 'local'}
                               minLength={4}
                               maxLength={12}
                               value={localPin}
@@ -1704,20 +1857,23 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                             htmlFor="identity-pin-confirm"
                             className="block text-xs font-medium text-[#172B3A] mb-1.5"
                           >
-                            Confirmer votre code PIN{' '}
-                            {creationMethod === 'local' ? '*' : '(optionnel)'}
+                            {androidLocalOnlyRegister
+                              ? 'Confirmer le code personnel *'
+                              : `Confirmer votre code PIN ${
+                                  creationMethod === 'local' ? '*' : '(optionnel)'
+                                }`}
                           </label>
                           <input
                             id="identity-pin-confirm"
                             type={showLocalPin ? 'text' : 'password'}
                             inputMode="numeric"
                             autoComplete="new-password"
-                            required={creationMethod === 'local'}
+                            required={androidLocalOnlyRegister || creationMethod === 'local'}
                             minLength={4}
                             maxLength={12}
                             value={localPinConfirm}
                             onChange={(e) => setLocalPinConfirm(e.target.value)}
-                            placeholder="Retapez le PIN"
+                            placeholder="Retapez le code"
                             className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tracking-widest rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
                           />
                         </div>
@@ -1727,12 +1883,25 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     <button
                       type="submit"
                       disabled={isPending || cloudAuthBusy}
-                      className="w-full py-3 px-4 min-h-[48px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
+                      className={`w-full py-3 px-4 min-h-[48px] text-sm font-semibold text-white disabled:opacity-75 rounded-xl transition-colors inline-flex items-center justify-center gap-2 ${
+                        androidLocalOnlyRegister
+                          ? 'bg-[#087E83] hover:bg-[#06666A]'
+                          : 'bg-[#17324D] hover:bg-[#1E4163]'
+                      }`}
                     >
                       {isPendingKey('identity-submit') || cloudAuthBusy ? (
                         <>
                           <ValidationSpinner size="sm" />
-                          <span>Vérification des informations…</span>
+                          <span>
+                            {androidLocalOnlyRegister
+                              ? 'Création de votre boutique locale…'
+                              : 'Vérification des informations…'}
+                          </span>
+                        </>
+                      ) : androidLocalOnlyRegister ? (
+                        <>
+                          <Store className="w-4 h-4 shrink-0" />
+                          <span>Créer ma boutique locale</span>
                         </>
                       ) : (
                         'Continuer →'
@@ -1769,7 +1938,9 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
               <div className="flex items-center gap-2.5 text-[#7FD4D7]">
                 <ShieldCheck className="w-5 h-5" />
                 <h2 className="text-sm font-display font-bold">
-                  Mode Réel · Hors ligne &amp; Cloud optionnel
+                  {androidLocalOnlyRegister
+                    ? 'Inscription locale Android · Sans Cloud requis'
+                    : 'Mode Réel · Hors ligne & Cloud optionnel'}
                 </h2>
               </div>
               <ul className="space-y-3 text-xs text-[#D5E1EC] leading-relaxed">
@@ -1777,16 +1948,16 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   • Chaque nouvelle boutique démarre à zéro : 0 produit, 0 vente, 0 fausse donnée.
                 </li>
                 <li>
-                  • Vos données sont enregistrées directement sur cet appareil avec votre numéro et
-                  votre code PIN (aucun compte Google imposé).
+                  • Vos données sont enregistrées directement sur cet appareil avec votre numéro,
+                  les infos de votre boutique et votre code personnel.
                 </li>
                 <li>
-                  • Essai gratuit encadré de 2 jours (100 ventes/jour max), puis abonnement dès 2 000
-                  F CFA/mois.
+                  • Juste après votre inscription, vous pouvez enregistrer vos marchandises et la
+                  somme approximative investie pour suivre votre rentabilité.
                 </li>
                 <li>
-                  • Vous pouvez activer la sauvegarde Cloud Google ou exporter un fichier chiffré
-                  (.boutika) à tout moment.
+                  • Le jour où vos ventes atteignent votre somme investie, une célébration fleurie
+                  apparaît sur votre écran pendant 5 heures !
                 </li>
               </ul>
               <div className="pt-3 border-t border-[#25476B] text-xs text-[#9DB4CA] space-y-1.5">

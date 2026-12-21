@@ -36,6 +36,7 @@ import {
   normalizeUpdateUrlInput,
   sanitizeUpdateUrl,
 } from '../utils/appVersion';
+import { isValidPlanIdSlug } from '../utils/publicTariffs';
 import { computeCumulativeExpirationDate } from '../utils/subscriptionReminders';
 import {
   FREE_TRIAL_MAX_MS,
@@ -809,10 +810,7 @@ function mapDocToBoutique(data: DocumentData): {
       ? logoRaw
       : 'gold-loom';
   const planIdRaw = asString(data.planId, 'standard');
-  const planId: PlanId =
-    planIdRaw === 'decouverte' || planIdRaw === 'premium' || planIdRaw === 'business'
-      ? planIdRaw
-      : 'standard';
+  const planId: PlanId = isValidPlanIdSlug(planIdRaw) ? planIdRaw : 'standard';
   const statusRaw = asString(data.subscriptionStatus, 'Actif');
   const rawStatus: SubscriptionStatus =
     statusRaw === 'En attente de paiement' ||
@@ -1556,13 +1554,9 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
             ? statusRaw
             : 'En attente';
         const planIdRaw = asString(data.planId);
-        const planId: PlanId | undefined =
-          planIdRaw === 'decouverte' ||
-          planIdRaw === 'standard' ||
-          planIdRaw === 'premium' ||
-          planIdRaw === 'business'
-            ? planIdRaw
-            : undefined;
+        const planId: PlanId | undefined = isValidPlanIdSlug(planIdRaw)
+          ? planIdRaw
+          : undefined;
         const boutiqueId = asString(data.boutiqueId);
         const paymentId = asString(data.paymentId);
         return {
@@ -1675,10 +1669,7 @@ export async function createCloudBoutique(params: {
   const safeProvider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA' =
     provider === 'Moov Money' || provider === 'Agrégateur UEMOA' ? provider : 'Orange Money';
 
-  const safePlanId: PlanId =
-    plan.id === 'standard' || plan.id === 'premium' || plan.id === 'business'
-      ? plan.id
-      : 'decouverte';
+  const safePlanId: PlanId = isValidPlanIdSlug(plan.id) ? plan.id : 'decouverte';
   const safePlanName = (plan.name?.trim() || 'Essai Gratuit (2 jours)').slice(0, 80);
 
   const cleanName = (boutiqueInput.name.trim() || 'Ma Boutique').slice(0, 120);
@@ -2013,15 +2004,32 @@ export async function saveCloudPlatformConfig(
     ...(releaseNotes ? { releaseNotes } : { releaseNotes: '' }),
   };
 
+  const sanitizedPlans: SubscriptionPlan[] = plans.map((plan) => {
+    const clean: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(plan)) {
+      if (value !== undefined) {
+        clean[key] = value;
+      }
+    }
+    return clean as unknown as SubscriptionPlan;
+  });
+
+  const cleanSettings: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(normalizedSettings)) {
+    if (value !== undefined) {
+      cleanSettings[key] = value;
+    }
+  }
+
   const batch = writeBatch(db);
   batch.set(doc(db, 'platformConfig', 'settings'), {
-    plans,
-    platformSettings: normalizedSettings,
+    plans: sanitizedPlans,
+    platformSettings: cleanSettings,
     updatedByUid: userUid,
     updatedAt: serverTimestamp(),
   });
   batch.set(doc(db, 'platformConfig', 'public'), {
-    plans,
+    plans: sanitizedPlans,
     latestAppVersion,
     apkDownloadUrl: safeApkUrl,
     ...(releaseNotes ? { releaseNotes } : {}),

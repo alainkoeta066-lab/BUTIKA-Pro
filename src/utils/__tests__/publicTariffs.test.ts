@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { INITIAL_PLANS } from '../../data/boutikaSeed';
-import { derivePublicTariffSummary } from '../publicTariffs';
+import {
+  MAX_PLATFORM_PLANS,
+  derivePublicTariffSummary,
+  isBuiltInPlanId,
+  isValidPlanIdSlug,
+  isValidPlansList,
+  slugifyPlanId,
+} from '../publicTariffs';
 
 describe('derivePublicTariffSummary', () => {
   it('derives default trial and standard prices accurately from INITIAL_PLANS', () => {
@@ -41,5 +48,46 @@ describe('derivePublicTariffSummary', () => {
     const summary = derivePublicTariffSummary(disabledTrial);
     expect(summary.trialAvailable).toBe(false);
     expect(summary.defaultRegisterPlanId).toBe('standard');
+  });
+});
+
+describe('custom tariff helpers', () => {
+  it('validates custom plan ID slugs and identifies built-in plans', () => {
+    expect(isValidPlanIdSlug('grossiste-pro')).toBe(true);
+    expect(isValidPlanIdSlug('pack_vip_2')).toBe(true);
+    expect(isValidPlanIdSlug('A')).toBe(false);
+    expect(isValidPlanIdSlug('UpperCase')).toBe(false);
+    expect(isValidPlanIdSlug('-invalid')).toBe(false);
+    expect(isValidPlanIdSlug('a'.repeat(41))).toBe(false);
+
+    expect(isBuiltInPlanId('decouverte')).toBe(true);
+    expect(isBuiltInPlanId('standard')).toBe(true);
+    expect(isBuiltInPlanId('premium')).toBe(true);
+    expect(isBuiltInPlanId('business')).toBe(true);
+    expect(isBuiltInPlanId('grossiste-pro')).toBe(false);
+  });
+
+  it('slugifies French plan names cleanly', () => {
+    expect(slugifyPlanId('Grossiste Élite Plus')).toBe('grossiste-elite-plus');
+    expect(slugifyPlanId('  VIP  ')).toBe('vip');
+    expect(slugifyPlanId('!')).toBe('tarif-perso');
+  });
+
+  it('validates plans lists with custom tariffs and enforces MAX_PLATFORM_PLANS', () => {
+    const customPlan = {
+      ...INITIAL_PLANS[1],
+      id: 'grossiste-pro',
+      name: 'Grossiste Pro',
+      priceFCFA: 7500,
+    };
+    expect(isValidPlansList([...INITIAL_PLANS, customPlan])).toBe(true);
+    expect(isValidPlansList([])).toBe(false);
+    expect(isValidPlansList([{ ...customPlan, id: 'Invalid ID' }])).toBe(false);
+
+    const tooMany = Array.from({ length: MAX_PLATFORM_PLANS + 1 }, (_, i) => ({
+      ...customPlan,
+      id: `plan-${i}`,
+    }));
+    expect(isValidPlansList(tooMany)).toBe(false);
   });
 });

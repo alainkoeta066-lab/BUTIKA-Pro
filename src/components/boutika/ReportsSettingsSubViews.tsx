@@ -1131,7 +1131,8 @@ export const SubscriptionView: React.FC<{
   const { isPendingKey, runWithMinDelay } = useDelayedValidation();
   const submitting = isPendingKey('renew-plan');
 
-  const currentPlan = plans.find((p) => p.id === subscription.planId) || plans[2];
+  const currentPlan =
+    plans.find((p) => p.id === subscription.planId) || plans[2] || plans[0];
   const selectedPlanObj = plans.find((p) => p.id === selectedPlan) || currentPlan;
   const nowMs = Date.now();
   const isPeriodExpired =

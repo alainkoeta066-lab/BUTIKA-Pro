@@ -1,7 +1,7 @@
 import type { AiUsageLogEntry, PlanId, SubscriptionPlan } from '../types/boutika';
 import type { DateKey } from './bilan';
 
-export const DEFAULT_DAILY_AI_QUOTAS: Record<PlanId, number> = {
+export const DEFAULT_DAILY_AI_QUOTAS: Record<string, number> = {
   decouverte: 10,
   standard: 15,
   premium: 40,

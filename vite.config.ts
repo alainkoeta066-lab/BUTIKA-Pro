@@ -326,6 +326,25 @@ export default defineConfig(() => {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom/client',
+        'lucide-react',
+        'qrcode',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        '@capacitor/core',
+        '@capacitor/app',
+        '@capacitor/filesystem',
+        '@capacitor/local-notifications',
+        '@capacitor/share',
+        '@capacitor/splash-screen',
+        '@capacitor/status-bar',
+        '@capacitor-firebase/authentication',
+      ],
+    },
     server: {
       host: '0.0.0.0',
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

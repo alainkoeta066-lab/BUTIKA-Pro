@@ -7,6 +7,8 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { AdminAccessDeniedView } from './components/boutika/AdminAccessDeniedView';
 import { AdminSecurityGate } from './components/boutika/AdminSecurityGate';
+import { AuthAndBillingFlow } from './components/boutika/AuthAndBillingFlow';
+import { ShopLockScreen } from './components/boutika/ShopLockScreen';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -99,19 +101,9 @@ const AdminConsoleView = lazyWithRetry(() =>
     default: m.AdminConsoleView,
   })),
 );
-const AuthAndBillingFlow = lazyWithRetry(() =>
-  import('./components/boutika/AuthAndBillingFlow').then((m) => ({
-    default: m.AuthAndBillingFlow,
-  })),
-);
 const MerchantShell = lazyWithRetry(() =>
   import('./components/boutika/MerchantShell').then((m) => ({
     default: m.MerchantShell,
-  })),
-);
-const ShopLockScreen = lazyWithRetry(() =>
-  import('./components/boutika/ShopLockScreen').then((m) => ({
-    default: m.ShopLockScreen,
   })),
 );
 import { CLOUD_FALLBACK_TO_LOCAL_MSG } from './services/nativeGoogleAuth';
@@ -137,6 +129,7 @@ import {
   bundleToIsolatedShopRecord,
   type FullEncryptedShopBundle,
 } from './utils/encryptedBackup';
+import { initPendingPostSignupGoal } from './utils/investmentGoal';
 import { useDailyDigestScheduler } from './hooks/useDailyDigestScheduler';
 import {
   APP_VERSION,
@@ -197,11 +190,13 @@ import {
   toSubscriptionIsoUtc,
 } from './utils/trialLimits';
 import { buildWhatsAppLink, formatBilanMessage, normalizeBfPhone } from './utils/whatsapp';
+import { isValidPlansList } from './utils/publicTariffs';
 import {
   IMG_PAGNE_WAX,
   INITIAL_AI_PLATFORM_SETTINGS,
   INITIAL_PLANS,
 } from './data/boutikaSeed';
+const SYNCED_PLANS_STORAGE_KEY = 'boutika-synced-plans-v1';
 import {
   AdminIamCapabilities,
   AdminMerchantRecord,
@@ -676,7 +671,10 @@ export default function App() {
   );
 
   // Real Mode State (blank slate until merchant fills Identity + Google Cloud onboarding)
-  const [plans, setPlans] = useState<SubscriptionPlan[]>(INITIAL_PLANS);
+  const [plans, setPlans] = useState<SubscriptionPlan[]>(() => {
+    const cached = safeLoad(SYNCED_PLANS_STORAGE_KEY, isValidPlansList);
+    return cached && cached.length > 0 ? cached : INITIAL_PLANS;
+  });
   const [platformSettings, setPlatformSettings] = useState<AiPlatformSettings>(
     INITIAL_AI_PLATFORM_SETTINGS,
   );
@@ -1041,8 +1039,9 @@ export default function App() {
 
   useEffect(() => {
     return subscribePublicPlatformConfig((cfg) => {
-      if (cfg.plans && cfg.plans.length > 0) {
+      if (cfg.plans && isValidPlansList(cfg.plans)) {
         setPlans(cfg.plans);
+        safeSave(SYNCED_PLANS_STORAGE_KEY, cfg.plans);
       }
       if (cfg.platformSettings) {
         setPlatformSettings(cfg.platformSettings);
@@ -1373,8 +1372,9 @@ export default function App() {
   ]);
 
   useEffect(() => {
-    if (adminCloud.plans && adminCloud.plans.length > 0) {
+    if (adminCloud.plans && isValidPlansList(adminCloud.plans)) {
       setPlans(adminCloud.plans);
+      safeSave(SYNCED_PLANS_STORAGE_KEY, adminCloud.plans);
     }
   }, [adminCloud.plans]);
 
@@ -2379,6 +2379,7 @@ export default function App() {
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       applyIsolatedShopToReactState(res.shop, res.account);
+      initPendingPostSignupGoal(res.shop.boutiqueId);
       await refreshLocalAccountsSummary();
       setCloudFallbackNotice(params.fallbackFromCloud ? CLOUD_FALLBACK_TO_LOCAL_MSG : null);
       enterMerchantSurface('local', true);
@@ -2999,6 +3000,7 @@ export default function App() {
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       applyIsolatedShopToReactState(localShop, null);
+      initPendingPostSignupGoal(localBoutiqueId);
       await refreshLocalAccountsSummary();
       clearPendingGoogleAuthDraft();
       setMerchantCloud(emptyMerchantCloudState());
@@ -3170,6 +3172,7 @@ export default function App() {
         subscription: optimisticSub,
       });
       setCloudFallbackNotice(null);
+      initPendingPostSignupGoal(optimisticBoutique.id);
       startMerchantCloudSubscription(activeUser.uid, { preserveCurrent: true });
       enterMerchantSurface('cloud');
     } catch (err) {
@@ -4157,7 +4160,17 @@ export default function App() {
   };
 
   const handleUpdatePlan = (planId: PlanId, patch: Partial<SubscriptionPlan>) => {
-    setPlans((prev) => prev.map((p) => (p.id === planId ? { ...p, ...patch } : p)));
+    setPlans((prev) => {
+      const next = prev.map((p) => (p.id === planId ? { ...p, ...patch } : p));
+      safeSave(SYNCED_PLANS_STORAGE_KEY, next);
+      return next;
+    });
+  };
+
+  const handleReplacePlans = (nextPlans: SubscriptionPlan[]) => {
+    if (!isValidPlansList(nextPlans)) return;
+    setPlans(nextPlans);
+    safeSave(SYNCED_PLANS_STORAGE_KEY, nextPlans);
   };
 
   const handleToggleMerchantStatus = async (merchantId: string, reason?: string) => {
@@ -4210,6 +4223,7 @@ export default function App() {
     const settingsToSave = nextSettings ?? platformSettings;
     if (nextPlans) {
       setPlans(nextPlans);
+      safeSave(SYNCED_PLANS_STORAGE_KEY, nextPlans);
     }
     if (nextSettings) {
       setPlatformSettings(nextSettings);
@@ -4830,6 +4844,7 @@ export default function App() {
               onSaveCloudConfig={handleSaveCloudConfig}
               liveAppRelease={appRelease}
               onUpdatePlan={handleUpdatePlan}
+              onReplacePlans={handleReplacePlans}
               onUpdatePlatformSettings={setPlatformSettings}
               onToggleMerchantStatus={handleToggleMerchantStatus}
               onApprovePayment={handleApproveAdminPayment}

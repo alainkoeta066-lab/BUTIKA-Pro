@@ -107,6 +107,10 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidPlanId(val) {
+      return val is string && val.size() >= 2 && val.size() <= 40 && val.matches('^[a-z0-9][a-z0-9_-]*$');
+    }
+
     function isValidPlatformConfig(data) {
       return data.keys().hasAll(['plans', 'platformSettings', 'updatedByUid', 'updatedAt'])
         && data.keys().hasOnly(['plans', 'platformSettings', 'updatedByUid', 'updatedAt'])
@@ -170,7 +174,7 @@ service cloud.firestore {
         && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
         && data.acceptedPayments is list && data.acceptedPayments.size() >= 1 && data.acceptedPayments.size() <= 6 && isPaymentMethod(data.acceptedPayments[0])
         && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 24
-        && data.planId in ['decouverte', 'standard', 'premium', 'business']
+        && isValidPlanId(data.planId)
         && data.subscriptionStatus in ['En attente de paiement', 'Actif', 'Expiré', 'Suspendu', 'Annulé']
         && data.subscriptionStartDate is string && data.subscriptionStartDate.size() <= 32
         && data.subscriptionExpirationDate is string && data.subscriptionExpirationDate.size() <= 32
@@ -369,7 +373,7 @@ service cloud.firestore {
         && isValidId(data.boutiqueId)
         && isValidId(data.ownerUid)
         && data.date is string && data.date.size() <= 24
-        && (!('planId' in data) || data.planId in ['decouverte', 'standard', 'premium', 'business'])
+        && (!('planId' in data) || isValidPlanId(data.planId))
         && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
         && data.amountFCFA is number && data.amountFCFA >= 0
         && isProviderBF(data.provider)
@@ -395,7 +399,7 @@ service cloud.firestore {
         && isValidId(data.ownerUid)
         && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
         && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
-        && (!('planId' in data) || data.planId in ['decouverte', 'standard', 'premium', 'business'])
+        && (!('planId' in data) || isValidPlanId(data.planId))
         && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
         && data.amountFCFA is number && data.amountFCFA >= 0
         && isProviderBF(data.provider)
@@ -775,7 +779,7 @@ service cloud.firestore {
         && incoming().ownerUid == request.auth.uid
         && (
           (incoming().planId == 'decouverte' && incoming().subscriptionStatus == 'Actif')
-          || (incoming().planId in ['standard', 'premium', 'business'] && incoming().subscriptionStatus == 'En attente de paiement')
+          || (incoming().planId != 'decouverte' && isValidPlanId(incoming().planId) && incoming().subscriptionStatus == 'En attente de paiement')
         )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;

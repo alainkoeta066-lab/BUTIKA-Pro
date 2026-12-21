@@ -1,6 +1,52 @@
 import { formatFCFA } from '../data/boutikaSeed';
 import type { PlanId, SubscriptionPlan } from '../types/boutika';
 
+export const MAX_PLATFORM_PLANS = 10;
+export const BUILTIN_PLAN_IDS = ['decouverte', 'standard', 'premium', 'business'] as const;
+const PLAN_ID_SLUG_REGEX = /^[a-z0-9][a-z0-9_-]{1,39}$/;
+
+export function isValidPlanIdSlug(raw: unknown): raw is PlanId {
+  return typeof raw === 'string' && PLAN_ID_SLUG_REGEX.test(raw);
+}
+
+export function isBuiltInPlanId(planId: string): boolean {
+  return (BUILTIN_PLAN_IDS as readonly string[]).includes(planId);
+}
+
+export function slugifyPlanId(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-+|-+$)/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '');
+  if (slug.length >= 2) return slug;
+  return 'tarif-perso';
+}
+
+export function isValidPlansList(raw: unknown): raw is SubscriptionPlan[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_PLATFORM_PLANS) {
+    return false;
+  }
+  return raw.every((item) => {
+    if (!item || typeof item !== 'object') return false;
+    const p = item as Record<string, unknown>;
+    return (
+      isValidPlanIdSlug(p.id) &&
+      typeof p.name === 'string' &&
+      p.name.trim().length > 0 &&
+      typeof p.priceFCFA === 'number' &&
+      Number.isFinite(p.priceFCFA) &&
+      p.priceFCFA >= 0 &&
+      typeof p.durationDays === 'number' &&
+      Number.isFinite(p.durationDays) &&
+      p.durationDays >= 1
+    );
+  });
+}
+
 export interface PublicTariffSummary {
   trialPlan: SubscriptionPlan | null;
   trialAvailable: boolean;

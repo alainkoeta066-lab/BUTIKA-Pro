@@ -78,6 +78,12 @@ import {
 } from '../../utils/appVersion';
 import { DEFAULT_DAILY_AI_QUOTAS } from '../../utils/aiQuotas';
 import {
+  MAX_PLATFORM_PLANS,
+  isBuiltInPlanId,
+  isValidPlanIdSlug,
+  slugifyPlanId,
+} from '../../utils/publicTariffs';
+import {
   AdminAlertRecord,
   AdminAlertStatus,
   AdminAuditLogRecord,
@@ -120,6 +126,7 @@ interface Props {
   ) => Promise<void>;
   liveAppRelease?: AppReleaseInfo | null;
   onUpdatePlan: (planId: PlanId, patch: Partial<SubscriptionPlan>) => void;
+  onReplacePlans?: (nextPlans: SubscriptionPlan[]) => void;
   onUpdatePlatformSettings: (next: AiPlatformSettings) => void;
   onToggleMerchantStatus: (merchantId: string, reason?: string) => Promise<void> | void;
   onApprovePayment?: (tx: PlatformPaymentRecord) => Promise<void>;
@@ -180,6 +187,7 @@ export const AdminConsoleView: React.FC<Props> = ({
   onSaveCloudConfig,
   liveAppRelease = null,
   onUpdatePlan,
+  onReplacePlans,
   onUpdatePlatformSettings,
   onToggleMerchantStatus,
   onApprovePayment,
@@ -196,6 +204,25 @@ export const AdminConsoleView: React.FC<Props> = ({
   const [plansSavedNotice, setPlansSavedNotice] = useState<string | null>(null);
   const [plansSaveError, setPlansSaveError] = useState<string | null>(null);
   const [newFeatureByPlan, setNewFeatureByPlan] = useState<Record<string, string>>({});
+  const [showAddPlanForm, setShowAddPlanForm] = useState(false);
+  const [addPlanError, setAddPlanError] = useState<string | null>(null);
+  const [newPlanIdTouched, setNewPlanIdTouched] = useState(false);
+  const [newPlanDraft, setNewPlanDraft] = useState({
+    name: '',
+    id: '',
+    tagline: '',
+    priceFCFA: 5000,
+    durationDays: 30,
+    maxBoutiques: 1,
+    maxProducts: 500,
+    aiDailyQuota: 20,
+    aiMonthlyQuota: 300,
+    maxDailySales: 0,
+    aiTier: 'Standard',
+    dashboardAccess: true,
+    highlighted: false,
+    initialFeature: '',
+  });
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [copiedQuestions, setCopiedQuestions] = useState(false);
@@ -765,23 +792,136 @@ export const AdminConsoleView: React.FC<Props> = ({
     setPlansDirty(false);
     setPlansSaveError(null);
     setPlansSavedNotice(null);
+    setAddPlanError(null);
+    setShowAddPlanForm(false);
+  };
+
+  const resetNewPlanForm = () => {
+    setNewPlanDraft({
+      name: '',
+      id: '',
+      tagline: '',
+      priceFCFA: 5000,
+      durationDays: 30,
+      maxBoutiques: 1,
+      maxProducts: 500,
+      aiDailyQuota: 20,
+      aiMonthlyQuota: 300,
+      maxDailySales: 0,
+      aiTier: 'Standard',
+      dashboardAccess: true,
+      highlighted: false,
+      initialFeature: '',
+    });
+    setNewPlanIdTouched(false);
+    setAddPlanError(null);
+  };
+
+  const handleAddCustomPlan = () => {
+    setAddPlanError(null);
+    setPlansSaveError(null);
+    setPlansSavedNotice(null);
+
+    if (plansDraft.length >= MAX_PLATFORM_PLANS) {
+      setAddPlanError(`Nombre maximal de formules atteint (${MAX_PLATFORM_PLANS}).`);
+      return;
+    }
+
+    const trimmedName = newPlanDraft.name.trim();
+    if (!trimmedName) {
+      setAddPlanError('Veuillez saisir un nom pour la nouvelle formule.');
+      return;
+    }
+
+    const normalizedId = (newPlanDraft.id.trim() || slugifyPlanId(trimmedName)).toLowerCase();
+    if (!isValidPlanIdSlug(normalizedId)) {
+      setAddPlanError(
+        'Identifiant invalide : utilisez 2 à 40 caractères (lettres minuscules, chiffres, tirets ou _).',
+      );
+      return;
+    }
+
+    if (plansDraft.some((p) => p.id === normalizedId)) {
+      setAddPlanError(`L’identifiant « ${normalizedId} » existe déjà. Choisissez-en un autre.`);
+      return;
+    }
+
+    const maxDaily = Math.max(0, Math.round(Number(newPlanDraft.maxDailySales) || 0));
+    const initialFeat = newPlanDraft.initialFeature.trim();
+    const createdPlan: SubscriptionPlan = {
+      id: normalizedId,
+      name: trimmedName,
+      tagline: newPlanDraft.tagline.trim(),
+      priceFCFA: Math.max(0, Math.round(Number(newPlanDraft.priceFCFA) || 0)),
+      durationDays: Math.max(1, Math.round(Number(newPlanDraft.durationDays) || 1)),
+      maxBoutiques: Math.max(1, Math.round(Number(newPlanDraft.maxBoutiques) || 1)),
+      maxProducts: Math.max(1, Math.round(Number(newPlanDraft.maxProducts) || 1)),
+      aiDailyQuota: Math.max(1, Math.round(Number(newPlanDraft.aiDailyQuota) || 1)),
+      aiMonthlyQuota: Math.max(0, Math.round(Number(newPlanDraft.aiMonthlyQuota) || 0)),
+      ...(maxDaily > 0 ? { maxDailySales: maxDaily } : {}),
+      aiTier: newPlanDraft.aiTier.trim() || 'Standard',
+      dashboardAccess: newPlanDraft.dashboardAccess,
+      highlighted: newPlanDraft.highlighted,
+      features: initialFeat ? [initialFeat] : [],
+    };
+
+    setPlansDraft((prev) => [...prev, createdPlan]);
+    setPlansDirty(true);
+    setShowAddPlanForm(false);
+    resetNewPlanForm();
+    setPlansSavedNotice(
+      `Formule « ${createdPlan.name} » ajoutée au brouillon. Cliquez sur « Enregistrer les formules » pour synchroniser.`,
+    );
+  };
+
+  const handleDeleteCustomPlan = (planId: PlanId) => {
+    setPlansSaveError(null);
+    setPlansSavedNotice(null);
+
+    if (isBuiltInPlanId(planId)) {
+      setPlansSaveError('Les formules de base ne peuvent pas être supprimées.');
+      return;
+    }
+    if (plansDraft.length <= 1) {
+      setPlansSaveError('Au moins une formule doit rester disponible.');
+      return;
+    }
+    const usedByMerchant = merchants.some((m) => m.planId === planId);
+    if (usedByMerchant) {
+      setPlansSaveError(
+        `Impossible de supprimer « ${planId} » : au moins une boutique utilise actuellement cette formule.`,
+      );
+      return;
+    }
+
+    setPlansDraft((prev) => prev.filter((p) => p.id !== planId));
+    setPlansDirty(true);
   };
 
   const sanitizedPlansDraft = useMemo(
     () =>
-      plansDraft.map((p) => ({
-        ...p,
-        name: p.name.trim() || `Formule ${p.id}`,
-        tagline: p.tagline.trim(),
-        aiTier: p.aiTier.trim(),
-        priceFCFA: Math.max(0, Math.round(Number(p.priceFCFA) || 0)),
-        durationDays: Math.max(1, Math.round(Number(p.durationDays) || 1)),
-        maxBoutiques: Math.max(1, Math.round(Number(p.maxBoutiques) || 1)),
-        maxProducts: Math.max(1, Math.round(Number(p.maxProducts) || 1)),
-        aiDailyQuota: Math.max(1, Math.round(Number(p.aiDailyQuota ?? DEFAULT_DAILY_AI_QUOTAS[p.id]) || 1)),
-        aiMonthlyQuota: Math.max(0, Math.round(Number(p.aiMonthlyQuota) || 0)),
-        features: p.features.map((f) => f.trim()).filter((f) => f.length > 0),
-      })),
+      plansDraft.map((p) => {
+        const { maxDailySales, ...rest } = p;
+        const normalizedMaxDaily = Math.max(0, Math.round(Number(maxDailySales) || 0));
+        return {
+          ...rest,
+          name: p.name.trim() || `Formule ${p.id}`,
+          tagline: p.tagline.trim(),
+          aiTier: p.aiTier.trim(),
+          priceFCFA: Math.max(0, Math.round(Number(p.priceFCFA) || 0)),
+          durationDays: Math.max(1, Math.round(Number(p.durationDays) || 1)),
+          maxBoutiques: Math.max(1, Math.round(Number(p.maxBoutiques) || 1)),
+          maxProducts: Math.max(1, Math.round(Number(p.maxProducts) || 1)),
+          aiDailyQuota: Math.max(
+            1,
+            Math.round(Number(p.aiDailyQuota ?? DEFAULT_DAILY_AI_QUOTAS[p.id] ?? 15) || 1),
+          ),
+          aiMonthlyQuota: Math.max(0, Math.round(Number(p.aiMonthlyQuota) || 0)),
+          ...(normalizedMaxDaily > 0 ? { maxDailySales: normalizedMaxDaily } : {}),
+          highlighted: Boolean(p.highlighted),
+          features: p.features.map((f) => f.trim()).filter((f) => f.length > 0),
+        };
+      }),
     [plansDraft],
   );
 
@@ -797,13 +937,18 @@ export const AdminConsoleView: React.FC<Props> = ({
 
     await runWithMinDelay('save-plans', async () => {
       const nextPlans = sanitizedPlansDraft;
-      for (const plan of nextPlans) {
-        onUpdatePlan(plan.id, plan);
+      if (onReplacePlans) {
+        onReplacePlans(nextPlans);
+      } else {
+        for (const plan of nextPlans) {
+          onUpdatePlan(plan.id, plan);
+        }
       }
 
       if (!isCloudAdmin || !onSaveCloudConfig) {
+        setPlansDraft(nextPlans);
         setPlansDirty(false);
-        setPlansSaveError('Session Cloud propriétaire requise.');
+        setPlansSaveError('Session Cloud propriétaire requise pour la synchronisation distante.');
         return;
       }
 
@@ -811,7 +956,9 @@ export const AdminConsoleView: React.FC<Props> = ({
         await onSaveCloudConfig(nextPlans, settingsForm);
         setPlansDraft(nextPlans);
         setPlansDirty(false);
-        setPlansSavedNotice('Formules, quotas et fonctionnalités enregistrés sur Firestore.');
+        setPlansSavedNotice(
+          'Tarifs enregistrés et synchronisés avec le tableau de bord et le site public.',
+        );
         await loadPlatformActivityAndAudit();
         window.setTimeout(() => setPlansSavedNotice(null), 5000);
       } catch (err) {
@@ -860,7 +1007,11 @@ export const AdminConsoleView: React.FC<Props> = ({
       }
 
       try {
-        await onSaveCloudConfig(plansDirty ? sanitizedPlansDraft : plans, resolvedForm);
+        const plansToSave = plansDirty ? sanitizedPlansDraft : plans;
+        if (plansDirty && onReplacePlans) {
+          onReplacePlans(plansToSave);
+        }
+        await onSaveCloudConfig(plansToSave, resolvedForm);
         if (plansDirty) {
           setPlansDraft(sanitizedPlansDraft);
           setPlansDirty(false);
@@ -2557,6 +2708,20 @@ export const AdminConsoleView: React.FC<Props> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isPending || plansDraft.length >= MAX_PLATFORM_PLANS}
+                  onClick={() => {
+                    setAddPlanError(null);
+                    setShowAddPlanForm((prev) => !prev);
+                  }}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#087E83] hover:bg-[#06696D] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>
+                    Ajouter un tarif ({plansDraft.length}/{MAX_PLATFORM_PLANS})
+                  </span>
+                </button>
                 {plansDirty && (
                   <button
                     type="button"
@@ -2585,6 +2750,300 @@ export const AdminConsoleView: React.FC<Props> = ({
               </div>
             </div>
 
+            {showAddPlanForm && (
+              <div className="rounded-xl border border-[#087E83] bg-[#17324D] p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3 border-b border-[#25476B] pb-3">
+                  <div>
+                    <h2 className="text-base font-display font-bold text-white">
+                      Créer un nouveau tarif personnalisé
+                    </h2>
+                    <p className="text-xs text-[#C6DAEE]">
+                      Définissez les prix, quotas et accès. Enregistrez ensuite pour synchroniser le
+                      tableau de bord et le site public.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAddPlanForm(false);
+                      resetNewPlanForm();
+                    }}
+                    aria-label="Fermer le formulaire"
+                    className="min-w-[36px] min-h-[36px] rounded-xl text-[#C6DAEE] hover:text-white flex items-center justify-center shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {addPlanError && (
+                  <div className="rounded-xl border border-[#C34242] bg-[#4A1818] px-3.5 py-2.5 text-xs font-semibold text-[#FAD4D4]">
+                    {addPlanError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Nom de la formule *
+                    </label>
+                    <input
+                      type="text"
+                      value={newPlanDraft.name}
+                      onChange={(e) => {
+                        const name = e.target.value;
+                        setNewPlanDraft((prev) => ({
+                          ...prev,
+                          name,
+                          id: newPlanIdTouched ? prev.id : slugifyPlanId(name),
+                        }));
+                        setAddPlanError(null);
+                      }}
+                      placeholder="Ex: Grossiste Pro"
+                      className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white placeholder-[#9DB4CA]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Identifiant unique (slug) *
+                    </label>
+                    <input
+                      type="text"
+                      value={newPlanDraft.id}
+                      onChange={(e) => {
+                        setNewPlanIdTouched(true);
+                        setNewPlanDraft((prev) => ({
+                          ...prev,
+                          id: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''),
+                        }));
+                        setAddPlanError(null);
+                      }}
+                      placeholder="grossiste-pro"
+                      className="w-full min-h-[40px] px-3 py-1.5 text-xs font-mono rounded-xl border border-[#25476B] bg-[#102438] text-white placeholder-[#9DB4CA]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 lg:col-span-1">
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Description courte
+                    </label>
+                    <input
+                      type="text"
+                      value={newPlanDraft.tagline}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({ ...prev, tagline: e.target.value }))
+                      }
+                      placeholder="Pour les commerces multi-rayons"
+                      className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white placeholder-[#9DB4CA]"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Tarif (F CFA)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={500}
+                      value={newPlanDraft.priceFCFA}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({
+                          ...prev,
+                          priceFCFA: Math.max(0, Number(e.target.value) || 0),
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Durée (jours)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={newPlanDraft.durationDays}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({
+                          ...prev,
+                          durationDays: Math.max(1, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Max boutiques
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={newPlanDraft.maxBoutiques}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({
+                          ...prev,
+                          maxBoutiques: Math.max(1, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Max produits
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step={10}
+                      value={newPlanDraft.maxProducts}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({
+                          ...prev,
+                          maxProducts: Math.max(1, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Quota IA / jour
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={newPlanDraft.aiDailyQuota}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({
+                          ...prev,
+                          aiDailyQuota: Math.max(1, Number(e.target.value) || 1),
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Quota IA / mois
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={10}
+                      value={newPlanDraft.aiMonthlyQuota}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({
+                          ...prev,
+                          aiMonthlyQuota: Math.max(0, Number(e.target.value) || 0),
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Ventes max / jour (0 = illimité)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={newPlanDraft.maxDailySales}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({
+                          ...prev,
+                          maxDailySales: Math.max(0, Number(e.target.value) || 0),
+                        }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Libellé niveau IA
+                    </label>
+                    <input
+                      type="text"
+                      value={newPlanDraft.aiTier}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({ ...prev, aiTier: e.target.value }))
+                      }
+                      className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
+                      Première fonctionnalité (optionnel)
+                    </label>
+                    <input
+                      type="text"
+                      value={newPlanDraft.initialFeature}
+                      onChange={(e) =>
+                        setNewPlanDraft((prev) => ({ ...prev, initialFeature: e.target.value }))
+                      }
+                      placeholder="Ex: Support prioritaire 6j/7"
+                      className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white placeholder-[#9DB4CA]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#25476B]">
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-[#D5E1EC]">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newPlanDraft.dashboardAccess}
+                        onChange={(e) =>
+                          setNewPlanDraft((prev) => ({
+                            ...prev,
+                            dashboardAccess: e.target.checked,
+                          }))
+                        }
+                        className="w-4 h-4 accent-[#087E83]"
+                      />
+                      <span>Accès tableau de bord autorisé</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={newPlanDraft.highlighted}
+                        onChange={(e) =>
+                          setNewPlanDraft((prev) => ({ ...prev, highlighted: e.target.checked }))
+                        }
+                        className="w-4 h-4 accent-[#087E83]"
+                      />
+                      <span>Formule recommandée</span>
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddPlanForm(false);
+                        resetNewPlanForm();
+                      }}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#3E648B] bg-[#102438] text-xs font-semibold text-[#D5E1EC]"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddCustomPlan}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#087E83] hover:bg-[#06696D] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Ajouter ce tarif</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {plansSavedNotice && (
               <div className="rounded-xl border border-[#218653] bg-[#134E32] px-4 py-3 text-xs font-semibold text-[#D1FAE5]">
                 {plansSavedNotice}
@@ -2602,10 +3061,11 @@ export const AdminConsoleView: React.FC<Props> = ({
                   key={p.id}
                   className="rounded-xl border border-[#25476B] bg-[#17324D] p-5 space-y-4"
                 >
-                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#25476B]">
+                  <div className="flex items-end justify-between gap-2 pb-3 border-b border-[#25476B]">
                     <div className="min-w-0 flex-1">
                       <label className="block text-[11px] font-semibold text-[#7FD4D7] mb-1">
                         Nom de la formule ({p.id})
+                        {!isBuiltInPlanId(p.id) && ' · personnalisée'}
                       </label>
                       <input
                         type="text"
@@ -2614,6 +3074,17 @@ export const AdminConsoleView: React.FC<Props> = ({
                         className="w-full min-h-[40px] px-3 py-1.5 text-sm font-display font-bold rounded-xl border border-[#25476B] bg-[#102438] text-white"
                       />
                     </div>
+                    {!isBuiltInPlanId(p.id) && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteCustomPlan(p.id)}
+                        aria-label={`Supprimer la formule ${p.name}`}
+                        title="Supprimer ce tarif personnalisé"
+                        className="min-h-[40px] min-w-[40px] rounded-xl border border-[#C34242] bg-[#4A1818] hover:bg-[#5E1F1F] text-[#FAD4D4] flex items-center justify-center shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
 
                   <div>
@@ -2703,7 +3174,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                         type="number"
                         min={1}
                         step={5}
-                        value={p.aiDailyQuota ?? DEFAULT_DAILY_AI_QUOTAS[p.id]}
+                        value={p.aiDailyQuota ?? DEFAULT_DAILY_AI_QUOTAS[p.id] ?? 15}
                         onChange={(e) =>
                           updatePlanDraftField(p.id, {
                             aiDailyQuota: Math.max(1, Number(e.target.value) || 1),

@@ -157,13 +157,13 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
     const storage = createMemorySessionStorage();
     vi.stubGlobal('window', { sessionStorage: storage });
 
-    // 1. Brouillon valide restauré avec assainissement des valeurs
+    // 1. Brouillon valide restauré avec assainissement des valeurs (slug invalide -> decouverte)
     storage.setItem(
       PENDING_GOOGLE_AUTH_DRAFT_KEY,
       JSON.stringify({
         authMode: 'register',
         step: 'onboarding',
-        planId: 'invalid-plan',
+        planId: 'INVALID PLAN!',
         fullName: 'Awa Koné',
         googleEmailHint: 'awa@gmail.com',
         savedAt: Date.now(),
@@ -177,6 +177,18 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
       fullName: 'Awa Koné',
       googleEmailHint: 'awa@gmail.com',
     });
+
+    // 1b. Slug de tarif personnalisé valide conservé
+    storage.setItem(
+      PENDING_GOOGLE_AUTH_DRAFT_KEY,
+      JSON.stringify({
+        authMode: 'register',
+        step: 'billing',
+        planId: 'grossiste-pro',
+        savedAt: Date.now(),
+      }),
+    );
+    expect(loadPendingGoogleAuthDraft()?.planId).toBe('grossiste-pro');
 
     // 2. Brouillon expiré (> 15 min) purgé automatiquement
     storage.setItem(

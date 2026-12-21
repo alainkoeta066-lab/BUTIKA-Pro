@@ -1,7 +1,7 @@
 import type { BilanReport } from '../utils/bilan';
 import type { DailyActionsReport } from '../utils/boutiqueKnowledge';
 
-export type PlanId = 'decouverte' | 'standard' | 'premium' | 'business';
+export type PlanId = 'decouverte' | 'standard' | 'premium' | 'business' | (string & {});
 
 export type SubscriptionStatus =
   | 'En attente de paiement'

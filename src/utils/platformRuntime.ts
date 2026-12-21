@@ -70,6 +70,27 @@ export function isWebView(): boolean {
   }
 }
 
+export function isAndroidDevice(userAgentOverride?: string): boolean {
+  try {
+    if (
+      isNativeApp() &&
+      typeof Capacitor?.getPlatform === 'function' &&
+      Capacitor.getPlatform() === 'android'
+    ) {
+      return true;
+    }
+    const ua =
+      userAgentOverride !== undefined
+        ? userAgentOverride
+        : typeof navigator !== 'undefined'
+          ? navigator.userAgent || ''
+          : '';
+    return /Android/i.test(ua);
+  } catch {
+    return false;
+  }
+}
+
 export function readBrowserPlatformSnapshot(): PlatformEnvSnapshot {
   const isNativeCapacitor = isNativeApp();
   const capacitorPlatform =

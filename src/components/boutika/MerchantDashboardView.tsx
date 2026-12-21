@@ -5,8 +5,11 @@ import {
   BellRing,
   Bot,
   Clock,
+  CreditCard,
   Package,
   ShoppingCart,
+  Sparkles,
+  Target,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
 import {
@@ -17,6 +20,7 @@ import {
   BoutiqueProfile,
   MerchantSection,
   StockMovement,
+  SubscriptionPlan,
   SubscriptionRecord,
 } from '../../types/boutika';
 import {
@@ -35,6 +39,10 @@ import {
   formatSubscriptionDateTime,
   type TrialAccessStatus,
 } from '../../utils/trialLimits';
+import {
+  formatCelebrationRemaining,
+  type InvestmentGoalRecord,
+} from '../../utils/investmentGoal';
 import { BoutiqueTrendChart } from './BoutiqueTrendChart';
 
 interface Props {
@@ -46,6 +54,8 @@ interface Props {
   movements: StockMovement[];
   today: DateKey;
   subscription?: SubscriptionRecord;
+  currentPlan?: SubscriptionPlan;
+  plansCount?: number;
   trialStatus?: TrialAccessStatus;
   reminderOptedOut?: boolean;
   inAppReminderVisible?: boolean;
@@ -55,6 +65,12 @@ interface Props {
   onRequestNotificationPermission?: () => void;
   onDismissInAppReminder?: () => void;
   onNavigate: (section: MerchantSection) => void;
+  investmentGoal?: InvestmentGoalRecord | null;
+  totalValidatedSalesFCFA?: number;
+  celebrationActive?: boolean;
+  celebrationNowMs?: number;
+  onSaveInvestmentGoal?: (targetAmountFCFA: number | null) => void;
+  onReopenCelebration?: () => void;
   statsSlot?: React.ReactNode;
 }
 
@@ -67,6 +83,8 @@ export const MerchantDashboardView: React.FC<Props> = ({
   movements,
   today,
   subscription,
+  currentPlan,
+  plansCount,
   trialStatus,
   reminderOptedOut = false,
   inAppReminderVisible = false,
@@ -76,9 +94,17 @@ export const MerchantDashboardView: React.FC<Props> = ({
   onRequestNotificationPermission,
   onDismissInAppReminder,
   onNavigate,
+  investmentGoal = null,
+  totalValidatedSalesFCFA = 0,
+  celebrationActive = false,
+  celebrationNowMs = Date.now(),
+  onSaveInvestmentGoal,
+  onReopenCelebration,
   statsSlot,
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
+  const [editingGoal, setEditingGoal] = useState(false);
+  const [goalInput, setGoalInput] = useState('');
 
   const isTrialCountdownVisible = Boolean(trialStatus?.isTrial && !trialStatus.expired);
   const subDaysRemaining = subscription
@@ -471,6 +497,198 @@ export const MerchantDashboardView: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {/* Résumé de la formule active (synchronisé en direct avec la Console Admin) */}
+      {currentPlan && (
+        <section
+          aria-label="Formule et tarif actif"
+          className="rounded-xl border border-[#E1E8EF] bg-white px-4 sm:px-5 py-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#EFF5FB] border border-[#C6DAEE] text-[#2864A5] flex items-center justify-center shrink-0">
+              <CreditCard className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <p className="text-xs sm:text-sm font-display font-bold text-[#17324D]">
+                  {currentPlan.name}
+                </p>
+                <span className="text-xs sm:text-sm font-mono font-bold text-[#087E83] tabular-nums">
+                  {currentPlan.priceFCFA === 0
+                    ? `Gratuit (${currentPlan.durationDays} j)`
+                    : `${formatFCFA(currentPlan.priceFCFA)} / ${currentPlan.durationDays} j`}
+                </span>
+              </div>
+              <p className="text-xs text-[#617282]">
+                {currentPlan.maxBoutiques} btq · {currentPlan.maxProducts} prod · IA{' '}
+                {currentPlan.aiDailyQuota ?? 15}/j
+                {subscription ? ` · Statut : ${subscription.status}` : ''}
+                {typeof plansCount === 'number' && plansCount > 0
+                  ? ` · ${plansCount} formule(s) disponible(s)`
+                  : ''}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('subscription')}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold text-[#17324D] bg-[#F4F7FA] hover:bg-[#E1E8EF] border border-[#E1E8EF] rounded-lg whitespace-nowrap shrink-0 self-start sm:self-center transition-colors"
+          >
+            <span>Voir les tarifs</span>
+            <ArrowUpRight className="w-3.5 h-3.5 text-[#2864A5] shrink-0" />
+          </button>
+        </section>
+      )}
+
+      {/* Suivi de la somme investie en marchandises (+ célébration fleurie de 5h) */}
+      {onSaveInvestmentGoal && (
+        <section
+          aria-label="Objectif d'investissement marchandises"
+          className={`rounded-xl border px-4 sm:px-5 py-4 shadow-xs space-y-3 ${
+            celebrationActive
+              ? 'border-[#E6B33E] bg-[#FFFDF7]'
+              : 'border-[#E1E8EF] bg-white'
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3 min-w-0">
+              <div
+                className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
+                  celebrationActive || investmentGoal?.achieved
+                    ? 'bg-[#EDF8F2] border-[#BCE3CE] text-[#218653]'
+                    : 'bg-[#FDF7EC] border-[#EDD4A2] text-[#B7791F]'
+                }`}
+              >
+                {celebrationActive || investmentGoal?.achieved ? (
+                  <Sparkles className="w-4 h-4" />
+                ) : (
+                  <Target className="w-4 h-4" />
+                )}
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs sm:text-sm font-display font-bold text-[#17324D]">
+                  {investmentGoal?.targetAmountFCFA
+                    ? `Somme investie en marchandises : ${formatFCFA(investmentGoal.targetAmountFCFA)}`
+                    : 'Suivi de votre somme investie en marchandises'}
+                </p>
+                <p className="text-xs text-[#617282] leading-relaxed">
+                  {celebrationActive && investmentGoal?.celebrationEndsAtMs
+                    ? `Objectif atteint ! Célébration fleurie active encore ${formatCelebrationRemaining(
+                        investmentGoal.celebrationEndsAtMs,
+                        celebrationNowMs,
+                      )}.`
+                    : investmentGoal?.targetAmountFCFA
+                      ? investmentGoal.achieved
+                        ? 'Félicitations ! Vous avez déjà atteint votre somme investie.'
+                        : `${formatFCFA(
+                            Math.max(0, totalValidatedSalesFCFA - investmentGoal.baselineRevenueFCFA),
+                          )} vendus sur ${formatFCFA(investmentGoal.targetAmountFCFA)} — il reste ${formatFCFA(
+                            Math.max(
+                              0,
+                              investmentGoal.targetAmountFCFA -
+                                Math.max(0, totalValidatedSalesFCFA - investmentGoal.baselineRevenueFCFA),
+                            ),
+                          )}.`
+                      : 'Indiquez la somme approximative de vos marchandises pour recevoir des félicitations fleuries (5h) le jour où vous l’atteignez.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-center">
+              {celebrationActive && onReopenCelebration && (
+                <button
+                  type="button"
+                  onClick={onReopenCelebration}
+                  className="px-3 py-2 min-h-[38px] rounded-lg bg-[#218653] hover:bg-[#1B6E44] text-white text-xs font-semibold whitespace-nowrap"
+                >
+                  Voir les félicitations
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setGoalInput(
+                    investmentGoal?.targetAmountFCFA
+                      ? String(investmentGoal.targetAmountFCFA)
+                      : '',
+                  );
+                  setEditingGoal((prev) => !prev);
+                }}
+                className="px-3 py-2 min-h-[38px] rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] hover:bg-[#E1E8EF] text-xs font-semibold text-[#17324D] whitespace-nowrap"
+              >
+                {investmentGoal?.targetAmountFCFA ? 'Modifier le montant' : 'Définir ma somme'}
+              </button>
+            </div>
+          </div>
+
+          {investmentGoal?.targetAmountFCFA && investmentGoal.targetAmountFCFA > 0 && (() => {
+            const progressed = Math.max(
+              0,
+              totalValidatedSalesFCFA - investmentGoal.baselineRevenueFCFA,
+            );
+            const pct = Math.min(
+              100,
+              Math.round((progressed / investmentGoal.targetAmountFCFA) * 100),
+            );
+            return (
+              <div className="space-y-1">
+                <div className="w-full h-2.5 rounded-full bg-[#EBF1F6] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      pct >= 100 ? 'bg-[#218653]' : 'bg-[#087E83]'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-mono text-[#617282] tabular-nums">
+                  <span>{pct} % atteint</span>
+                  <span>{formatFCFA(progressed)} / {formatFCFA(investmentGoal.targetAmountFCFA)}</span>
+                </div>
+              </div>
+            );
+          })()}
+
+          {editingGoal && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleaned = goalInput.replace(/[^0-9]/g, '');
+                const parsed = Number(cleaned);
+                if (!cleaned || !Number.isFinite(parsed) || parsed <= 0) {
+                  onSaveInvestmentGoal(null);
+                } else {
+                  onSaveInvestmentGoal(Math.round(parsed));
+                }
+                setEditingGoal(false);
+              }}
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-[#E1E8EF]"
+            >
+              <input
+                type="text"
+                inputMode="numeric"
+                value={goalInput}
+                onChange={(e) => setGoalInput(e.target.value.replace(/[^0-9\s]/g, ''))}
+                placeholder={`Somme approximative (${boutique.currency || 'F CFA'})`}
+                className="flex-1 px-3 py-2 min-h-[40px] text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 min-h-[40px] rounded-lg bg-[#087E83] hover:bg-[#06666A] text-white text-xs font-bold shrink-0"
+              >
+                Enregistrer
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingGoal(false)}
+                className="px-3 py-2 min-h-[40px] rounded-lg border border-[#E1E8EF] bg-white text-xs font-semibold text-[#617282] shrink-0"
+              >
+                Annuler
+              </button>
+            </form>
+          )}
+        </section>
+      )}
 
       {/* 4 cartes de pilotage harmonisées */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">

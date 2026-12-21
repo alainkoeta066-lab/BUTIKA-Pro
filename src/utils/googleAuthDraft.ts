@@ -52,9 +52,7 @@ export function loadPendingGoogleAuthDraft(): PendingGoogleAuthDraft | null {
     const step =
       parsed.step === 'billing' || parsed.step === 'onboarding' ? parsed.step : 'auth';
     const planId: PlanId =
-      parsed.planId === 'standard' ||
-      parsed.planId === 'premium' ||
-      parsed.planId === 'business'
+      typeof parsed.planId === 'string' && /^[a-z0-9][a-z0-9_-]{1,39}$/.test(parsed.planId)
         ? parsed.planId
         : 'decouverte';
     return {

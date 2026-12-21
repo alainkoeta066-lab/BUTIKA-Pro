@@ -1,4 +1,4 @@
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
   BarChart3,
@@ -80,6 +80,17 @@ import { DashboardStats } from './DashboardStats';
 import { MerchantDashboardView } from './MerchantDashboardView';
 import { QuickAccessFab } from './QuickAccessFab';
 import { TrustSyncBanner } from './ui/TrustPrimitives';
+import { PostSignupGoalModal } from './PostSignupGoalModal';
+import { InvestmentCelebrationOverlay } from './InvestmentCelebrationOverlay';
+import {
+  computeValidatedSalesTotal,
+  evaluateGoalAchievement,
+  type InvestmentGoalRecord,
+  isCelebrationActive,
+  loadInvestmentGoal,
+  saveInvestmentGoal,
+  setInvestmentGoalTarget,
+} from '../../utils/investmentGoal';
 
 const AssistantAiView = lazyWithRetry(() =>
   import('./AssistantAiView').then((m) => ({ default: m.AssistantAiView })),
@@ -300,6 +311,89 @@ export const MerchantShell: React.FC<Props> = (props) => {
   const [internalSection, setInternalSection] = useState<MerchantSection>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [digestPdfFeedback, setDigestPdfFeedback] = useState<string | null>(null);
+  const [investmentGoal, setInvestmentGoal] = useState<InvestmentGoalRecord | null>(() =>
+    loadInvestmentGoal(props.boutique.id),
+  );
+  const [celebrationNowMs, setCelebrationNowMs] = useState<number>(() => Date.now());
+
+  const totalValidatedSalesFCFA = useMemo(
+    () => computeValidatedSalesTotal(props.sales),
+    [props.sales],
+  );
+
+  // Charger l'objectif d'investissement lors d'un changement de boutique
+  useEffect(() => {
+    setInvestmentGoal(loadInvestmentGoal(props.boutique.id));
+  }, [props.boutique.id]);
+
+  // Déclencher la célébration fleurie (5h) dès que la somme investie est atteinte
+  useEffect(() => {
+    if (!investmentGoal) return;
+    const { nextGoal, justAchieved } = evaluateGoalAchievement(
+      investmentGoal,
+      totalValidatedSalesFCFA,
+      Date.now(),
+    );
+    if (justAchieved && nextGoal) {
+      setInvestmentGoal(nextGoal);
+      setCelebrationNowMs(Date.now());
+    }
+  }, [investmentGoal, totalValidatedSalesFCFA]);
+
+  const celebrationActive = isCelebrationActive(investmentGoal, celebrationNowMs);
+
+  // Actualiser le compte à rebours des 5h sans surcharger la batterie
+  useEffect(() => {
+    if (!celebrationActive || !investmentGoal?.celebrationEndsAtMs) return;
+    const msLeft = investmentGoal.celebrationEndsAtMs - Date.now();
+    const intervalMs = msLeft <= 120_000 ? 1000 : 15_000;
+    const timer = window.setInterval(() => {
+      setCelebrationNowMs(Date.now());
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [celebrationActive, investmentGoal?.celebrationEndsAtMs]);
+
+  const handleCompletePostSignupPrompt = (params: {
+    goToProducts: boolean;
+    targetAmountFCFA: number | null;
+  }) => {
+    const next = setInvestmentGoalTarget(
+      props.boutique.id,
+      params.targetAmountFCFA,
+      totalValidatedSalesFCFA,
+      { resetBaseline: false, onboardingCompleted: true },
+    );
+    setInvestmentGoal(next);
+    setCelebrationNowMs(Date.now());
+    if (params.goToProducts) {
+      setSection('products');
+    }
+  };
+
+  const handleSaveInvestmentGoal = (targetAmountFCFA: number | null) => {
+    const next = setInvestmentGoalTarget(
+      props.boutique.id,
+      targetAmountFCFA,
+      totalValidatedSalesFCFA,
+      { resetBaseline: false, onboardingCompleted: true },
+    );
+    setInvestmentGoal(next);
+    setCelebrationNowMs(Date.now());
+  };
+
+  const handleDismissCelebrationCard = () => {
+    if (!investmentGoal) return;
+    const updated: InvestmentGoalRecord = { ...investmentGoal, messageDismissed: true };
+    saveInvestmentGoal(updated);
+    setInvestmentGoal(updated);
+  };
+
+  const handleReopenCelebrationCard = () => {
+    if (!investmentGoal) return;
+    const updated: InvestmentGoalRecord = { ...investmentGoal, messageDismissed: false };
+    saveInvestmentGoal(updated);
+    setInvestmentGoal(updated);
+  };
 
   const section = props.activeSection ?? internalSection;
   const setSection = (next: MerchantSection) => {
@@ -309,7 +403,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
 
   const isLocked = Boolean(props.trialStatus?.expired) || props.subscription.status !== 'Actif';
   const currentPlan =
-    props.plans.find((p) => p.id === props.subscription.planId) || props.plans[2];
+    props.plans.find((p) => p.id === props.subscription.planId) || props.plans[2] || props.plans[0];
   const currentLabel = ALL_SIDEBAR_ITEMS.find((i) => i.id === section)?.label || 'Tableau de bord';
   const creditsUsedThisMonth = props.usageLogs.reduce((sum, u) => sum + u.creditsUsed, 0);
   const quotaStatus = evaluateAiQuotaStatus({
@@ -906,6 +1000,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   movements={props.movements}
                   today={props.today}
                   subscription={props.subscription}
+                  currentPlan={currentPlan}
+                  plansCount={props.plans.length}
                   trialStatus={props.trialStatus}
                   reminderOptedOut={props.reminderOptedOut}
                   inAppReminderVisible={props.inAppReminderVisible}
@@ -915,6 +1011,12 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onRequestNotificationPermission={props.onRequestNotificationPermission}
                   onDismissInAppReminder={props.onDismissInAppReminder}
                   onNavigate={selectSection}
+                  investmentGoal={investmentGoal}
+                  totalValidatedSalesFCFA={totalValidatedSalesFCFA}
+                  celebrationActive={celebrationActive}
+                  celebrationNowMs={celebrationNowMs}
+                  onSaveInvestmentGoal={handleSaveInvestmentGoal}
+                  onReopenCelebration={handleReopenCelebrationCard}
                   statsSlot={
                     <DashboardStats
                       products={props.products}
@@ -1140,6 +1242,29 @@ export const MerchantShell: React.FC<Props> = (props) => {
           onSendToAssistant={props.onQuickSendToAssistant}
         />
       )}
+
+      {investmentGoal && !investmentGoal.onboardingCompleted && (
+        <PostSignupGoalModal
+          boutiqueName={props.boutique.name}
+          currency={props.boutique.currency}
+          onComplete={handleCompletePostSignupPrompt}
+        />
+      )}
+
+      {celebrationActive &&
+        investmentGoal &&
+        investmentGoal.targetAmountFCFA &&
+        investmentGoal.celebrationEndsAtMs && (
+          <InvestmentCelebrationOverlay
+            boutiqueName={props.boutique.name}
+            targetAmountFCFA={investmentGoal.targetAmountFCFA}
+            celebrationEndsAtMs={investmentGoal.celebrationEndsAtMs}
+            nowMs={celebrationNowMs}
+            messageDismissed={Boolean(investmentGoal.messageDismissed)}
+            onDismissCard={handleDismissCelebrationCard}
+            onReopenCard={handleReopenCelebrationCard}
+          />
+        )}
     </div>
   );
 };
