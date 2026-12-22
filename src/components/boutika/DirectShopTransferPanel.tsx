@@ -1240,9 +1240,9 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               {detectedShop.originalAccountMode === 'google' && (
                 <TrustCallout tone="info" icon={<Cloud className="w-4 h-4" />}>
                   <p className="text-xs">
-                    Cette boutique était liée à un compte Google. Ses données commerciales seront
-                    utilisables immédiatement hors ligne sans aucun compte Google requis ; vous
-                    pourrez aussi reconnecter Google plus tard dès que vous aurez Internet.
+                    Cette ancienne boutique utilisait un compte Google. Toutes ses données
+                    commerciales seront transférées en mode local autonome et protégées par votre
+                    numéro de téléphone et votre code PIN personnel.
                   </p>
                 </TrustCallout>
               )}
@@ -1353,20 +1353,9 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               </TrustCallout>
 
               {completedTransfer.requiresGoogleReconnectOption && (
-                <div className="rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                  <span className="text-[#17324D]">
-                    Cette boutique utilisait Google Cloud. Vous pouvez déjà travailler hors ligne,
-                    ou reconnecter votre compte Google quand vous avez Internet.
-                  </span>
-                  {onRequestGoogleReconnect && isOnline && !isCloudMode && (
-                    <button
-                      type="button"
-                      onClick={onRequestGoogleReconnect}
-                      className="px-3 py-2 min-h-[38px] rounded-lg bg-[#2864A5] text-white font-semibold shrink-0"
-                    >
-                      Reconnecter Google
-                    </button>
-                  )}
+                <div className="rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] p-3.5 text-xs text-[#17324D]">
+                  Cette ancienne boutique utilisait Google Cloud. Définissez ci-dessous votre numéro
+                  de téléphone et votre code PIN personnel pour la sécuriser en mode local autonome.
                 </div>
               )}
 

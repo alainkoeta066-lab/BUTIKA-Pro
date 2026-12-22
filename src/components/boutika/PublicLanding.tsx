@@ -259,7 +259,7 @@ export const PublicLanding: React.FC<Props> = ({
                 </p>
                 <p className="text-xs leading-relaxed text-[#172B3A]">{pendingUpdate.message}</p>
                 <p className="text-[11px] font-medium text-[#218653]">
-                  Vos produits, ventes, clients et votre compte Google restent intacts — aucune réinscription requise.
+                  Vos produits, ventes, clients et votre compte local (téléphone + code PIN) restent intacts — aucune réinscription requise.
                 </p>
                 {pendingUpdate.releaseNotes && pendingUpdate.releaseNotes.trim() && (
                   <p className="text-[11px] text-[#617282]">
@@ -372,7 +372,7 @@ export const PublicLanding: React.FC<Props> = ({
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#C6DAEE]">
                 <span className="font-semibold text-white">Burkina Faso &amp; Espace UEMOA</span>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#7FD4D7] font-semibold">Gestion commerciale &amp; IA Cloud</span>
+                <span className="text-[#7FD4D7] font-semibold">Gestion commerciale hors ligne</span>
                 <span aria-hidden="true">·</span>
                 <span>Devise F CFA</span>
               </div>
@@ -421,8 +421,8 @@ export const PublicLanding: React.FC<Props> = ({
                   <p className="text-[#9DB4CA] mt-0.5">Paiement mobile intégré</p>
                 </div>
                 <div>
-                  <p className="font-mono text-base font-bold text-[#72D6A3]">Isolation Cloud</p>
-                  <p className="text-[#9DB4CA] mt-0.5">Données 100 % privées</p>
+                  <p className="font-mono text-base font-bold text-[#72D6A3]">Mode 100 % local</p>
+                  <p className="text-[#9DB4CA] mt-0.5">Téléphone + code PIN</p>
                 </div>
               </div>
             </div>
@@ -447,7 +447,7 @@ export const PublicLanding: React.FC<Props> = ({
                       Tableau de bord BOUTIKA-GESTION
                     </p>
                     <p className="text-xs text-[#9DB4CA] mt-1 max-w-xs">
-                      Caisse, stocks, crédits clients et assistant commercial hors ligne et Cloud.
+                      Caisse, stocks, crédits clients et assistant commercial prêts 100 % hors ligne.
                     </p>
                   </div>
                 )}
@@ -456,7 +456,7 @@ export const PublicLanding: React.FC<Props> = ({
                   style={{ backgroundColor: 'rgba(16, 36, 56, 0.90)' }}
                 >
                   <p className="text-xs text-[#7FD4D7] font-semibold">
-                    Espace boutique isolé · Sauvegarde Cloud Google
+                    Espace boutique isolé · Numéro + code PIN personnel
                   </p>
                   <p className="text-sm sm:text-base font-medium text-white mt-1">
                     Suivi des ventes, alertes de rupture et assistant conversationnel sur smartphone, tablette ou PC.
@@ -550,7 +550,7 @@ export const PublicLanding: React.FC<Props> = ({
                 Exemple d’organisation d’une boutique sur BOUTIKA-GESTION
               </h2>
               <p className="text-sm text-[#617282]">
-                À l’inscription, vous remplissez votre identité et recevez un espace vierge (0 produit, 0 vente) sauvegardé automatiquement sur votre compte Google.
+                À l’inscription, vous choisissez votre numéro et votre code PIN personnel pour ouvrir un espace vierge (0 produit, 0 vente) enregistré directement sur votre appareil.
               </p>
             </div>
 
@@ -577,7 +577,7 @@ export const PublicLanding: React.FC<Props> = ({
               <div>
                 <p className="text-sm font-display font-bold">Exemple · Boutique connectée</p>
                 <p className="text-xs text-[#C6DAEE]">
-                  Aperçu illustratif · Votre propre boutique démarre vierge avec sauvegarde Cloud
+                  Aperçu illustratif · Votre propre boutique démarre vierge et fonctionne hors ligne
                 </p>
               </div>
               <div className="flex items-center gap-1 p-1 bg-[#102438] rounded-xl border border-[#25476B]">
@@ -823,8 +823,8 @@ export const PublicLanding: React.FC<Props> = ({
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
               {[
                 {
-                  step: '01. Identité & Compte Google',
-                  desc: 'Renseignez votre identité (nom, téléphone, ville) et connectez votre compte Google pour la sauvegarde Cloud automatique.',
+                  step: '01. Téléphone & code PIN',
+                  desc: 'Renseignez votre identité (nom, téléphone, ville) et choisissez votre code PIN personnel — sans compte Google ni Internet requis.',
                 },
                 {
                   step: '02. Choisir votre formule',
@@ -837,8 +837,8 @@ export const PublicLanding: React.FC<Props> = ({
                   desc: 'Votre espace s’ouvre vierge (0 produit, 0 vente), prêt pour enregistrer vos articles réels.',
                 },
                 {
-                  step: '04. Sauvegarde Cloud continue',
-                  desc: 'Vos données sont sauvegardées en continu sur votre compte Google et restent accessibles directement à chaque ouverture.',
+                  step: '04. Sauvegarde chiffrée (.boutika)',
+                  desc: 'Vos données restent privées sur votre appareil et peuvent être exportées à tout moment dans un fichier .boutika protégé par mot de passe.',
                 },
               ].map((item) => (
                 <div key={item.step} className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-2">
@@ -923,7 +923,7 @@ export const PublicLanding: React.FC<Props> = ({
                 onClick={() => onStartAuth('login')}
                 className="block text-left text-[#C6DAEE] hover:text-white font-medium"
               >
-                Connexion à mon compte Google
+                Connexion (téléphone + code PIN)
               </button>
               <button
                 type="button"

@@ -231,7 +231,12 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
     );
   });
 
-  it('Scénario 1 : Création d’un compte Google et d’une boutique Cloud sur PC (parcours existant préservé)', async () => {
+  it('Scénario 1 : Connexion Google commerçant strictement désactivée (auth/merchant-google-disabled)', async () => {
+    await expect(signInWithGoogleCloud('aminata.cloud@gmail.com')).rejects.toMatchObject({
+      code: 'auth/merchant-google-disabled',
+    });
+    expect(cloudMocks.signInWithPopupMock).not.toHaveBeenCalled();
+
     const googleUser = {
       uid: 'uid-pc-merchant-01',
       email: 'aminata.cloud@gmail.com',
@@ -240,14 +245,8 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
       getIdToken: vi.fn().mockResolvedValue('mock-id-token'),
     } as unknown as User;
 
-    cloudMocks.signInWithPopupMock.mockResolvedValue({ user: googleUser });
-
-    const signedIn = await signInWithGoogleCloud('aminata.cloud@gmail.com');
-    expect(signedIn.uid).toBe('uid-pc-merchant-01');
-    expect(signedIn.email).toBe('aminata.cloud@gmail.com');
-
     const boutiqueId = await createCloudBoutique({
-      user: signedIn,
+      user: googleUser,
       boutiqueInput: {
         name: 'Boutique Cloud Faso',
         logoPreset: 'gold-loom',
@@ -363,7 +362,8 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
     );
     expect(fifthBad.ok).toBe(false);
     if (!fifthBad.ok) {
-      expect(fifthBad.lockedUntilMs).toBe(t0 + 10_000 + PIN_LOCKOUT_DURATION_MS);
+      // Blocage progressif : 5e échec = 1 minute (60 000 ms)
+      expect(fifthBad.lockedUntilMs).toBe(t0 + 10_000 + 60_000);
     }
 
     // Même avec le bon PIN pendant la fenêtre de blocage, la connexion est refusée
@@ -372,7 +372,7 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
         phoneRaw: '76 44 55 66',
         countryDialCode: '+226',
         pin: '4826',
-        nowMs: t0 + 60_000,
+        nowMs: t0 + 30_000,
       },
       driver,
     );
@@ -398,7 +398,7 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
     const lockPinOk = await verifyActiveLocalAccountPin(created.account.accountId, '4826', driver);
     expect(lockPinOk.ok).toBe(true);
 
-    // Numéro absent sur cet appareil -> message exact demandant création ou restauration Google Cloud
+    // Numéro absent sur cet appareil -> message sans aucune mention Google
     const missingAccount = await loginLocalPhoneAccount(
       { phoneRaw: '70 00 99 88', countryDialCode: '+226', pin: '1234' },
       driver,
@@ -406,7 +406,7 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
     expect(missingAccount.ok).toBe(false);
     if (!missingAccount.ok) {
       expect(missingAccount.error).toBe(
-        'Aucune boutique locale trouvée avec ce numéro sur cet appareil. Créez une nouvelle boutique ou connectez-vous avec Google pour restaurer votre sauvegarde Cloud.',
+        'Aucune boutique locale trouvée avec ce numéro sur cet appareil. Créez un compte commerçant ou restaurez une sauvegarde chiffrée (.boutika).',
       );
     }
   });

@@ -57,6 +57,7 @@ import { DailyDigestSettings } from '../../utils/digestSchedule';
 import { calculateBoutiqueFinancials } from '../../utils/finance';
 import {
   createShopLockConfig,
+  INACTIVITY_LOCK_OPTIONS,
   validateClosingPin,
   type ShopLockConfig,
 } from '../../utils/shopLock';
@@ -494,44 +495,14 @@ export const BoutiqueSettingsView: React.FC<{
                   <>
                     <p className="font-semibold text-[#2864A5]">Sauvegarde locale sur l’appareil</p>
                     <p className="text-[#617282] leading-relaxed">
-                      Vos données sont enregistrées directement et en sécurité sur cet appareil.
-                      Vous pouvez activer la sauvegarde Cloud Google ou exporter une sauvegarde à tout moment.
+                      Vos données sont enregistrées directement sur cet appareil avec votre numéro
+                      de téléphone et votre code PIN personnel. Le numéro et le code PIN ne suffisent
+                      pas à récupérer une boutique perdue sans sauvegarde chiffrée (.boutika).
                     </p>
                   </>
                 )}
 
                 <div className="flex flex-wrap gap-2 pt-1">
-                  {(onBackupLocalShopToCloud || onRequestGoogleReconnect) && (
-                    <button
-                      type="button"
-                      disabled={isPendingKey('settings-enable-cloud')}
-                      onClick={() => {
-                        setCloudEnableFeedback(null);
-                        if (onBackupLocalShopToCloud) {
-                          void runWithMinDelay('settings-enable-cloud', async () => {
-                            const res = await onBackupLocalShopToCloud();
-                            setCloudEnableFeedback(res);
-                          });
-                        } else {
-                          onRequestGoogleReconnect?.();
-                        }
-                      }}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold bg-[#2864A5] hover:bg-[#1F538C] text-white disabled:opacity-75 transition-colors"
-                    >
-                      {isPendingKey('settings-enable-cloud') ? (
-                        <>
-                          <ValidationSpinner size="xs" />
-                          <span>Connexion Cloud…</span>
-                        </>
-                      ) : (
-                        <>
-                          <Cloud className="w-3.5 h-3.5 shrink-0" />
-                          <span>Activer la sauvegarde Cloud Google</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     onClick={() => {
@@ -846,6 +817,7 @@ export const BoutiqueSettingsView: React.FC<{
                   today,
                   locked: false,
                   askOnExit: shopLockConfig.askOnExit,
+                  autoLockMinutes: shopLockConfig.autoLockMinutes ?? 0,
                 });
                 onUpdateShopLock(next);
                 setClosingPin('');
@@ -935,6 +907,32 @@ export const BoutiqueSettingsView: React.FC<{
             />
             <span>Me demander de fermer la boutique à clé lorsque je quitte l&apos;application</span>
           </label>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+            <label
+              htmlFor="auto-lock-minutes"
+              className="text-xs font-medium text-[#172B3A] shrink-0"
+            >
+              Verrouillage automatique après inactivité :
+            </label>
+            <select
+              id="auto-lock-minutes"
+              value={shopLockConfig.autoLockMinutes ?? 0}
+              onChange={(e) =>
+                onUpdateShopLock({
+                  ...shopLockConfig,
+                  autoLockMinutes: Number(e.target.value) || 0,
+                })
+              }
+              className="px-3 py-2 min-h-[40px] text-xs rounded-lg border border-[#D4DFE9] bg-white text-[#172B3A]"
+            >
+              {INACTIVITY_LOCK_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
           {closingPinFeedback && (
             <TrustCallout tone={closingPinFeedback.ok ? 'success' : 'danger'}>
@@ -1204,7 +1202,7 @@ export const SubscriptionView: React.FC<{
         <TrustCallout tone="warning" icon={<Info className="w-4 h-4" />}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
             <p className="text-xs">
-              <strong>Gestion de formule (Mode local) :</strong> sur cet appareil sans compte Google, vous pouvez gérer l’état local de votre abonnement. Connectez un compte Google pour la synchronisation et l’activation Cloud.
+              <strong>Gestion de formule (Mode local) :</strong> sur cet appareil autonome, vous pouvez consulter et suivre l’état local de votre formule. Pensez à exporter régulièrement une sauvegarde chiffrée (.boutika).
             </p>
             <div className="flex items-center gap-2 shrink-0">
               <button

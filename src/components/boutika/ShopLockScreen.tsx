@@ -41,7 +41,7 @@ export const ShopLockScreen: React.FC<Props> = ({
   lockConfig,
   recoveryReference,
   isOnline,
-  accountMode = 'google',
+  accountMode = 'local',
   onUnlock,
   onVerifyGoogleAccount,
   onVerifyLocalAccountPin,

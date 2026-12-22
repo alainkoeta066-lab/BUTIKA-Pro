@@ -491,9 +491,8 @@ export const HelpSupportView: React.FC<HelpSupportViewProps> = ({
                 Mode Compte Local (+226) — Préparer un message pour l’Admin
               </h3>
               <p className="text-xs text-[#617282] leading-relaxed">
-                Votre boutique fonctionne actuellement hors Cloud (stockage local sur cet appareil).
-                Pour recevoir des réponses privées directement dans l’application, connectez un
-                compte Google, ou copiez ci-dessous votre fiche de demande prête à envoyer.
+                Votre boutique fonctionne en mode local autonome sur cet appareil. Copiez ci-dessous
+                votre fiche de demande prête à envoyer à l’administrateur (WhatsApp, SMS ou appel).
               </p>
             </div>
 
@@ -561,17 +560,6 @@ export const HelpSupportView: React.FC<HelpSupportViewProps> = ({
                   </span>
                 </button>
 
-                {onRequestGoogleReconnect && (
-                  <button
-                    type="button"
-                    onClick={onRequestGoogleReconnect}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-lg bg-[#087E83] hover:bg-[#06666A] text-white text-xs font-semibold transition-colors"
-                  >
-                    <MessageSquare className="w-4 h-4" />
-                    <span>Connecter Google pour discuter en direct</span>
-                  </button>
-                )}
-
                 {onGoToSettings && (
                   <button
                     type="button"
@@ -599,10 +587,10 @@ export const HelpSupportView: React.FC<HelpSupportViewProps> = ({
                 </p>
               </div>
               <div className="rounded-lg border border-[#E1E8EF] bg-[#F8FAFC] p-3">
-                <p className="font-semibold text-[#17324D]">Sauvegarder sur Google Cloud</p>
+                <p className="font-semibold text-[#17324D]">Sauvegarder votre boutique (.boutika)</p>
                 <p className="mt-0.5">
-                  Dans les Paramètres, vous pouvez aussi lier votre compte Google pour sauvegarder
-                  et discuter en direct avec l’Admin dans cette page.
+                  Dans les Paramètres, exportez régulièrement une sauvegarde chiffrée{' '}
+                  <strong>.boutika</strong> pour ne jamais perdre vos données.
                 </p>
               </div>
               <div className="rounded-lg border border-[#E1E8EF] bg-[#F8FAFC] p-3">

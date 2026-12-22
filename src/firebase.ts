@@ -6,7 +6,6 @@ import {
   browserPopupRedirectResolver,
   browserSessionPersistence,
   getAuth,
-  GoogleAuthProvider,
   indexedDBLocalPersistence,
   initializeAuth,
   inMemoryPersistence,
@@ -192,9 +191,6 @@ function createAuthInstance(): Auth {
 
 export const db = createFirestoreInstance();
 export const auth = createAuthInstance();
-
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',

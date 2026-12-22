@@ -509,9 +509,9 @@ export const AssistantAiView: React.FC<Props> = ({
             sender: 'assistant',
             timestamp: nowTime,
             executionMode: 'structured_function',
-            sources: ['Mode local · Compte Google requis'],
+            sources: ['Mode local · Outils hors ligne'],
             text:
-              'L’assistant IA en ligne (Gemini) est réservé aux boutiques connectées avec un compte Google.\n\nSans compte Google, vos outils locaux gratuits restent actifs : « Bilan du jour », « Bilan du mois », « Quel produit est en rupture ? », « Quels clients me doivent de l’argent ? » ou « Génère un PDF avec toutes mes actions d’aujourd’hui pour WhatsApp ».',
+              'L’assistant IA en ligne (Gemini) nécessite une session Cloud vérifiée côté serveur.\n\nEn mode local téléphone + PIN, tous vos outils métier fonctionnent immédiatement et hors ligne (0 crédit IA) : « Bilan du jour », « Bilan du mois », « Quel produit est en rupture ? », « Quels clients me doivent de l’argent ? » ou « Génère un PDF avec toutes mes actions d’aujourd’hui pour WhatsApp ».',
           };
           onAppendMessages(activeConversation.id, [userMsg, offlineAuthMsg], {
             date: new Date().toISOString().slice(0, 16).replace('T', ' '),
@@ -629,7 +629,7 @@ export const AssistantAiView: React.FC<Props> = ({
             />
             <span className="font-semibold">
               {isLocalMode
-                ? 'Mode local · Compte Google requis pour IA Gemini'
+                ? 'Mode local · Outils métier actifs (0 crédit IA)'
                 : `Quota IA : ${quotaStatus.usedToday}/${quotaStatus.dailyLimit} ajd. · ${quotaStatus.usedThisMonth}/${quotaStatus.monthlyLimit} mois`}
             </span>
           </div>
@@ -690,16 +690,18 @@ export const AssistantAiView: React.FC<Props> = ({
             <p>
               Votre boutique reste opérationnelle sans Internet (ventes, produits, stocks, dépenses,
               bilans du jour et du mois). Seule l’IA générative en ligne (Gemini) nécessite une
-              connexion Internet et un compte Google connecté.
+              connexion Internet.
             </p>
           </div>
         </TrustCallout>
       )}
 
       {isOnline && isLocalMode && (
-        <TrustCallout tone="warning">
+        <TrustCallout tone="info">
           <p className="text-xs">
-            <strong>Mode local sans compte Google :</strong> les commandes métier locales (bilans, ruptures de stock, dettes clients, PDF WhatsApp) répondent gratuitement (0 crédit IA). Connectez un compte Google pour activer l’assistant IA Gemini en ligne.
+            <strong>Mode local téléphone + PIN :</strong> vos commandes métier (bilans, ruptures de
+            stock, dettes clients, PDF WhatsApp) fonctionnent hors ligne et gratuitement (0 crédit
+            IA). L’assistant IA en ligne (Gemini) nécessite une activation serveur dédiée.
           </p>
         </TrustCallout>
       )}

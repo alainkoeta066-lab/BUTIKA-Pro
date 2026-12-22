@@ -73,7 +73,7 @@ export const AppUpdateModal: React.FC<Props> = ({
         <div className="rounded-xl border border-[#BCE3CE] bg-[#EDF8F2] px-3.5 py-2.5 flex items-start gap-2.5 text-xs leading-relaxed text-[#172B3A]">
           <ShieldCheck className="w-4 h-4 text-[#218653] shrink-0 mt-0.5" />
           <p>
-            <strong className="text-[#17324D]">Aucune perte de données :</strong> vos produits, ventes, clients et votre session Google restent intacts. Vous n&apos;avez pas besoin de vous réinscrire ni de vous reconnecter.
+            <strong className="text-[#17324D]">Aucune perte de données :</strong> vos produits, ventes, clients et votre compte local restent intacts. Vous n&apos;avez pas besoin de vous réinscrire.
           </p>
         </div>
 

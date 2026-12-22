@@ -1,10 +1,7 @@
 import {
   browserPopupRedirectResolver,
-  getRedirectResult,
   GoogleAuthProvider,
-  reauthenticateWithPopup,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -54,7 +51,6 @@ import {
   OperationType,
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
-import { signInWithNativeGoogle, signOutNativeGoogle } from './nativeGoogleAuth';
 import { isNativeApp, isWebView } from '../utils/platformRuntime';
 import {
   collectAuthEnvironmentSnapshot,
@@ -126,64 +122,13 @@ export function resetGoogleAuthStateForTests(): void {
   redirectNavigationPending = false;
 }
 
-function awaitRedirectNavigationOrRecover(): Promise<User> {
-  return new Promise<User>((_resolve, reject) => {
-    let settled = false;
-
-    const cleanupListeners = () => {
-      if (pendingRedirectTimer !== null) {
-        clearTimeout(pendingRedirectTimer);
-        pendingRedirectTimer = null;
-      }
-      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-        window.removeEventListener('pageshow', onPageShow);
-        window.removeEventListener('pagehide', onPageLeave);
-        window.removeEventListener('beforeunload', onPageLeave);
-      }
-      if (cancelPendingRedirectFn === recover) {
-        cancelPendingRedirectFn = null;
-      }
-    };
-
-    const recover = (code = 'auth/popup-closed-by-user') => {
-      if (settled) return;
-      settled = true;
-      redirectNavigationPending = false;
-      cleanupListeners();
-      reject(
-        Object.assign(new Error('Redirection Google interrompue ou annulée.'), {
-          code,
-        }),
-      );
-    };
-
-    const onPageShow = (evt: Event) => {
-      const persisted = (evt as { persisted?: boolean }).persisted;
-      if (persisted || redirectNavigationPending) {
-        recover('auth/popup-closed-by-user');
-      }
-    };
-
-    const onPageLeave = () => {
-      if (pendingRedirectTimer !== null) {
-        clearTimeout(pendingRedirectTimer);
-        pendingRedirectTimer = null;
-      }
-    };
-
-    cancelPendingRedirectFn = recover;
-
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('pageshow', onPageShow);
-      window.addEventListener('pagehide', onPageLeave);
-      window.addEventListener('beforeunload', onPageLeave);
-    }
-
-    // Garde-fou : si le navigateur bloque silencieusement la navigation après 8s, débloquer le bouton
-    pendingRedirectTimer = setTimeout(() => {
-      recover('auth/cancelled-popup-request');
-    }, 8000);
-  });
+function createMerchantGoogleDisabledError(): Error & { code: string } {
+  return Object.assign(
+    new Error(
+      'L’authentification Google est désactivée pour les commerçants. Utilisez votre numéro de téléphone et votre code PIN personnel.',
+    ),
+    { code: 'auth/merchant-google-disabled' },
+  );
 }
 
 export function isPendingPromiseAssertionError(error: unknown): boolean {
@@ -288,104 +233,39 @@ export function canUseSameOriginAuthRedirect(): boolean {
 }
 
 /**
- * Traite le retour d'une redirection Google (`signInWithRedirect`) une seule fois par chargement de page.
- * Évite les doubles appels concurrents à `getRedirectResult` (qui provoquent `auth/invalid-action-code`
- * ou `auth/redirect-operation-pending`).
+ * Désactivé pour les commerçants : aucun appel Google OAuth ni getRedirectResult au démarrage.
  */
 export async function consumeGoogleRedirectResult(
-  onError?: (err: unknown) => void,
+  _onError?: (err: unknown) => void,
 ): Promise<User | null> {
-  if (isNativeCapacitorWebView() || isAndroidCapacitorLocalhostWebView()) {
-    return null;
-  }
-  if (typeof getRedirectResult !== 'function') return null;
-  if (activeRedirectResultPromise) {
-    return activeRedirectResultPromise;
-  }
-  const run = (async (): Promise<User | null> => {
-    try {
-      const res = browserPopupRedirectResolver
-        ? await getRedirectResult(auth, browserPopupRedirectResolver)
-        : await getRedirectResult(auth);
-      if (res?.user) {
-        if (typeof res.user.getIdToken === 'function') {
-          await res.user.getIdToken();
-        }
-        return res.user;
-      }
-      return null;
-    } catch (err) {
-      recordAuthDiagnosticEvent({
-        flow: 'redirect-result',
-        step: 'web-redirect-result',
-        error: err,
-      });
-      onError?.(err);
-      return null;
-    } finally {
-      redirectNavigationPending = false;
-    }
-  })();
-  activeRedirectResultPromise = run;
-  return run;
+  return null;
 }
 
-export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
+/**
+ * Désactivé pour les commerçants : les boutiques utilisent exclusivement
+ * l'authentification locale Numéro de téléphone + Code PIN personnel.
+ */
+export async function signInWithGoogleCloud(_emailHint?: string): Promise<User> {
+  throw createMerchantGoogleDisabledError();
+}
+
+/**
+ * RÉSERVÉ EXCLUSIVEMENT À LA CONSOLE ADMIN (/admin — propriétaire plateforme).
+ * Ne doit JAMAIS être appelé par un parcours commerçant (inscription, connexion, verrouillage ou paramètres).
+ */
+export async function signInAdminOwnerWithGoogle(emailHint?: string): Promise<User> {
   if (activeGoogleSignInPromise) {
     return activeGoogleSignInPromise;
   }
-  if (redirectNavigationPending) {
-    const pendingErr = Object.assign(new Error('redirect-operation-pending'), {
-      code: 'auth/redirect-operation-pending',
-    });
-    recordAuthDiagnosticEvent({
-      flow: 'redirect',
-      step: 'web-redirect-pending-guard',
-      error: pendingErr,
-    });
-    throw pendingErr;
-  }
-
-  // 1. APK Android Capacitor : exclusivement Google Sign-In natif (jamais de popup/redirect Web)
-  if (isNativeApp()) {
-    const nativeRun = signInWithNativeGoogle().then((res) => res.user);
-    activeGoogleSignInPromise = nativeRun;
-    try {
-      return await nativeRun;
-    } finally {
-      if (activeGoogleSignInPromise === nativeRun) {
-        activeGoogleSignInPromise = null;
-      }
-    }
-  }
-
-  // 2. Garde anti-WebView / https://localhost : jamais de signInWithPopup/signInWithRedirect en WebView Android
-  const originValidation = validatePublicWebOAuthOrigin();
-  if (!originValidation.ok || isWebView()) {
-    const webviewErr = Object.assign(
+  if (isNativeApp() || isWebView()) {
+    const err = Object.assign(
       new Error(
-        originValidation.reason === 'auth-domain-mismatch'
-          ? 'app-not-authorized'
-          : 'capacitor-native-oauth-unsupported',
+        'La Console Admin propriétaire nécessite un navigateur Web standard (Chrome / Firefox / Edge).',
       ),
-      {
-        code:
-          originValidation.reason === 'auth-domain-mismatch'
-            ? 'auth/app-not-authorized'
-            : 'auth/capacitor-native-oauth-unsupported',
-      },
+      { code: 'auth/capacitor-native-oauth-unsupported' },
     );
-    recordAuthDiagnosticEvent({
-      flow: originValidation.reason === 'auth-domain-mismatch' ? 'popup' : 'native',
-      step:
-        originValidation.reason === 'auth-domain-mismatch'
-          ? 'web-auth-domain-guard'
-          : 'android-localhost-webview-guard',
-      error: webviewErr,
-    });
-    throw webviewErr;
+    throw err;
   }
-
   const cleanHint = typeof emailHint === 'string' ? emailHint.trim() : '';
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters(
@@ -393,91 +273,10 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
       ? { prompt: 'select_account', login_hint: cleanHint }
       : { prompt: 'select_account' },
   );
-
-  const env = originValidation.snapshot;
-  const sameOriginRedirectAllowed =
-    canUseSameOriginAuthRedirect() && typeof signInWithRedirect === 'function';
-
-  // 3a. Navigateur mobile sur même origine Firebase Hosting : redirection Web directe (un seul mécanisme)
-  if (env.runtimeContext === 'public-chrome-web' && sameOriginRedirectAllowed) {
-    const redirectRun = (async (): Promise<User> => {
-      redirectNavigationPending = true;
-      try {
-        if (browserPopupRedirectResolver) {
-          await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
-        } else {
-          await signInWithRedirect(auth, provider);
-        }
-        return await awaitRedirectNavigationOrRecover();
-      } catch (redirectErr) {
-        redirectNavigationPending = false;
-        recordAuthDiagnosticEvent({
-          flow: 'redirect',
-          step: 'web-mobile-redirect',
-          error: redirectErr,
-        });
-        throw redirectErr;
-      }
-    })();
-
-    activeGoogleSignInPromise = redirectRun;
-    try {
-      return await redirectRun;
-    } finally {
-      if (activeGoogleSignInPromise === redirectRun) {
-        activeGoogleSignInPromise = null;
-      }
-    }
-  }
-
-  // 3b. Navigateur mobile sur hôte externe (*.run.app / PWA) ou navigateur de bureau :
-  // appeler signInWithPopup SYNCHRONEMENT dans le geste utilisateur.
-  // Sur hôte externe, Firebase interdit signInWithRedirect cross-origin (partitionnement tiers).
   const popupPromise = browserPopupRedirectResolver
     ? signInWithPopup(auth, provider, browserPopupRedirectResolver)
     : signInWithPopup(auth, provider);
-
-  const run = popupPromise
-    .then((result) => result.user)
-    .catch(async (err: unknown) => {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-
-      recordAuthDiagnosticEvent({
-        flow: 'popup',
-        step: 'web-popup',
-        error: err,
-      });
-
-      // Sur navigateur de bureau même origine uniquement, repli vers signInWithRedirect si popup bloquée
-      if (
-        env.runtimeContext !== 'public-chrome-web' &&
-        code.includes('popup-blocked') &&
-        sameOriginRedirectAllowed
-      ) {
-        redirectNavigationPending = true;
-        try {
-          if (browserPopupRedirectResolver) {
-            await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
-          } else {
-            await signInWithRedirect(auth, provider);
-          }
-          return await awaitRedirectNavigationOrRecover();
-        } catch (redirectErr) {
-          redirectNavigationPending = false;
-          recordAuthDiagnosticEvent({
-            flow: 'redirect',
-            step: 'web-desktop-redirect-fallback',
-            error: redirectErr,
-          });
-          throw redirectErr;
-        }
-      }
-      throw err;
-    });
-
+  const run = popupPromise.then((res) => res.user);
   activeGoogleSignInPromise = run;
   try {
     return await run;
@@ -489,126 +288,18 @@ export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
 }
 
 export async function signOutCloud(): Promise<void> {
-  if (isNativeCapacitorWebView()) {
-    await signOutNativeGoogle();
-  }
   await signOut(auth);
 }
 
-export async function verifyGoogleAccountForShopLock(params: {
+export async function verifyGoogleAccountForShopLock(_params: {
   expectedUid?: string | null;
   expectedEmail?: string | null;
 }): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
-  const cleanExpectedUid =
-    typeof params.expectedUid === 'string' && params.expectedUid.trim().length > 0
-      ? params.expectedUid.trim()
-      : null;
-  const cleanExpectedEmail =
-    typeof params.expectedEmail === 'string' && params.expectedEmail.trim().includes('@')
-      ? params.expectedEmail.trim().toLowerCase()
-      : null;
-
-  const currentUser = auth.currentUser;
-
-  if (currentUser) {
-    try {
-      let verifiedUser: User;
-      if (isNativeCapacitorWebView()) {
-        const nativeResult = await signInWithNativeGoogle();
-        verifiedUser = nativeResult.user;
-      } else if (isAndroidCapacitorLocalhostWebView()) {
-        return {
-          ok: false,
-          error:
-            'Connexion Google native requise dans la WebView Android. Mettez à jour l’APK ou utilisez Chrome.',
-        };
-      } else {
-        const provider = new GoogleAuthProvider();
-        provider.setCustomParameters(
-          cleanExpectedEmail
-            ? { prompt: 'select_account', login_hint: cleanExpectedEmail }
-            : { prompt: 'select_account' },
-        );
-        const cred = browserPopupRedirectResolver
-          ? await reauthenticateWithPopup(currentUser, provider, browserPopupRedirectResolver)
-          : await reauthenticateWithPopup(currentUser, provider);
-        verifiedUser = cred.user;
-      }
-
-      if (!verifiedUser.emailVerified) {
-        return {
-          ok: false,
-          error: 'Votre adresse Google n’est pas vérifiée. Utilisez un compte Google vérifié.',
-        };
-      }
-      if (cleanExpectedUid && verifiedUser.uid !== cleanExpectedUid) {
-        return {
-          ok: false,
-          error: 'Ce compte Google ne correspond pas au propriétaire de cette boutique.',
-        };
-      }
-      const verifiedEmail = (verifiedUser.email || '').trim();
-      if (cleanExpectedEmail && verifiedEmail.toLowerCase() !== cleanExpectedEmail) {
-        return {
-          ok: false,
-          error: 'Le compte Google choisi ne correspond pas à l’e-mail du propriétaire.',
-        };
-      }
-      return { ok: true, email: verifiedEmail || 'Compte Google vérifié' };
-    } catch (err) {
-      recordAuthDiagnosticEvent({
-        flow: 'reauth',
-        step: isNativeCapacitorWebView() ? 'native-reauth' : 'web-reauth',
-        error: err,
-      });
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-      if (code.includes('user-mismatch')) {
-        return {
-          ok: false,
-          error: 'Ce compte Google ne correspond pas au propriétaire connecté sur cette boutique.',
-        };
-      }
-      return { ok: false, error: formatAuthErrorFr(err) };
-    }
-  }
-
-  try {
-    const signedInUser = await signInWithGoogleCloud(cleanExpectedEmail ?? undefined);
-    const verifiedEmail = (signedInUser.email || '').trim();
-    const verifiedOk =
-      signedInUser.emailVerified === true &&
-      (!cleanExpectedUid || signedInUser.uid === cleanExpectedUid) &&
-      (!cleanExpectedEmail || verifiedEmail.toLowerCase() === cleanExpectedEmail);
-
-    await signOutCloud().catch(() => {});
-
-    if (!signedInUser.emailVerified) {
-      return {
-        ok: false,
-        error: 'Votre adresse Google n’est pas vérifiée. Utilisez un compte Google vérifié.',
-      };
-    }
-    if (!verifiedOk) {
-      return {
-        ok: false,
-        error:
-          'Le compte Google choisi ne correspond pas aux coordonnées enregistrées sur cette boutique.',
-      };
-    }
-
-    return { ok: true, email: verifiedEmail || 'Compte Google vérifié' };
-  } catch (err) {
-    recordAuthDiagnosticEvent({
-      flow: 'reauth',
-      step: 'signed-out-reauth',
-      error: err,
-    });
-    await signOutCloud().catch(() => {});
-    return { ok: false, error: formatAuthErrorFr(err) };
-  }
+  return {
+    ok: false,
+    error:
+      'La vérification Google est désactivée pour les commerçants. Utilisez votre code PIN personnel local.',
+  };
 }
 
 function unwrapErrorMessage(error: unknown): string {
@@ -642,6 +333,9 @@ export function formatAuthErrorFr(error: unknown): string {
   const rawMessage = unwrapErrorMessage(error);
   const lowerMessage = rawMessage.toLowerCase();
 
+  if (code.includes('merchant-google-disabled')) {
+    return 'L’authentification Google est désactivée pour les commerçants. Utilisez votre numéro de téléphone et votre code PIN personnel.';
+  }
   if (code.includes('android-sha1-mismatch')) {
     return 'Connexion Google Android bloquée pour cet APK (empreinte SHA-1 de signature ou écran OAuth Google non reconnu pour com.boutika). Vérifiez le SHA-1 dans Firebase Console et recompilez l’APK, ou créez votre boutique immédiatement avec votre numéro (+ PIN).';
   }

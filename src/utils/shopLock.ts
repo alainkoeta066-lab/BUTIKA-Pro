@@ -11,7 +11,17 @@ export interface ShopLockConfig {
   pinHash: string | null;
   pinSalt: string | null;
   updatedAt: string;
+  /** Verrouillage automatique après inactivité en minutes (0 = désactivé). */
+  autoLockMinutes?: number;
 }
+
+export const INACTIVITY_LOCK_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 0, label: 'Désactivé' },
+  { value: 5, label: '5 minutes' },
+  { value: 15, label: '15 minutes' },
+  { value: 30, label: '30 minutes' },
+  { value: 60, label: '1 heure' },
+];
 
 export const MIN_CLOSING_PIN_LENGTH = 4;
 export const MAX_CLOSING_PIN_LENGTH = 12;
@@ -24,6 +34,7 @@ export function createDefaultShopLockConfig(): ShopLockConfig {
     pinHash: null,
     pinSalt: null,
     updatedAt: '',
+    autoLockMinutes: 0,
   };
 }
 
@@ -49,7 +60,7 @@ export function validateClosingPin(pin: string): { valid: boolean; reason: strin
 
 export async function createShopLockConfig(
   pin: string,
-  options: { today: string; locked?: boolean; askOnExit?: boolean },
+  options: { today: string; locked?: boolean; askOnExit?: boolean; autoLockMinutes?: number },
 ): Promise<ShopLockConfig> {
   const check = validateClosingPin(pin);
   if (!check.valid) {
@@ -64,6 +75,7 @@ export async function createShopLockConfig(
     pinHash: hash,
     pinSalt: salt,
     updatedAt: options.today,
+    autoLockMinutes: typeof options.autoLockMinutes === 'number' ? options.autoLockMinutes : 0,
   };
 }
 
@@ -98,7 +110,8 @@ export function isShopLockConfigValue(u: unknown): u is ShopLockConfig {
     typeof r.locked === 'boolean' &&
     (r.pinHash === null || typeof r.pinHash === 'string') &&
     (r.pinSalt === null || typeof r.pinSalt === 'string') &&
-    typeof r.updatedAt === 'string'
+    typeof r.updatedAt === 'string' &&
+    (r.autoLockMinutes === undefined || typeof r.autoLockMinutes === 'number')
   );
 }
 
@@ -151,7 +164,7 @@ export function verifyShopRecoveryFields(
   if (!inBoutique || !inOwner || !inPhone || !inCity) {
     return {
       ok: false,
-      error: 'Tous les champs obligatoires (*) doivent être remplis avant la vérification Google.',
+      error: 'Tous les champs obligatoires (*) doivent être remplis avant de vérifier votre code PIN.',
     };
   }
 

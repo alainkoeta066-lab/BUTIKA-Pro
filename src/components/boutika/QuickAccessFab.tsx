@@ -119,7 +119,7 @@ export const QuickAccessFab: React.FC<Props> = ({
   const noAiLabel = !isOnline
     ? 'Mode sans IA : commandes structurées disponibles hors ligne'
     : isLocalMode
-      ? 'Mode local : outils structurés actifs (Google requis pour IA en ligne)'
+      ? 'Mode local : outils métier actifs (hors ligne)'
       : 'Quota IA atteint : outils structurés locaux disponibles';
 
   return (

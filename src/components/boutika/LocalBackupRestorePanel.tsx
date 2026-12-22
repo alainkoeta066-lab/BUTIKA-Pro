@@ -575,49 +575,10 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
         </div>
       </div>
 
-      {!isCloudMode && onBackupLocalShopToCloud && (
-        <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-0.5 text-xs">
-            <p className="font-semibold text-[#17324D] flex items-center gap-1.5">
-              <Cloud className="w-4 h-4 text-[#2864A5]" />
-              <span>Optionnel : copier aussi vers Google Cloud</span>
-            </p>
-            <p className="text-[#617282]">
-              Si vous souhaitez synchroniser sur plusieurs téléphones, connectez un compte Google.
-              {!isOnline && ' (Connexion Internet requise)'}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={isPending || !isOnline}
-            onClick={() => {
-              setCloudFeedback(null);
-              void runWithMinDelay('optional-cloud-backup', async () => {
-                const res = await onBackupLocalShopToCloud();
-                setCloudFeedback(res);
-              });
-            }}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#218653] hover:bg-[#1B6E44] text-white disabled:opacity-50 shrink-0 transition-colors"
-          >
-            {isPendingKey('optional-cloud-backup') ? (
-              <>
-                <ValidationSpinner size="sm" />
-                <span>Synchronisation…</span>
-              </>
-            ) : (
-              <>
-                <Cloud className="w-4 h-4" />
-                <span>Envoyer vers le Cloud (Google)</span>
-              </>
-            )}
-          </button>
-        </div>
-      )}
-
       {isCloudMode && cloudUserEmail && (
         <p className="text-xs text-[#218653] font-medium">
-          Synchronisation Google Cloud également active sur <strong>{cloudUserEmail}</strong>. Vous
-          pouvez tout de même exporter une sauvegarde chiffrée hors ligne à tout moment.
+          Sauvegarde distante active sur <strong>{cloudUserEmail}</strong>. Vous pouvez également
+          exporter une sauvegarde chiffrée hors ligne (.boutika) à tout moment.
         </p>
       )}
 

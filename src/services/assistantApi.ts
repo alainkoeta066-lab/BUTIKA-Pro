@@ -26,7 +26,7 @@ export async function askShopGeminiAssistant(params: {
       ok: false,
       requiresGoogleAuth: true,
       error:
-        'Connectez votre compte Google pour utiliser l’assistant IA en ligne. Les fonctions locales (bilans, stocks, crédits, ventes) restent disponibles hors ligne.',
+        'L’assistant IA en ligne nécessite une session serveur vérifiée. Tous vos outils locaux (bilans, stocks, crédits, ventes) restent disponibles hors ligne à 0 crédit.',
     };
   }
 
@@ -37,7 +37,7 @@ export async function askShopGeminiAssistant(params: {
     return {
       ok: false,
       requiresGoogleAuth: true,
-      error: 'Impossible de vérifier votre session Google. Reconnectez-vous puis réessayez.',
+      error: 'Impossible de vérifier votre session en ligne. Utilisez les outils locaux hors ligne.',
     };
   }
 
@@ -45,7 +45,7 @@ export async function askShopGeminiAssistant(params: {
     return {
       ok: false,
       requiresGoogleAuth: true,
-      error: 'Session Google requise pour appeler l’assistant IA en ligne.',
+      error: 'Session serveur requise pour appeler l’assistant IA en ligne.',
     };
   }
 

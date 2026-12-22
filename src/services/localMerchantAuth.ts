@@ -420,7 +420,7 @@ export async function loginLocalPhoneAccount(
     return {
       ok: false,
       error:
-        'Aucune boutique locale trouvée avec ce numéro sur cet appareil. Créez une nouvelle boutique ou connectez-vous avec Google pour restaurer votre sauvegarde Cloud.',
+        'Aucune boutique locale trouvée avec ce numéro sur cet appareil. Créez un compte commerçant ou restaurez une sauvegarde chiffrée (.boutika).',
     };
   }
 
@@ -437,13 +437,10 @@ export async function loginLocalPhoneAccount(
 
   const pinOk = await verifyStoredPinHash(pin, account);
   if (!pinOk) {
-    const baseFailures =
-      account.lockedUntilMs !== null && account.lockedUntilMs <= nowMs
-        ? 0
-        : account.failedLoginAttempts;
-    const nextFailures = baseFailures + 1;
-    const shouldLock = nextFailures >= MAX_PIN_LOGIN_ATTEMPTS;
-    const lockedUntilMs = shouldLock ? nowMs + PIN_LOCKOUT_DURATION_MS : null;
+    const nextFailures = (account.failedLoginAttempts || 0) + 1;
+    const lockoutMs = computeProgressiveLockoutMs(nextFailures);
+    const shouldLock = lockoutMs > 0;
+    const lockedUntilMs = shouldLock ? nowMs + lockoutMs : null;
 
     await driver.putAccount({
       ...account,
@@ -452,13 +449,13 @@ export async function loginLocalPhoneAccount(
       updatedAt: new Date(nowMs).toISOString(),
     });
 
-    if (shouldLock) {
+    if (shouldLock && lockedUntilMs !== null) {
+      const lockMinutes = Math.max(1, Math.round(lockoutMs / 60_000));
       return {
         ok: false,
         lockedUntilMs,
         remainingAttempts: 0,
-        error:
-          'Code PIN incorrect 5 fois de suite. Par sécurité, la connexion est temporairement bloquée pendant 5 minutes.',
+        error: `Code PIN incorrect (${nextFailures} tentatives). Par sécurité, la connexion est bloquée pendant ${lockMinutes} minute(s).`,
       };
     }
 
@@ -518,22 +515,20 @@ export async function verifyActiveLocalAccountPin(
   }
   const ok = await verifyStoredPinHash(pin.trim(), account);
   if (!ok) {
-    const nextFailures =
-      (account.lockedUntilMs !== null && account.lockedUntilMs <= nowMs
-        ? 0
-        : account.failedLoginAttempts) + 1;
-    const lockedUntilMs =
-      nextFailures >= MAX_PIN_LOGIN_ATTEMPTS ? nowMs + PIN_LOCKOUT_DURATION_MS : null;
+    const nextFailures = (account.failedLoginAttempts || 0) + 1;
+    const lockoutMs = computeProgressiveLockoutMs(nextFailures);
+    const lockedUntilMs = lockoutMs > 0 ? nowMs + lockoutMs : null;
     await driver.putAccount({
       ...account,
       failedLoginAttempts: nextFailures,
       lockedUntilMs,
       updatedAt: new Date(nowMs).toISOString(),
     });
+    const lockMinutes = Math.max(1, Math.round(lockoutMs / 60_000));
     return {
       ok: false,
       error: lockedUntilMs
-        ? 'Trop de tentatives erronées : blocage de 5 minutes activé.'
+        ? `Trop de tentatives erronées : blocage progressif de ${lockMinutes} minute(s) activé.`
         : 'Code PIN du compte local incorrect.',
     };
   }
@@ -600,7 +595,7 @@ export async function registerOrAttachLocalAccountForRestoredShop(
   if (existing && existing.boutiqueId !== params.shop.boutiqueId) {
     return {
       ok: false,
-      error: `Le numéro ${phoneCheck.display} est déjà lié à une autre boutique locale (« ${existing.boutiqueName} »). Choisissez un autre numéro ou connectez-vous d'abord à cette boutique pour l'écraser.`,
+      error: `Le numéro ${phoneCheck.display} est déjà lié à une autre boutique locale (« ${existing.boutiqueName} »). Choisissez un autre numéro afin d’éviter toute perte ou mélange de données.`,
     };
   }
 
@@ -657,6 +652,120 @@ export async function registerOrAttachLocalAccountForRestoredShop(
   await setActiveLocalSession(session, driver);
 
   return { ok: true, account, shop: updatedShop, session };
+}
+
+export function computeProgressiveLockoutMs(failedAttempts: number): number {
+  if (failedAttempts < MAX_PIN_LOGIN_ATTEMPTS) return 0;
+  if (failedAttempts === 5) return 60 * 1000; // 1 min
+  if (failedAttempts === 6) return 5 * 60 * 1000; // 5 min
+  if (failedAttempts === 7) return 15 * 60 * 1000; // 15 min
+  return 30 * 60 * 1000; // 30 min max
+}
+
+export interface LegacyShopSummary {
+  boutiqueId: string;
+  boutiqueName: string;
+  ownerName: string;
+  city: string;
+  phone: string;
+  accountMode: 'local' | 'google';
+  hasProductsCount: number;
+  hasSalesCount: number;
+  updatedAt: string;
+}
+
+export async function listLegacyUnattachedShops(
+  driver: LocalShopDbDriver = getLocalShopDbDriver(),
+): Promise<LegacyShopSummary[]> {
+  const accounts = await driver.listAccounts();
+  const attachedBoutiqueIds = new Set(accounts.map((a) => a.boutiqueId));
+  const allShops = await driver.listShops();
+  return allShops
+    .filter((shop) => !attachedBoutiqueIds.has(shop.boutiqueId))
+    .map((shop) => ({
+      boutiqueId: shop.boutiqueId,
+      boutiqueName: shop.boutique.name,
+      ownerName: shop.boutique.ownerName,
+      city: shop.boutique.city,
+      phone: shop.boutique.phone,
+      accountMode: shop.accountMode,
+      hasProductsCount: Array.isArray(shop.products) ? shop.products.length : 0,
+      hasSalesCount: Array.isArray(shop.sales) ? shop.sales.length : 0,
+      updatedAt: shop.updatedAt,
+    }));
+}
+
+export async function migrateLegacyBoutiqueToLocalPhone(
+  params: {
+    boutiqueId: string;
+    phoneRaw: string;
+    countryDialCode?: string;
+    pin: string;
+    pinConfirm: string;
+    expectedOwnerName: string;
+    expectedCity: string;
+    explicitConfirmation: boolean;
+  },
+  driver: LocalShopDbDriver = getLocalShopDbDriver(),
+): Promise<CreateLocalAccountResult> {
+  if (!params.explicitConfirmation) {
+    return {
+      ok: false,
+      error:
+        'Veuillez confirmer explicitement que vous êtes le propriétaire légitime de cette ancienne boutique avant de lui rattacher un code PIN local.',
+    };
+  }
+
+  const shop = await loadIsolatedShop(params.boutiqueId, driver);
+  if (!shop) {
+    return {
+      ok: false,
+      error:
+        'Ancienne boutique introuvable sur cet appareil. Si elle était uniquement dans le Cloud, restaurez d’abord son fichier de sauvegarde chiffrée (.boutika).',
+    };
+  }
+
+  // Vérification de propriété minimale avant tout rattachement (évite l'attachement automatique par simple numéro)
+  const norm = (v: string) =>
+    v
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+  const ownerOk =
+    Boolean(norm(params.expectedOwnerName)) &&
+    norm(params.expectedOwnerName) === norm(shop.boutique.ownerName || '');
+  const cityOk =
+    Boolean(norm(params.expectedCity)) &&
+    norm(params.expectedCity) === norm(shop.boutique.city || '');
+  if (!ownerOk || !cityOk) {
+    return {
+      ok: false,
+      error:
+        'Le nom du propriétaire ou la ville ne correspond pas aux données enregistrées de cette ancienne boutique. Migration refusée par sécurité.',
+    };
+  }
+
+  const accounts = await driver.listAccounts();
+  const alreadyAttachedToOtherAccount = accounts.find((a) => a.boutiqueId === shop.boutiqueId);
+  if (alreadyAttachedToOtherAccount) {
+    return {
+      ok: false,
+      error: `Cette boutique est déjà protégée par un compte téléphone local (${alreadyAttachedToOtherAccount.phoneDisplay}). Connectez-vous avec ce numéro et son code PIN.`,
+    };
+  }
+
+  return registerOrAttachLocalAccountForRestoredShop(
+    {
+      shop,
+      phoneRaw: params.phoneRaw,
+      countryDialCode: params.countryDialCode,
+      pin: params.pin,
+      pinConfirm: params.pinConfirm,
+    },
+    driver,
+  );
 }
 
 export async function listLocalAccountsSummary(
