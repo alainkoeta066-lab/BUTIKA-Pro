@@ -90,7 +90,11 @@ import {
   AdminIamCapabilities,
   AdminMerchantRecord,
   AiPlatformSettings,
+  BillingSubscriptionRecord,
+  MerchantBillingProfile,
+  MerchantTrialRecord,
   MobileMoneyOperatorConfig,
+  PaymentRequestRecord,
   PaymentSettingsHistoryEntry,
   PaymentSettingsRecord,
   PlanId,
@@ -108,6 +112,11 @@ import { useDelayedValidation } from '../../hooks/useDelayedValidation';
 import { ValidationSpinner } from './ValidationSpinner';
 import { BoutikaLogo } from './BoutikaLogo';
 import { AdminPaymentSettingsPanel } from './AdminPaymentSettingsPanel';
+import {
+  AdminPaymentRequestsPanel,
+  AdminTrialAndMerchantsPanel,
+  type AdminBillingPanelsActions,
+} from './AdminBillingPanels';
 
 interface Props {
   plans: SubscriptionPlan[];
@@ -148,6 +157,14 @@ interface Props {
   onBackToPublic: () => void;
   adminUid?: string | null;
   supportThreads?: SupportThreadSummary[];
+  billingMerchants?: MerchantBillingProfile[];
+  billingTrials?: MerchantTrialRecord[];
+  billingPaymentRequests?: PaymentRequestRecord[];
+  billingSubscriptions?: BillingSubscriptionRecord[];
+  billingLoading?: boolean;
+  billingError?: string | null;
+  serverNowMs?: number;
+  billingActions?: AdminBillingPanelsActions;
 }
 
 type AdminTab =
@@ -214,6 +231,14 @@ export const AdminConsoleView: React.FC<Props> = ({
   onBackToPublic,
   adminUid = null,
   supportThreads = [],
+  billingMerchants = [],
+  billingTrials = [],
+  billingPaymentRequests = [],
+  billingSubscriptions = [],
+  billingLoading = false,
+  billingError = null,
+  serverNowMs,
+  billingActions,
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [settingsForm, setSettingsForm] = useState<AiPlatformSettings>(platformSettings);
@@ -1296,16 +1321,24 @@ export const AdminConsoleView: React.FC<Props> = ({
             {NAV_TABS.map((item) => {
               const active = tab === item.id;
               const Icon = item.icon;
+              const pendingTrialCount = billingTrials.filter(
+                (t) => t.status === 'EN_ATTENTE' || t.status === 'INFO_DEMANDEE',
+              ).length;
+              const pendingBillingPayCount = billingPaymentRequests.filter(
+                (r) => r.status === 'EN_ATTENTE' || r.status === 'EN_VERIFICATION',
+              ).length;
               const badgeCount =
                 item.id === 'messages'
                   ? totalUnreadSupportMessages
-                  : item.id === 'compliance'
-                    ? complianceSummary.counts.critical + complianceSummary.counts.high
-                    : item.id === 'payments'
-                      ? stats.pendingPay
-                      : item.id === 'events'
-                        ? platformEvents.filter((e) => e.severity === 'critical').length
-                        : 0;
+                  : item.id === 'merchants'
+                    ? pendingTrialCount
+                    : item.id === 'compliance'
+                      ? complianceSummary.counts.critical + complianceSummary.counts.high
+                      : item.id === 'payments'
+                        ? stats.pendingPay + pendingBillingPayCount
+                        : item.id === 'events'
+                          ? platformEvents.filter((e) => e.severity === 'critical').length
+                          : 0;
 
               return (
                 <button
@@ -2037,6 +2070,17 @@ export const AdminConsoleView: React.FC<Props> = ({
                 })}
               </div>
             )}
+
+            <AdminTrialAndMerchantsPanel
+              merchants={billingMerchants}
+              boutiques={merchants}
+              trials={billingTrials}
+              paymentRequests={billingPaymentRequests}
+              subscriptions={billingSubscriptions}
+              serverNowMs={serverNowMs ?? Date.now()}
+              isCloudAdmin={isCloudAdmin}
+              {...billingActions}
+            />
           </div>
         )}
 
@@ -2624,6 +2668,20 @@ export const AdminConsoleView: React.FC<Props> = ({
                 onSavePaymentSettings={onSavePaymentSettings}
               />
             )}
+
+            <AdminPaymentRequestsPanel
+              merchants={billingMerchants}
+              boutiques={merchants}
+              trials={billingTrials}
+              paymentRequests={billingPaymentRequests}
+              subscriptions={billingSubscriptions}
+              plans={plansDraft}
+              loading={billingLoading}
+              error={billingError}
+              serverNowMs={serverNowMs ?? Date.now()}
+              isCloudAdmin={isCloudAdmin}
+              {...billingActions}
+            />
 
             {/* KPI Paiements */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

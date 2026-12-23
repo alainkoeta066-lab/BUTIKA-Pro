@@ -222,7 +222,7 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
       getIdToken: getIdTokenMock,
     } as unknown as User;
 
-    // 1. Création essai gratuit ('decouverte') -> statut Actif, 3 écritures batch cohérentes
+    // 1. Création essai gratuit ('decouverte') -> statut 'En attente de paiement' + ESSAI_EN_ATTENTE (5 écritures batch cohérentes)
     const bId = await createCloudBoutique({
       user: newUser,
       boutiqueInput: {
@@ -256,14 +256,15 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
     });
 
     expect(bId).toMatch(/^btk-uidNewMe-/);
-    expect(onboardingMocks.batchSetMock).toHaveBeenCalledTimes(3);
+    expect(onboardingMocks.batchSetMock).toHaveBeenCalledTimes(5);
     const boutiqueWrite = onboardingMocks.batchSetMock.mock.calls[0][1];
     expect(boutiqueWrite).toMatchObject({
       boutiqueId: bId,
       ownerUid: 'uidNewMerchant01',
       ownerEmail: 'nouveau.marchand@gmail.com',
       planId: 'decouverte',
-      subscriptionStatus: 'Actif',
+      subscriptionStatus: 'En attente de paiement',
+      accessStatus: 'ESSAI_EN_ATTENTE',
       subscriptionStartDate: '2026-12-14T10:00:00Z',
       subscriptionExpirationDate: '2026-12-16T10:00:00Z',
     });

@@ -610,6 +610,15 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     );
   });
 
+  app.get('/api/billing/server-time', (_req: Request, res: Response) => {
+    const serverNowMs = Date.now();
+    res.status(200).set('Cache-Control', 'no-store').json({
+      ok: true,
+      serverNowMs,
+      isoUtc: new Date(serverNowMs).toISOString(),
+    });
+  });
+
   // Toute route /api/admin/* inconnue doit impérativement retourner JSON 404 (jamais index.html HTTP 200/404)
   app.use('/api/admin', function apiAdminNotFoundJson(req: Request, res: Response) {
     res.status(404).type('application/json').json({

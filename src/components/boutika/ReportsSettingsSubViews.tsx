@@ -30,9 +30,14 @@ import type {
   DigestLogEntry,
   DigestLogStatus,
   LocalMerchantAccount,
+  MerchantBillingProfile,
+  MerchantTrialRecord,
+  MobileMoneyOperatorLabel,
   OwnerProfileRecord,
   PaymentMethodBF,
+  PaymentRequestRecord,
   PlanId,
+  PublicPaymentConfig,
   SessionRecord,
   StockMovement,
   SubscriptionPayment,
@@ -41,6 +46,7 @@ import type {
   SubscriptionStatus,
   UnsupportedQuestionEntry,
 } from '../../types/boutika';
+import { MerchantBillingPanel } from './MerchantBillingPanel';
 import { BoutiqueEmblem } from './BoutikaLogo';
 import { BilanCenter } from './BilanCenter';
 import { DailyDigestPanel } from './DailyDigestPanel';
@@ -1093,8 +1099,23 @@ export const SubscriptionView: React.FC<{
   plans: SubscriptionPlan[];
   subscription: SubscriptionRecord;
   payments: SubscriptionPayment[];
+  boutique?: BoutiqueProfile;
   today?: DateKey;
   isCloudMode?: boolean;
+  publicPaymentConfig?: PublicPaymentConfig | null;
+  merchantProfile?: MerchantBillingProfile | null;
+  merchantTrial?: MerchantTrialRecord | null;
+  billingPaymentRequests?: PaymentRequestRecord[];
+  serverNowMs?: number;
+  serverClockSynced?: boolean;
+  onSubmitPaymentRequest?: (input: {
+    plan: SubscriptionPlan;
+    provider: MobileMoneyOperatorLabel;
+    declaredAmountFCFA: number;
+    transactionReference: string;
+    declaredPaymentDate: string;
+  }) => Promise<PaymentRequestRecord>;
+  onInitializeMerchantProfile?: () => Promise<void>;
   reminderOptedOut?: boolean;
   notificationPermission?: 'granted' | 'denied' | 'default' | 'unsupported';
   onOptOutReminders?: () => void;
@@ -1109,14 +1130,22 @@ export const SubscriptionView: React.FC<{
   plans,
   subscription,
   payments,
+  boutique,
   today,
   isCloudMode = false,
+  publicPaymentConfig = null,
+  merchantProfile = null,
+  merchantTrial = null,
+  billingPaymentRequests = [],
+  serverNowMs,
+  serverClockSynced = false,
+  onSubmitPaymentRequest,
+  onInitializeMerchantProfile,
   reminderOptedOut = false,
   notificationPermission = 'unsupported',
   onOptOutReminders,
   onEnableReminders,
   onRequestNotificationPermission,
-  onChangeSubscriptionStatus,
   onRenewSubscription,
 }) => {
   const [selectedPlan, setSelectedPlan] = useState<PlanId>(
@@ -1190,7 +1219,24 @@ export const SubscriptionView: React.FC<{
 
   return (
     <div className="space-y-6">
-      {isCloudMode ? (
+      {boutique && (
+        <MerchantBillingPanel
+          isCloudMode={isCloudMode}
+          boutique={boutique}
+          subscription={subscription}
+          plans={plans}
+          publicPaymentConfig={publicPaymentConfig}
+          merchantProfile={merchantProfile}
+          merchantTrial={merchantTrial}
+          paymentRequests={billingPaymentRequests}
+          serverNowMs={serverNowMs ?? nowMs}
+          serverClockSynced={serverClockSynced}
+          onSubmitPaymentRequest={onSubmitPaymentRequest}
+          onInitializeMerchantProfile={onInitializeMerchantProfile}
+        />
+      )}
+
+      {!boutique && isCloudMode && (
         <TrustCallout tone="info" icon={<Info className="w-4 h-4" />}>
           <p className="text-xs">
             <strong>Activation sécurisée par l’administrateur :</strong> après paiement Mobile Money,
@@ -1198,29 +1244,14 @@ export const SubscriptionView: React.FC<{
             par l’administrateur BOUTIKA-GESTION.
           </p>
         </TrustCallout>
-      ) : (
+      )}
+      {!boutique && !isCloudMode && (
         <TrustCallout tone="warning" icon={<Info className="w-4 h-4" />}>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full">
-            <p className="text-xs">
-              <strong>Gestion de formule (Mode local) :</strong> sur cet appareil autonome, vous pouvez consulter et suivre l’état local de votre formule. Pensez à exporter régulièrement une sauvegarde chiffrée (.boutika).
-            </p>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => onChangeSubscriptionStatus('Expiré')}
-                className="px-3 py-2 min-h-[38px] text-xs font-semibold bg-[#B83737] hover:bg-[#A63535] text-white rounded-lg transition-colors"
-              >
-                Passer en Expiré
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeSubscriptionStatus('Actif')}
-                className="px-3 py-2 min-h-[38px] text-xs font-semibold bg-[#16794B] hover:bg-[#12623D] text-white rounded-lg transition-colors"
-              >
-                Activer l’abonnement
-              </button>
-            </div>
-          </div>
+          <p className="text-xs">
+            <strong>Mode local hors ligne :</strong> vos données commerciales restent intactes sur
+            cet appareil. Pour soumettre et faire valider un abonnement, connectez-vous à votre
+            compte en ligne avec une connexion Internet.
+          </p>
         </TrustCallout>
       )}
 
@@ -1297,7 +1328,7 @@ export const SubscriptionView: React.FC<{
               ) : isCloudMode ? (
                 `Envoyer demande de paiement (${provider})`
               ) : (
-                `Activer le renouvellement (${provider})`
+                `Connexion requise pour activer (${provider})`
               )}
             </button>
 

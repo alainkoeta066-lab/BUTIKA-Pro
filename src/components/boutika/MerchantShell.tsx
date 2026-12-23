@@ -55,10 +55,16 @@ import {
   DigestLogEntry,
   DigestLogStatus,
   LocalMerchantAccount,
+  MerchantAccessStatus,
+  MerchantBillingProfile,
   MerchantSection,
+  MerchantTrialRecord,
+  MobileMoneyOperatorLabel,
   OwnerProfileRecord,
   PaymentMethodBF,
+  PaymentRequestRecord,
   PlanId,
+  PublicPaymentConfig,
   SaleLineItem,
   SessionRecord,
   StockMovement,
@@ -285,6 +291,21 @@ interface Props {
   onMarkSupportRead?: () => void;
   cloudFallbackNotice?: string | null;
   onDismissCloudFallbackNotice?: () => void;
+  publicPaymentConfig?: PublicPaymentConfig | null;
+  merchantBillingProfile?: MerchantBillingProfile | null;
+  merchantBillingTrial?: MerchantTrialRecord | null;
+  billingPaymentRequests?: PaymentRequestRecord[];
+  billingAccessStatus?: MerchantAccessStatus | null;
+  serverNowMs?: number;
+  serverClockSynced?: boolean;
+  onSubmitPaymentRequest?: (input: {
+    plan: SubscriptionPlan;
+    provider: MobileMoneyOperatorLabel;
+    declaredAmountFCFA: number;
+    transactionReference: string;
+    declaredPaymentDate: string;
+  }) => Promise<PaymentRequestRecord>;
+  onInitializeMerchantProfile?: () => Promise<void>;
 }
 
 const OPERATIONS_ITEMS: { id: MerchantSection; label: string; icon: React.ReactNode }[] = [
@@ -401,7 +422,20 @@ export const MerchantShell: React.FC<Props> = (props) => {
     props.onSelectSection?.(next);
   };
 
-  const isLocked = Boolean(props.trialStatus?.expired) || props.subscription.status !== 'Actif';
+  const billingExpiredOrPending =
+    props.billingAccessStatus != null &&
+    props.billingAccessStatus !== 'ESSAI_ACTIF' &&
+    props.billingAccessStatus !== 'ABONNEMENT_ACTIF';
+  const isLocked =
+    Boolean(props.trialStatus?.expired) ||
+    props.subscription.status !== 'Actif' ||
+    billingExpiredOrPending;
+  const allowReadOnlyDashboard =
+    isLocked &&
+    (props.billingAccessStatus === 'ESSAI_EXPIRE' ||
+      props.billingAccessStatus === 'ABONNEMENT_EXPIRE' ||
+      Boolean(props.trialStatus?.expired) ||
+      props.subscription.status === 'Expiré');
   const currentPlan =
     props.plans.find((p) => p.id === props.subscription.planId) || props.plans[2] || props.plans[0];
   const currentLabel = ALL_SIDEBAR_ITEMS.find((i) => i.id === section)?.label || 'Tableau de bord';
@@ -919,38 +953,82 @@ export const MerchantShell: React.FC<Props> = (props) => {
             );
           })()}
 
-          {isLocked && section !== 'subscription' && section !== 'help' ? (
+          {isLocked && allowReadOnlyDashboard && section === 'dashboard' && (
+            <div className="mb-4 rounded-xl border border-[#EFC2C2] bg-[#FEF2F2] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5 text-xs text-[#7F1D1D]">
+                <p className="font-semibold">
+                  {props.billingAccessStatus === 'ESSAI_EXPIRE' || props.trialStatus?.expired
+                    ? 'Essai gratuit de 48 h expiré — mode lecture seule'
+                    : 'Abonnement expiré — mode lecture seule'}
+                </p>
+                <p>
+                  Toutes vos données ({props.products.length} produits, {props.sales.length} ventes)
+                  sont conservées. L’ajout de nouvelles ventes, produits, commandes et dépenses est
+                  suspendu jusqu’à activation d’un abonnement.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => selectSection('subscription')}
+                className="px-4 py-2 min-h-[40px] rounded-lg bg-[#0B1F33] hover:bg-[#081726] text-white text-xs font-semibold shrink-0"
+              >
+                Voir les formules &amp; payer
+              </button>
+            </div>
+          )}
+
+          {isLocked &&
+          section !== 'subscription' &&
+          section !== 'help' &&
+          !(allowReadOnlyDashboard && section === 'dashboard') ? (
             <div className="max-w-xl mx-auto my-10 rounded-xl border border-[#EFC2C2] bg-white p-6 sm:p-8 text-center space-y-4 shadow-xs">
               <div className="w-12 h-12 rounded-xl bg-[#FDF1F1] border border-[#EFC2C2] text-[#B83737] flex items-center justify-center mx-auto">
                 <Lock className="w-6 h-6" />
               </div>
               <h2 className="text-xl font-display font-bold text-[#0B1F33]">
-                {props.subscription.status === 'En attente de paiement'
-                  ? 'Abonnement en attente de validation Admin'
-                  : props.trialStatus?.isTrial && props.trialStatus?.expired
-                    ? 'Essai gratuit de 2 jours terminé'
-                    : `Accès bloqué · Abonnement ${props.subscription.status.toLowerCase()}`}
+                {props.billingAccessStatus === 'ESSAI_EN_ATTENTE'
+                  ? 'Demande d’essai gratuit (48 h) en attente d’autorisation'
+                  : props.billingAccessStatus === 'INSCRIPTION_EN_ATTENTE'
+                    ? 'Inscription en attente de validation Admin'
+                    : props.billingAccessStatus === 'COMPTE_REFUSE'
+                      ? 'Accès refusé par l’administration'
+                      : props.billingAccessStatus === 'COMPTE_SUSPENDU' ||
+                          props.subscription.status === 'Suspendu'
+                        ? 'Compte suspendu temporairement'
+                        : props.subscription.status === 'En attente de paiement'
+                          ? 'Abonnement en attente de validation Admin'
+                          : props.billingAccessStatus === 'ESSAI_EXPIRE' ||
+                              (props.trialStatus?.isTrial && props.trialStatus?.expired)
+                            ? 'Essai gratuit de 48 heures terminé'
+                            : `Accès restreint · Abonnement ${props.subscription.status.toLowerCase()}`}
               </h2>
               <p className="text-sm text-[#5A6B7C] leading-relaxed">
-                {props.subscription.status === 'En attente de paiement' ? (
+                {props.billingAccessStatus === 'ESSAI_EN_ATTENTE' ? (
+                  <>
+                    Votre demande d’essai gratuit pour <strong>{props.boutique.name}</strong> est
+                    bien enregistrée. Un administrateur BOUTIKA doit autoriser votre période
+                    d’essai de 48 h avant l’activation de votre espace de vente.
+                  </>
+                ) : props.subscription.status === 'En attente de paiement' ? (
                   <>
                     Votre demande pour <strong>{props.boutique.name}</strong> ({currentPlan.name})
                     est bien enregistrée en attente de confirmation. L’administrateur débloquera
                     l’accès automatiquement dès vérification de votre règlement Mobile Money.
                   </>
-                ) : props.trialStatus?.isTrial && props.trialStatus?.expired ? (
+                ) : props.billingAccessStatus === 'ESSAI_EXPIRE' ||
+                  (props.trialStatus?.isTrial && props.trialStatus?.expired) ? (
                   <>
-                    Essai gratuit de 2 jours terminé — toutes vos données de{' '}
+                    Essai gratuit de 48 h terminé — toutes vos données de{' '}
                     <strong>{props.boutique.name}</strong> ({props.products.length} produits,{' '}
                     {props.sales.length} ventes) sont conservées en sécurité. Activez une formule
-                    payante pour débloquer votre tableau de bord.
+                    payante pour enregistrer de nouvelles ventes, produits, commandes ou dépenses.
                   </>
                 ) : (
                   <>
                     Les données de <strong>{props.boutique.name}</strong> ({props.products.length}{' '}
                     produits, {props.sales.length} ventes) sont intactes et conservées. Renouvelez
                     votre formule ({formatFCFA(currentPlan.priceFCFA)}/mois) pour débloquer votre
-                    tableau de bord.
+                    espace opérationnel.
                   </>
                 )}
               </p>
@@ -965,9 +1043,11 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onClick={() => selectSection('subscription')}
                   className="px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#081726] rounded-lg"
                 >
-                  {props.subscription.status === 'En attente de paiement'
+                  {props.subscription.status === 'En attente de paiement' ||
+                  props.billingAccessStatus === 'ESSAI_EN_ATTENTE'
                     ? 'Voir mon abonnement & paiements'
-                    : props.trialStatus?.isTrial && props.trialStatus?.expired
+                    : props.billingAccessStatus === 'ESSAI_EXPIRE' ||
+                        (props.trialStatus?.isTrial && props.trialStatus?.expired)
                       ? 'Choisir un abonnement'
                       : 'Renouveler mon abonnement'}
                 </button>
@@ -1192,8 +1272,17 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   plans={props.plans}
                   subscription={props.subscription}
                   payments={props.subscriptionPayments}
+                  boutique={props.boutique}
                   today={props.today}
                   isCloudMode={Boolean(props.cloudUserEmail)}
+                  publicPaymentConfig={props.publicPaymentConfig}
+                  merchantProfile={props.merchantBillingProfile}
+                  merchantTrial={props.merchantBillingTrial}
+                  billingPaymentRequests={props.billingPaymentRequests}
+                  serverNowMs={props.serverNowMs}
+                  serverClockSynced={props.serverClockSynced}
+                  onSubmitPaymentRequest={props.onSubmitPaymentRequest}
+                  onInitializeMerchantProfile={props.onInitializeMerchantProfile}
                   reminderOptedOut={props.reminderOptedOut}
                   notificationPermission={props.notificationPermission}
                   onOptOutReminders={props.onOptOutReminders}

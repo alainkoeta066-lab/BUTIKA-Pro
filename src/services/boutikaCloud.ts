@@ -71,6 +71,7 @@ import type {
   BoutikaSale,
   BoutiqueMemoryEntry,
   BoutiqueProfile,
+  MerchantAccessStatus,
   PaymentMethodBF,
   PaymentSettingsHistoryEntry,
   PaymentSettingsRecord,
@@ -93,6 +94,8 @@ import {
   areBothOperatorsConfigured,
   createEmptyPaymentSettings,
   extractPublicPaymentConfig,
+  generateMerchantId,
+  generateTrialId,
   validateBfMobileMoneyNumber,
 } from '../utils/billingStateMachine';
 
@@ -582,9 +585,13 @@ function mapDocToBoutique(data: DocumentData): {
     autoRenew: asBool(data.autoRenew, false),
   };
 
+  const merchantIdRaw = asString(data.merchantId, '').trim();
+  const accessStatusRaw = asString(data.accessStatus, '').trim() as MerchantAccessStatus | '';
   const merchantRecord: AdminMerchantRecord = {
     id: boutiqueId,
     boutiqueId,
+    ...(merchantIdRaw ? { merchantId: merchantIdRaw } : {}),
+    ...(accessStatusRaw ? { accessStatus: accessStatusRaw } : {}),
     ...(ownerUidRaw ? { ownerUid: ownerUidRaw } : {}),
     ...(asString(data.ownerEmail, '').trim() ? { ownerEmail: asString(data.ownerEmail, '').trim() } : {}),
     subdomainSlug: boutique.subdomainSlug,
@@ -1445,8 +1452,13 @@ export async function createCloudBoutique(params: {
   const paymentId = sanitizeId(`PAY-${uniqueNonce}`, `PAY-${Date.now()}`);
   const txId = sanitizeId(`TX-${uniqueNonce}`, `TX-${Date.now()}`);
 
-  const resolvedStatus: SubscriptionStatus =
-    safePlanId === 'decouverte' ? 'Actif' : 'En attente de paiement';
+  // Conformité Phase D / firestore.rules : aucun nouvel inscrit ne s'auto-active.
+  // Tout essai 48 h démarre uniquement après autorisation explicite de l'administrateur.
+  const merchantId = generateMerchantId();
+  const trialId = generateTrialId(merchantId);
+  const accessStatus: MerchantAccessStatus =
+    safePlanId === 'decouverte' ? 'ESSAI_EN_ATTENTE' : 'INSCRIPTION_EN_ATTENTE';
+  const resolvedStatus: SubscriptionStatus = 'En attente de paiement';
   const resolvedStart = hasTimeComponent(startDate) ? startDate : toSubscriptionIsoUtc();
   const resolvedRawExp = hasTimeComponent(expirationDate)
     ? expirationDate
@@ -1455,6 +1467,12 @@ export async function createCloudBoutique(params: {
     safePlanId === 'decouverte'
       ? clampTrialExpirationDate(resolvedStart, resolvedRawExp)
       : resolvedRawExp;
+
+  const phoneCheck = validateBfMobileMoneyNumber(cleanPhone);
+  const phoneE164 = phoneCheck.ok
+    ? phoneCheck.e164
+    : `+${cleanPhone.replace(/\D/g, '').slice(0, 15) || '22600000000'}`;
+  const phoneDisplay = phoneCheck.ok ? phoneCheck.display : cleanPhone;
 
   const rawPayments = Array.isArray(boutiqueInput.acceptedPayments)
     ? boutiqueInput.acceptedPayments.map((m) => asPaymentMethod(m))
@@ -1469,6 +1487,8 @@ export async function createCloudBoutique(params: {
     boutiqueId,
     ownerUid: user.uid,
     ownerEmail: cleanOwnerEmail,
+    merchantId,
+    accessStatus,
     subdomainSlug: slug,
     name: cleanName,
     logoPreset: safeLogoPreset,
@@ -1489,6 +1509,35 @@ export async function createCloudBoutique(params: {
     productsCount: 0,
     salesCount: 0,
     createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const merchantProfilePayload = {
+    merchantId,
+    ownerUid: user.uid,
+    phoneE164: phoneE164.slice(0, 20),
+    phoneDisplay: phoneDisplay.slice(0, 32),
+    ownerName: cleanOwner,
+    city: cleanCity,
+    primaryBoutiqueId: boutiqueId,
+    primaryBoutiqueName: cleanName,
+    accessStatus,
+    hasUsedFreeTrial: false,
+    ...(safePlanId === 'decouverte' ? { trialId } : {}),
+    duplicateFlagged: false,
+    firstRegisteredAt: resolvedStart.slice(0, 32),
+    phoneChangedCount: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const trialRequestPayload = {
+    trialId,
+    merchantId,
+    boutiqueId,
+    ownerUid: user.uid,
+    status: 'EN_ATTENTE' as const,
+    requestedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
@@ -1526,6 +1575,10 @@ export async function createCloudBoutique(params: {
   const commitAll = async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'boutiques', boutiqueId), boutiquePayload);
+    batch.set(doc(db, 'merchants', merchantId), merchantProfilePayload);
+    if (safePlanId === 'decouverte') {
+      batch.set(doc(db, 'merchantTrials', trialId), trialRequestPayload);
+    }
     batch.set(
       doc(db, `boutiques/${boutiqueId}/subscriptionPayments`, paymentId),
       subPaymentPayload,
@@ -1554,10 +1607,11 @@ export async function createCloudBoutique(params: {
         await commitAll();
         return boutiqueId;
       } catch (retryErr) {
-        // Pour l'essai gratuit (0 F CFA), ne jamais bloquer l'ouverture de la boutique si le journal de paiement secondaire échoue
         if (safePlanId === 'decouverte') {
           try {
             await setDoc(doc(db, 'boutiques', boutiqueId), boutiquePayload);
+            void setDoc(doc(db, 'merchants', merchantId), merchantProfilePayload).catch(() => {});
+            void setDoc(doc(db, 'merchantTrials', trialId), trialRequestPayload).catch(() => {});
             void setDoc(
               doc(db, `boutiques/${boutiqueId}/subscriptionPayments`, paymentId),
               subPaymentPayload,

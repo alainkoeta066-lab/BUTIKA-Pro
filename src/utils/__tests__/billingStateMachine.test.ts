@@ -197,4 +197,18 @@ describe('billingStateMachine', () => {
     expect(mapAccessStatusToLegacy('PAIEMENT_EN_VERIFICATION')).toBe('En attente de paiement');
     expect(mapAccessStatusToLegacy('COMPTE_REFUSE')).toBe('Annulé');
   });
+
+  it('keeps firestore.rules hardened against merchant self-activation and double validation', async () => {
+    const fs = await import('node:fs');
+    const rules = fs.readFileSync('firestore.rules', 'utf8');
+    // Boutique creation must never allow non-admin self-activation
+    expect(rules).toContain("'INSCRIPTION_EN_ATTENTE'");
+    expect(rules).toContain("'ESSAI_EN_ATTENTE'");
+    // Payment transactions & reference locks are immutable
+    expect(rules).toContain('match /paymentTransactions/{txId}');
+    expect(rules).toContain('match /paymentReferenceLocks/{refKey}');
+    expect(rules).toContain('allow update, delete: if false;');
+    // 48h trial ceiling enforced in rules
+    expect(rules).toContain('duration.value(48');
+  });
 });

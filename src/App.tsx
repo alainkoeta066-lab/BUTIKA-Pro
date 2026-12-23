@@ -59,6 +59,26 @@ import {
   updateCloudOrderStatus,
   upsertCloudProduct,
 } from './services/boutikaCloud';
+import {
+  type AdminBillingState,
+  type MerchantBillingState,
+  approveMerchantTrial48h,
+  confirmPaymentRequestAtomically,
+  createAdminManualPaymentRequest,
+  createEmptyAdminBillingState,
+  createEmptyMerchantBillingState,
+  decideMerchantTrial,
+  ensureMerchantProfileAndTrialRequest,
+  fetchServerBillingClock,
+  markPaymentRequestUnderReview,
+  rejectPaymentRequest,
+  submitMerchantPaymentRequest,
+  subscribeAdminBillingData,
+  subscribeMerchantBillingData,
+  toggleMerchantDuplicateFlagByAdmin,
+  updateMerchantPhoneByAdmin,
+} from './services/billingService';
+import { deriveEffectiveAccessStatus } from './utils/merchantRecognition';
 import { recordAuthDiagnosticEvent } from './services/authDiagnostics';
 import {
   changeShopStatusServer,
@@ -227,6 +247,9 @@ import {
   PaymentSettingsHistoryEntry,
   PaymentSettingsRecord,
   PlanId,
+  MerchantTrialRecord,
+  MobileMoneyOperatorLabel,
+  PaymentRequestRecord,
   PlatformPaymentRecord,
   PlatformUserRole,
   PublicPaymentConfig,
@@ -835,6 +858,12 @@ export default function App() {
   const [adminPaymentSettings, setAdminPaymentSettings] = useState<PaymentSettingsRecord | null>(null);
   const [adminPaymentSettingsHistory, setAdminPaymentSettingsHistory] = useState<PaymentSettingsHistoryEntry[]>([]);
   const [adminPaymentSettingsError, setAdminPaymentSettingsError] = useState<string | null>(null);
+  const [adminBilling, setAdminBilling] = useState<AdminBillingState>(createEmptyAdminBillingState);
+  const [merchantBilling, setMerchantBilling] = useState<MerchantBillingState>(
+    createEmptyMerchantBillingState,
+  );
+  const [serverClockOffsetMs, setServerClockOffsetMs] = useState(0);
+  const [serverClockSynced, setServerClockSynced] = useState(false);
   const [merchantSupportThread, setMerchantSupportThread] = useState<SupportThreadSummary | null>(null);
   const [merchantSupportMessages, setMerchantSupportMessages] = useState<SupportMessage[]>([]);
   const [merchantSupportLoading, setMerchantSupportLoading] = useState(false);
@@ -1280,6 +1309,7 @@ export default function App() {
       setAdminPaymentSettings(null);
       setAdminPaymentSettingsHistory([]);
       setAdminPaymentSettingsError(null);
+      setAdminBilling(createEmptyAdminBillingState());
       return;
     }
 
@@ -1299,10 +1329,14 @@ export default function App() {
       onHistory: (entries) => setAdminPaymentSettingsHistory(entries),
       onError: (err) => setAdminPaymentSettingsError(formatAuthErrorFr(err)),
     });
+    const unsubBilling = subscribeAdminBillingData((next) => {
+      setAdminBilling(next);
+    });
     return () => {
       unsubAdmin();
       unsubSupportThreads();
       unsubPaymentSettings();
+      unsubBilling();
     };
   }, [firebaseUser, isCloudAdmin, surface, adminSession, adminRefreshNonce]);
 
@@ -1338,6 +1372,78 @@ export default function App() {
       unsubMsgs();
     };
   }, [isCloudMerchantActive, merchantCloud.boutique?.id, firebaseUser?.uid]);
+
+  // Synchronisation de l'horloge serveur pour sécuriser la durée d'essai 48 h et l'expiration
+  useEffect(() => {
+    let cancelled = false;
+    const syncClock = async () => {
+      const snap = await fetchServerBillingClock();
+      if (cancelled) return;
+      setServerClockOffsetMs(snap.offsetMs);
+      setServerClockSynced(snap.synced);
+    };
+    void syncClock();
+    const timer = window.setInterval(() => {
+      void syncClock();
+    }, 5 * 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  // Synchronisation temps réel Billing Phase D côté commerçant Cloud
+  useEffect(() => {
+    const ownerUid = firebaseUser?.uid;
+    if (!isCloudMerchantActive || !ownerUid) {
+      setMerchantBilling(createEmptyMerchantBillingState());
+      return;
+    }
+    const unsub = subscribeMerchantBillingData(ownerUid, (next) => {
+      setMerchantBilling(next);
+    });
+    return () => unsub();
+  }, [isCloudMerchantActive, firebaseUser?.uid]);
+
+  const serverNowMs = Date.now() + serverClockOffsetMs;
+  const merchantBillingAccessStatus = useMemo(() => {
+    if (!isCloudMerchantActive) return null;
+    if (!merchantBilling.profile && !merchantBilling.trial) return null;
+    const rawStored =
+      merchantBilling.profile?.accessStatus ??
+      (merchantCloud.subscription?.status === 'Actif'
+        ? merchantCloud.subscription.planId === 'decouverte'
+          ? 'ESSAI_ACTIF'
+          : 'ABONNEMENT_ACTIF'
+        : merchantCloud.subscription?.status === 'Expiré'
+          ? merchantCloud.subscription.planId === 'decouverte'
+            ? 'ESSAI_EXPIRE'
+            : 'ABONNEMENT_EXPIRE'
+          : merchantCloud.subscription?.status === 'Suspendu'
+            ? 'COMPTE_SUSPENDU'
+            : merchantCloud.subscription?.status === 'Annulé'
+              ? 'COMPTE_REFUSE'
+              : merchantCloud.subscription?.planId === 'decouverte'
+                ? 'ESSAI_EN_ATTENTE'
+                : 'ABONNEMENT_EN_ATTENTE');
+    return deriveEffectiveAccessStatus({
+      storedStatus: rawStored,
+      trialExpiresAt: merchantBilling.trial?.trialExpiresAt,
+      subscriptionExpirationDate: merchantCloud.subscription?.expirationDate,
+      serverNowMs,
+    }).effectiveStatus;
+  }, [
+    isCloudMerchantActive,
+    merchantBilling.profile,
+    merchantBilling.trial,
+    merchantCloud.subscription,
+    serverNowMs,
+  ]);
+  const isCloudMerchantBillingBlocked =
+    isCloudMerchantActive &&
+    merchantBillingAccessStatus !== null &&
+    merchantBillingAccessStatus !== 'ESSAI_ACTIF' &&
+    merchantBillingAccessStatus !== 'ABONNEMENT_ACTIF';
 
   useEffect(() => {
     if (!authReady || !localDbReady) return;
@@ -3089,6 +3195,10 @@ export default function App() {
   };
 
   const handleAddProduct = (p: Omit<BoutikaProduct, 'id' | 'boutiqueId' | 'createdAt'>) => {
+    if (isCloudMerchantBillingBlocked) {
+      setMerchantSection('subscription');
+      return;
+    }
     const prodId = `PRD-${Date.now().toString().slice(-6)}`;
     const newProd: BoutikaProduct = {
       ...p,
@@ -3207,7 +3317,10 @@ export default function App() {
     clientName: string;
     advancePaid?: number;
   }) => {
-    if (trialStatus.expired || trialStatus.salesLimitReached) return;
+    if (trialStatus.expired || trialStatus.salesLimitReached || isCloudMerchantBillingBlocked) {
+      if (isCloudMerchantBillingBlocked) setMerchantSection('subscription');
+      return;
+    }
     const subtotal = params.items.reduce((acc, i) => acc + i.lineTotal, 0);
     const total = Math.max(0, subtotal - params.discount);
     const { paidAmount, creditRemaining } = calculateCreditSaleAmounts(
@@ -3417,6 +3530,10 @@ export default function App() {
     quantity: number;
     paymentMethod: PaymentMethodBF;
   }) => {
+    if (isCloudMerchantBillingBlocked) {
+      setMerchantSection('subscription');
+      return;
+    }
     const prod = activeProducts.find((p) => p.id === params.productId);
     if (!prod) return;
     const lineTotal = prod.sellingPrice * params.quantity;
@@ -3541,6 +3658,10 @@ export default function App() {
   };
 
   const handleAddExpense = (e: { label: string; category: string; amount: number }) => {
+    if (isCloudMerchantBillingBlocked) {
+      setMerchantSection('subscription');
+      return;
+    }
     const newExpense: BoutikaExpense = {
       id: `DEP-${Date.now().toString().slice(-6)}`,
       boutiqueId: activeBoutique.id,
@@ -3915,18 +4036,7 @@ export default function App() {
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
   ): Promise<{ ok: boolean; text: string }> => {
     const plan = plans.find((p) => p.id === planId) || plans[2];
-    const nowMs = Date.now();
-    const start = toSubscriptionIsoUtc(nowMs);
     const startDay = todayDate();
-    const exp = computeCumulativeExpirationDate({
-      currentExpirationDate: activeSubscription.expirationDate,
-      currentStatus: activeSubscription.status,
-      currentPlanId: activeSubscription.planId,
-      newPlanId: plan.id,
-      durationDays: plan.durationDays || 30,
-      today: startDay,
-      nowMs,
-    });
 
     if (isCloudMerchantActive && firebaseUser) {
       try {
@@ -3949,62 +4059,9 @@ export default function App() {
       }
     }
 
-    const refPrefix =
-      provider === 'Orange Money' ? 'OM' : provider === 'Moov Money' ? 'MM' : 'AG';
-    const reference = `${refPrefix}-${Date.now().toString().slice(-6)}`;
-
-    setSubscription({
-      planId: plan.id,
-      status: 'Actif',
-      startDate: start,
-      expirationDate: exp,
-      autoRenew: false,
-    });
-
-    setSubscriptionPayments((prev) => [
-      {
-        id: `PAY-BF-${Date.now().toString().slice(-4)}`,
-        date: startDay,
-        planName: plan.name,
-        amountFCFA: plan.priceFCFA,
-        provider,
-        reference,
-        status: 'Confirmé',
-      },
-      ...prev,
-    ]);
-
-    setPlatformPayments((prev) => [
-      {
-        id: `TX-BF-${Date.now().toString().slice(-4)}`,
-        boutiqueName: boutique.name,
-        ownerName: boutique.ownerName,
-        planName: plan.name,
-        amountFCFA: plan.priceFCFA,
-        provider,
-        reference,
-        date: nowTimestamp(),
-        status: 'Confirmé',
-      },
-      ...prev,
-    ]);
-
-    setMerchants((prev) =>
-      prev.map((m) =>
-        m.boutiqueId === boutique.id
-          ? {
-              ...m,
-              planId: plan.id,
-              status: 'Actif',
-              expirationDate: exp,
-              monthlyRevenueFCFA: plan.priceFCFA,
-            }
-          : m,
-      ),
-    );
     return {
-      ok: true,
-      text: `Renouvellement activé en mode local (${reference}).`,
+      ok: false,
+      text: 'Activation locale désactivée par sécurité : connectez-vous à votre compte en ligne avec Internet pour soumettre une demande de paiement Orange Money BF ou Moov Money BF validée par l’administrateur.',
     };
   };
 
@@ -4152,6 +4209,213 @@ export default function App() {
       detail: `Numéros de réception mis à jour (OM BF: ${saved.orangeMoney.active ? 'actif' : 'inactif'}, Moov BF: ${saved.moovMoney.active ? 'actif' : 'inactif'}, système: ${saved.paymentSystemEnabled ? 'activé' : 'désactivé'}).`,
     });
   };
+
+  const handleInitializeMerchantBillingProfile = async () => {
+    if (!isCloudMerchantActive || !firebaseUser) {
+      throw new Error('Connexion Internet et compte Cloud requis pour initialiser votre dossier.');
+    }
+    await ensureMerchantProfileAndTrialRequest({
+      ownerUid: firebaseUser.uid,
+      boutique: activeBoutique,
+      existingProfile: merchantBilling.profile,
+    });
+  };
+
+  const handleSubmitMerchantPaymentRequest = async (input: {
+    plan: SubscriptionPlan;
+    provider: MobileMoneyOperatorLabel;
+    declaredAmountFCFA: number;
+    transactionReference: string;
+    declaredPaymentDate: string;
+  }): Promise<PaymentRequestRecord> => {
+    if (!isCloudMerchantActive || !firebaseUser) {
+      throw new Error('Connectez-vous à votre compte en ligne pour soumettre un paiement.');
+    }
+    if (!merchantBilling.profile) {
+      throw new Error('Initialisez d’abord votre dossier commerçant avant d’envoyer une demande.');
+    }
+    return submitMerchantPaymentRequest({
+      ownerUid: firebaseUser.uid,
+      merchant: merchantBilling.profile,
+      boutique: activeBoutique,
+      plan: input.plan,
+      provider: input.provider,
+      declaredAmountFCFA: input.declaredAmountFCFA,
+      transactionReference: input.transactionReference,
+      declaredPaymentDate: input.declaredPaymentDate,
+      publicPaymentConfig,
+    });
+  };
+
+  const adminBillingActions = useMemo(
+    () => ({
+      onConfirmPaymentRequest: async (
+        req: PaymentRequestRecord,
+        validatedAmountFCFA: number,
+        decisionNote?: string,
+      ) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        const res = await confirmPaymentRequestAtomically({
+          adminUid: firebaseUser.uid,
+          adminEmail: firebaseUser.email,
+          request: req,
+          plans,
+          validatedAmountFCFA,
+          decisionNote,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_payment_confirmed',
+          targetBoutiqueId: req.boutiqueId,
+          detail: `Paiement ${req.requestId} confirmé (tx: ${res.transactionId}, sub: ${res.subscriptionId}, ${validatedAmountFCFA} FCFA, ${req.provider}).`,
+        });
+      },
+      onMarkPaymentUnderReview: async (req: PaymentRequestRecord, decisionNote?: string) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        await markPaymentRequestUnderReview({
+          adminUid: firebaseUser.uid,
+          adminEmail: firebaseUser.email,
+          request: req,
+          decisionNote,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_payment_requested_check',
+          targetBoutiqueId: req.boutiqueId,
+          detail: `Demande ${req.requestId} placée en vérification.`,
+        });
+      },
+      onRejectPaymentRequest: async (req: PaymentRequestRecord, reason: string) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        await rejectPaymentRequest({
+          adminUid: firebaseUser.uid,
+          adminEmail: firebaseUser.email,
+          request: req,
+          decisionNote: reason,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_payment_rejected',
+          targetBoutiqueId: req.boutiqueId,
+          reason,
+          detail: `Demande ${req.requestId} refusée.`,
+        });
+      },
+      onCreateManualSmsPayment: async (input: {
+        merchant: typeof adminBilling.merchants[number];
+        boutiqueId: string;
+        boutiqueName: string;
+        plan: SubscriptionPlan;
+        provider: MobileMoneyOperatorLabel;
+        declaredAmountFCFA: number;
+        transactionReference: string;
+        declaredPaymentDate: string;
+        decisionNote?: string;
+      }) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        const created = await createAdminManualPaymentRequest({
+          adminUid: firebaseUser.uid,
+          ...input,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_payment_requested_check',
+          targetBoutiqueId: input.boutiqueId,
+          detail: `Import SMS manuel ${created.requestId} (${input.provider}, réf. ${created.normalizedReference}).`,
+        });
+      },
+      onApproveTrial48h: async (trial: MerchantTrialRecord, note?: string) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        const res = await approveMerchantTrial48h({
+          adminUid: firebaseUser.uid,
+          adminEmail: firebaseUser.email,
+          trial,
+          decisionNote: note,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_trial_approved',
+          targetBoutiqueId: trial.boutiqueId,
+          detail: `Essai 48 h autorisé (${trial.trialId}, expiration: ${res.trialExpiresAt}).`,
+        });
+      },
+      onDecideTrial: async (
+        trial: MerchantTrialRecord,
+        decision: 'REFUSE' | 'INFO_DEMANDEE',
+        note: string,
+      ) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        await decideMerchantTrial({
+          adminUid: firebaseUser.uid,
+          adminEmail: firebaseUser.email,
+          trial,
+          decision,
+          decisionNote: note,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action:
+            decision === 'REFUSE' ? 'admin_trial_rejected' : 'admin_trial_info_requested',
+          targetBoutiqueId: trial.boutiqueId,
+          reason: note,
+          detail: `Décision essai ${trial.trialId} : ${decision}.`,
+        });
+      },
+      onUpdateMerchantPhone: async (
+        merchantId: string,
+        newPhoneRaw: string,
+        reason: string,
+      ) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        const updated = await updateMerchantPhoneByAdmin({
+          merchantId,
+          newPhoneRaw,
+          reason,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_merchant_phone_changed',
+          reason,
+          detail: `Téléphone mis à jour pour ${merchantId} -> ${updated.phoneDisplay}.`,
+        });
+      },
+      onToggleMerchantDuplicateFlag: async (
+        merchantId: string,
+        flagged: boolean,
+        reason: string,
+      ) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        await toggleMerchantDuplicateFlagByAdmin({
+          merchantId,
+          flagged,
+          reason,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_merchant_duplicate_flagged',
+          reason,
+          detail: `${merchantId} : doublon=${flagged ? 'oui' : 'non'}.`,
+        });
+      },
+    }),
+    [firebaseUser, isCloudAdmin, adminSession?.token, plans],
+  );
 
   const requestExit = useCallback(
     (target: 'public' | 'apk_exit') => {
@@ -4644,6 +4908,15 @@ export default function App() {
             onMarkSupportRead={handleMarkMerchantSupportRead}
             cloudFallbackNotice={cloudFallbackNotice}
             onDismissCloudFallbackNotice={() => setCloudFallbackNotice(null)}
+            publicPaymentConfig={publicPaymentConfig}
+            merchantBillingProfile={merchantBilling.profile}
+            merchantBillingTrial={merchantBilling.trial}
+            billingPaymentRequests={merchantBilling.paymentRequests}
+            billingAccessStatus={merchantBillingAccessStatus}
+            serverNowMs={serverNowMs}
+            serverClockSynced={serverClockSynced}
+            onSubmitPaymentRequest={handleSubmitMerchantPaymentRequest}
+            onInitializeMerchantProfile={handleInitializeMerchantBillingProfile}
           />
           </Suspense>
         )}
@@ -4771,6 +5044,14 @@ export default function App() {
               onBackToPublic={exitToPublicSurface}
               adminUid={firebaseUser?.uid ?? null}
               supportThreads={adminSupportThreads}
+              billingMerchants={adminBilling.merchants}
+              billingTrials={adminBilling.trials}
+              billingPaymentRequests={adminBilling.paymentRequests}
+              billingSubscriptions={adminBilling.subscriptions}
+              billingLoading={adminBilling.loading}
+              billingError={adminBilling.error}
+              serverNowMs={serverNowMs}
+              billingActions={adminBillingActions}
             />
           </Suspense>
         ) : (
