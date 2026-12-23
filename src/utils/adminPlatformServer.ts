@@ -73,6 +73,11 @@ export const ALLOWED_AUDIT_ACTIONS: ReadonlySet<AdminAuditLogAction> = new Set([
   'admin_merchant_duplicate_flagged',
   'admin_merchant_phone_changed',
   'admin_merchant_status_changed',
+  'admin_remote_config_updated',
+  'admin_boutique_override_updated',
+  'admin_remote_command_sent',
+  'admin_device_revoked',
+  'admin_device_restored',
 ]);
 
 export interface FirestoreAdapterResult<T> {

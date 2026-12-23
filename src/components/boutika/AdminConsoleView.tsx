@@ -20,7 +20,10 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Sliders,
+  Smartphone,
   Store,
+  TerminalSquare,
   Trash2,
   X,
 } from 'lucide-react';
@@ -117,6 +120,14 @@ import {
   AdminTrialAndMerchantsPanel,
   type AdminBillingPanelsActions,
 } from './AdminBillingPanels';
+import {
+  AdminDevicesPanel,
+  AdminGlobalConfigPanel,
+  AdminRemoteCommandsPanel,
+  AdminRemoteOverviewStrip,
+  type AdminRemoteControlActions,
+} from './AdminRemoteControlPanels';
+import type { AdminRemoteControlState } from '../../services/remoteControlService';
 
 interface Props {
   plans: SubscriptionPlan[];
@@ -165,6 +176,8 @@ interface Props {
   billingError?: string | null;
   serverNowMs?: number;
   billingActions?: AdminBillingPanelsActions;
+  remoteControlState?: AdminRemoteControlState;
+  remoteControlActions?: AdminRemoteControlActions;
 }
 
 type AdminTab =
@@ -175,6 +188,9 @@ type AdminTab =
   | 'compliance'
   | 'payments'
   | 'plans'
+  | 'remote_config'
+  | 'devices'
+  | 'commands'
   | 'settings';
 type DetailTab = 'sales' | 'movements' | 'products' | 'finance' | 'notes_audit' | 'messages';
 
@@ -185,6 +201,9 @@ const NAV_TABS: {
 }[] = [
   { id: 'overview', label: 'Vue d’ensemble', icon: BarChart3 },
   { id: 'merchants', label: 'Boutiques', icon: Store },
+  { id: 'remote_config', label: 'Config globale', icon: Sliders },
+  { id: 'devices', label: 'Appareils', icon: Smartphone },
+  { id: 'commands', label: 'Commandes', icon: TerminalSquare },
   { id: 'messages', label: 'Messages', icon: MessageSquare },
   { id: 'events', label: 'Activité & Audit', icon: History },
   { id: 'compliance', label: 'Alertes & Règles', icon: ShieldAlert },
@@ -239,8 +258,11 @@ export const AdminConsoleView: React.FC<Props> = ({
   billingError = null,
   serverNowMs,
   billingActions,
+  remoteControlState,
+  remoteControlActions,
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [remotePreselectedBoutiqueId, setRemotePreselectedBoutiqueId] = useState<string | null>(null);
   const [settingsForm, setSettingsForm] = useState<AiPlatformSettings>(platformSettings);
   const [formDirty, setFormDirty] = useState(false);
   const [plansDraft, setPlansDraft] = useState<SubscriptionPlan[]>(plans);
@@ -1585,6 +1607,13 @@ export const AdminConsoleView: React.FC<Props> = ({
               </div>
             </div>
 
+            {remoteControlState && (
+              <AdminRemoteOverviewStrip
+                state={remoteControlState}
+                onOpenTab={(nextTab) => setTab(nextTab)}
+              />
+            )}
+
             {/* Répartition des formules + Activité globale récente */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <section className="lg:col-span-6 rounded-xl border border-[#25476B] bg-[#17324D] p-5 space-y-4">
@@ -2042,6 +2071,32 @@ export const AdminConsoleView: React.FC<Props> = ({
                             <Eye className="w-3.5 h-3.5 text-[#7FD4D7]" />
                             <span>Inspecter</span>
                           </button>
+                          {remoteControlActions && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRemotePreselectedBoutiqueId(m.id);
+                                  setTab('remote_config');
+                                }}
+                                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-[#25476B] bg-[#102438] hover:bg-[#17324D] text-xs font-semibold text-[#DFBE6D] inline-flex items-center gap-1.5 transition-colors"
+                              >
+                                <Sliders className="w-3.5 h-3.5" />
+                                <span>Config</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRemotePreselectedBoutiqueId(m.id);
+                                  setTab('commands');
+                                }}
+                                className="min-h-[40px] px-3 py-1.5 rounded-xl border border-[#25476B] bg-[#102438] hover:bg-[#17324D] text-xs font-semibold text-[#7FD4D7] inline-flex items-center gap-1.5 transition-colors"
+                              >
+                                <TerminalSquare className="w-3.5 h-3.5" />
+                                <span>Commande</span>
+                              </button>
+                            </>
+                          )}
                           <button
                             type="button"
                             disabled={isPending}
@@ -3904,6 +3959,34 @@ export const AdminConsoleView: React.FC<Props> = ({
               </div>
             </section>
           </div>
+        )}
+
+        {tab === 'remote_config' && remoteControlState && remoteControlActions && (
+          <AdminGlobalConfigPanel
+            state={remoteControlState}
+            merchants={merchants}
+            preselectedBoutiqueId={remotePreselectedBoutiqueId}
+            onSaveGlobalConfig={remoteControlActions.onSaveGlobalConfig}
+            onSaveBoutiqueOverride={remoteControlActions.onSaveBoutiqueOverride}
+          />
+        )}
+
+        {tab === 'devices' && remoteControlState && remoteControlActions && (
+          <AdminDevicesPanel
+            devices={remoteControlState.devices}
+            onRevokeOrRestoreDevice={remoteControlActions.onRevokeOrRestoreDevice}
+          />
+        )}
+
+        {tab === 'commands' && remoteControlState && remoteControlActions && (
+          <AdminRemoteCommandsPanel
+            commands={remoteControlState.commands}
+            merchants={merchants}
+            devices={remoteControlState.devices}
+            preselectedBoutiqueId={remotePreselectedBoutiqueId}
+            onSendCommand={remoteControlActions.onSendCommand}
+            onUpdateCommandStatus={remoteControlActions.onUpdateCommandStatus}
+          />
         )}
       </main>
 

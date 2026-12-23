@@ -1,36 +1,44 @@
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
+  AlertTriangle,
   BarChart3,
   BellRing,
   Bot,
   Boxes,
+  CheckCircle2,
+  ChevronDown,
   ClipboardList,
   CreditCard,
   Download,
   FileText,
+  HelpCircle,
+  Home,
   Info,
-  LayoutDashboard,
-  LifeBuoy,
   Lock,
   LogOut,
   Menu,
   MessageCircle,
   Package,
-  Receipt,
   Settings,
   Share2,
+  ShieldCheck,
+  ShoppingBag,
   ShoppingCart,
+  Store,
   Users,
+  Wallet,
+  Wifi,
   WifiOff,
+  Wrench,
   X,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
 import { evaluateAiQuotaStatus } from '../../utils/aiQuotas';
 import type { BlankShopInput, ParseBackupResult } from '../../utils/backup';
 import type { DateKey } from '../../utils/bilan';
-import type { DailyActionsReport } from '../../utils/boutiqueKnowledge';
 import type { DailyDigestSettings } from '../../utils/digestSchedule';
+import { isVersionBelowMinimum } from '../../utils/remoteControl';
 import type { ShopLockConfig } from '../../utils/shopLock';
 import type { TrialAccessStatus } from '../../utils/trialLimits';
 import type {
@@ -54,6 +62,8 @@ import {
   BoutiqueSupplier,
   DigestLogEntry,
   DigestLogStatus,
+  EffectiveBoutiqueRemoteConfig,
+  FeatureFlagsConfig,
   LocalMerchantAccount,
   MerchantAccessStatus,
   MerchantBillingProfile,
@@ -65,6 +75,7 @@ import {
   PaymentRequestRecord,
   PlanId,
   PublicPaymentConfig,
+  RemoteAnnouncementSeverity,
   SaleLineItem,
   SessionRecord,
   StockMovement,
@@ -81,7 +92,6 @@ import { SUPPORT_HOURS_SHORT_HINT } from '../../utils/supportSchedule';
 import type { FullEncryptedShopBundle } from '../../utils/encryptedBackup';
 import type { DirectTransferPanelProps } from './DirectShopTransferPanel';
 import type { RestoreBackupMode } from './LocalBackupRestorePanel';
-import { BoutikaLogo, BoutiqueEmblem } from './BoutikaLogo';
 import { DashboardStats } from './DashboardStats';
 import { MerchantDashboardView } from './MerchantDashboardView';
 import { QuickAccessFab } from './QuickAccessFab';
@@ -137,6 +147,12 @@ export interface DigestReadyBannerData {
   triggeredTime: string;
   statusDetail: string;
   errorDetail?: string;
+}
+
+export interface RemoteAnnouncementBannerData {
+  title: string;
+  message: string;
+  severity: RemoteAnnouncementSeverity;
 }
 
 interface Props {
@@ -306,48 +322,131 @@ interface Props {
     declaredPaymentDate: string;
   }) => Promise<PaymentRequestRecord>;
   onInitializeMerchantProfile?: () => Promise<void>;
+  effectiveRemoteConfig?: EffectiveBoutiqueRemoteConfig | null;
+  merchantRole?: 'Propriétaire' | 'Employé';
+  remoteAnnouncementBanner?: RemoteAnnouncementBannerData | null;
+  onDismissRemoteAnnouncement?: () => void;
+  appVersion?: string;
+  currentDeviceRevokedReason?: string | null;
 }
 
-const OPERATIONS_ITEMS: { id: MerchantSection; label: string; icon: React.ReactNode }[] = [
-  { id: 'dashboard', label: 'Tableau de bord', icon: <LayoutDashboard className="w-4 h-4 shrink-0" /> },
-  { id: 'sales', label: 'Ventes', icon: <ShoppingCart className="w-4 h-4 shrink-0" /> },
-  { id: 'assistant', label: 'Assistant IA', icon: <Bot className="w-4 h-4 shrink-0" /> },
-  { id: 'products', label: 'Produits', icon: <Package className="w-4 h-4 shrink-0" /> },
-  { id: 'stock', label: 'Gestion du stock', icon: <Boxes className="w-4 h-4 shrink-0" /> },
-  { id: 'orders', label: 'Commandes', icon: <ClipboardList className="w-4 h-4 shrink-0" /> },
-  { id: 'clients', label: 'Clients', icon: <Users className="w-4 h-4 shrink-0" /> },
-  { id: 'expenses', label: 'Dépenses', icon: <Receipt className="w-4 h-4 shrink-0" /> },
+const PRIMARY_NAV_ITEMS: {
+  id: MerchantSection;
+  label: string;
+  icon: React.ReactNode;
+  badge?: string;
+}[] = [
+  { id: 'dashboard', label: 'Accueil', icon: <Home className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'sales', label: 'Ventes', icon: <ShoppingCart className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'products', label: 'Produits', icon: <Package className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'stock', label: 'Stock', icon: <Boxes className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'clients', label: 'Clients', icon: <Users className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'expenses', label: 'Dépenses', icon: <Wallet className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'reports', label: 'Rapports', icon: <BarChart3 className="w-[18px] h-[18px] shrink-0" /> },
+  {
+    id: 'assistant',
+    label: 'Assistant IA',
+    icon: <Bot className="w-[18px] h-[18px] shrink-0" />,
+    badge: 'Nouveau',
+  },
 ];
 
-const MANAGEMENT_ITEMS: { id: MerchantSection; label: string; icon: React.ReactNode }[] = [
-  { id: 'reports', label: 'Rapports', icon: <BarChart3 className="w-4 h-4 shrink-0" /> },
-  { id: 'settings', label: 'Paramètres & infos boutique', icon: <Settings className="w-4 h-4 shrink-0" /> },
-  { id: 'subscription', label: 'Mon abonnement', icon: <CreditCard className="w-4 h-4 shrink-0" /> },
-  { id: 'help', label: 'Aide / Contacter l’Admin', icon: <LifeBuoy className="w-4 h-4 shrink-0" /> },
+const SECONDARY_NAV_ITEMS: {
+  id: MerchantSection;
+  label: string;
+  icon: React.ReactNode;
+}[] = [
+  { id: 'orders', label: 'Commandes', icon: <ClipboardList className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'subscription', label: 'Mon abonnement', icon: <CreditCard className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'settings', label: 'Paramètres', icon: <Settings className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'help', label: 'Aide', icon: <HelpCircle className="w-[18px] h-[18px] shrink-0" /> },
 ];
 
-const ALL_SIDEBAR_ITEMS = [...OPERATIONS_ITEMS, ...MANAGEMENT_ITEMS];
+const ALL_SIDEBAR_ITEMS = [...PRIMARY_NAV_ITEMS, ...SECONDARY_NAV_ITEMS];
+
+const SECTION_TO_FEATURE_FLAG: Partial<Record<MerchantSection, keyof FeatureFlagsConfig>> = {
+  sales: 'salesEnabled',
+  products: 'productsEnabled',
+  stock: 'stockEnabled',
+  orders: 'ordersEnabled',
+  clients: 'clientsEnabled',
+  expenses: 'expensesEnabled',
+  reports: 'reportsEnabled',
+  assistant: 'assistantEnabled',
+  subscription: 'paymentsEnabled',
+};
+
+function getOwnerInitials(name?: string): string {
+  const clean = (name || 'M').trim();
+  const parts = clean.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return clean.slice(0, 2).toUpperCase();
+}
+
+function formatBackupShortLabel(iso?: string | null, lastSynced?: string | null): string {
+  if (lastSynced && lastSynced.trim()) return lastSynced.trim();
+  if (!iso) return 'Non effectuée';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString('fr-FR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+const SidebarBrandBlock: React.FC = () => (
+  <div className="px-4 py-5 border-b border-[#14305A] flex flex-col items-center text-center gap-2 shrink-0">
+    <div className="w-12 h-12 rounded-2xl bg-[#102B50] border border-[#FFD400]/50 flex items-center justify-center shadow-sm">
+      <ShoppingBag className="w-6 h-6 text-[#FFD400]" strokeWidth={2.4} />
+    </div>
+    <div>
+      <p className="font-display font-extrabold text-xl tracking-tight text-white leading-none">
+        BOUTIKA <span className="text-[#FFD400]">AI</span>
+      </p>
+      <p className="text-[11px] font-medium italic text-[#C5D6EC] leading-snug mt-1">
+        Votre assistant
+        <br />
+        commercial intelligent
+      </p>
+    </div>
+  </div>
+);
 
 export const MerchantShell: React.FC<Props> = (props) => {
   const [internalSection, setInternalSection] = useState<MerchantSection>('dashboard');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
   const [digestPdfFeedback, setDigestPdfFeedback] = useState<string | null>(null);
   const [investmentGoal, setInvestmentGoal] = useState<InvestmentGoalRecord | null>(() =>
     loadInvestmentGoal(props.boutique.id),
   );
   const [celebrationNowMs, setCelebrationNowMs] = useState<number>(() => Date.now());
 
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [profileMenuOpen]);
+
   const totalValidatedSalesFCFA = useMemo(
     () => computeValidatedSalesTotal(props.sales),
     [props.sales],
   );
 
-  // Charger l'objectif d'investissement lors d'un changement de boutique
   useEffect(() => {
     setInvestmentGoal(loadInvestmentGoal(props.boutique.id));
   }, [props.boutique.id]);
 
-  // Déclencher la célébration fleurie (5h) dès que la somme investie est atteinte
   useEffect(() => {
     if (!investmentGoal) return;
     const { nextGoal, justAchieved } = evaluateGoalAchievement(
@@ -363,7 +462,6 @@ export const MerchantShell: React.FC<Props> = (props) => {
 
   const celebrationActive = isCelebrationActive(investmentGoal, celebrationNowMs);
 
-  // Actualiser le compte à rebours des 5h sans surcharger la batterie
   useEffect(() => {
     if (!celebrationActive || !investmentGoal?.celebrationEndsAtMs) return;
     const msLeft = investmentGoal.celebrationEndsAtMs - Date.now();
@@ -438,7 +536,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
       props.subscription.status === 'Expiré');
   const currentPlan =
     props.plans.find((p) => p.id === props.subscription.planId) || props.plans[2] || props.plans[0];
-  const currentLabel = ALL_SIDEBAR_ITEMS.find((i) => i.id === section)?.label || 'Tableau de bord';
+  const currentLabel = ALL_SIDEBAR_ITEMS.find((i) => i.id === section)?.label || 'Accueil';
   const creditsUsedThisMonth = props.usageLogs.reduce((sum, u) => sum + u.creditsUsed, 0);
   const quotaStatus = evaluateAiQuotaStatus({
     usageLogs: props.usageLogs,
@@ -447,150 +545,133 @@ export const MerchantShell: React.FC<Props> = (props) => {
   });
   const quotaExhausted = quotaStatus.exhausted;
 
+  const ownerDisplayName =
+    props.ownerProfile.fullName || props.boutique.ownerName || 'Commerçant';
+  const merchantRole = props.merchantRole ?? 'Propriétaire';
+  const accountLabel = props.cloudUserEmail
+    ? `Cloud : ${props.cloudUserEmail}`
+    : `Compte local : ${props.localAccount?.phoneDisplay || props.boutique.phone || 'Appareil'}`;
+
+  const remoteCfg = props.effectiveRemoteConfig;
+  const versionTooOld = Boolean(
+    remoteCfg?.minSupportedVersion &&
+      props.appVersion &&
+      isVersionBelowMinimum(props.appVersion, remoteCfg.minSupportedVersion),
+  );
+
+  const activeFeatureFlagKey = SECTION_TO_FEATURE_FLAG[section];
+  const isCurrentModuleDisabledByAdmin = Boolean(
+    remoteCfg &&
+      activeFeatureFlagKey &&
+      (remoteCfg.featureFlags?.[activeFeatureFlagKey] === false ||
+        (section === 'assistant' && remoteCfg.aiGlobalEnabled === false)),
+  );
+
+  const visibleAnnouncement = props.remoteAnnouncementBanner
+    ? props.remoteAnnouncementBanner
+    : remoteCfg?.announcementActive &&
+        (remoteCfg.announcementTitle || remoteCfg.announcementMessage)
+      ? {
+          title: remoteCfg.announcementTitle,
+          message: remoteCfg.announcementMessage,
+          severity: remoteCfg.announcementSeverity,
+        }
+      : null;
+
   const selectSection = (next: MerchantSection) => {
     setSection(next);
     setMobileNavOpen(false);
+    setProfileMenuOpen(false);
+  };
+
+  const renderNavButton = (
+    item: { id: MerchantSection; label: string; icon: React.ReactNode; badge?: string },
+    compactMobile = false,
+  ) => {
+    const active = section === item.id;
+    const unreadSupport =
+      item.id === 'help' ? Math.max(0, props.supportUnreadCount ?? 0) : 0;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => selectSection(item.id)}
+        className={`w-full flex items-center justify-between gap-2 px-3.5 ${
+          compactMobile ? 'py-2.5 min-h-[44px] text-sm' : 'py-2.5 text-[13px]'
+        } rounded-xl font-bold transition-colors whitespace-nowrap ${
+          active
+            ? 'bg-[#FFD400] text-[#071B3A] shadow-sm'
+            : 'text-[#DCE6F5] hover:bg-[#102B50] hover:text-white'
+        }`}
+      >
+        <span className="flex items-center gap-3 min-w-0">
+          <span className={active ? 'text-[#071B3A]' : 'text-[#E3ECF8]'}>{item.icon}</span>
+          <span className="truncate">{item.label}</span>
+        </span>
+        {item.badge && (
+          <span
+            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
+              active
+                ? 'bg-[#071B3A] text-[#FFD400]'
+                : 'bg-[#FFD400] text-[#071B3A]'
+            }`}
+          >
+            {item.badge}
+          </span>
+        )}
+        {unreadSupport > 0 && (
+          <span className="px-1.5 py-0.5 rounded-full bg-[#B83737] text-white text-[10px] font-bold font-mono shrink-0">
+            {unreadSupport}
+          </span>
+        )}
+        {item.id === 'assistant' && !props.isOnline && !item.badge && (
+          <WifiOff className="w-3.5 h-3.5 text-[#E87500] shrink-0" />
+        )}
+      </button>
+    );
   };
 
   return (
-    <div className="min-h-screen bg-[#F1F5F9] text-[#0F2336] flex overflow-x-hidden">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B1F33] text-[#DCE6F2] border-r border-[#16314E] z-30">
-        <div className="h-16 px-5 flex items-center justify-between border-b border-[#16314E] shrink-0">
-          <BoutikaLogo dark />
-        </div>
-
-        <div className="mx-3 mt-3.5 mb-2 px-3.5 py-3 rounded-xl bg-[#102944] border border-[#24466B] flex items-center gap-3 shrink-0">
-          <BoutiqueEmblem preset={props.boutique.logoPreset} size="sm" />
-          <div className="min-w-0">
-            <p className="text-xs font-display font-bold text-white truncate">
-              {props.boutique.name}
-            </p>
-            <p className="text-[11px] text-[#B8CBE0] truncate mt-0.5">
-              {currentPlan.name} ·{' '}
-              <span
-                className={
-                  props.subscription.status === 'Actif'
-                    ? 'text-[#6FE3B2] font-semibold'
-                    : 'text-[#E7C675] font-semibold'
-                }
-              >
-                {props.subscription.status}
-              </span>
-            </p>
-          </div>
-        </div>
+    <div className="min-h-screen bg-[#F4F7FA] text-[#172B3A] flex overflow-x-hidden">
+      {/* Desktop Sidebar (#071B3A Navy) */}
+      <aside className="hidden lg:flex lg:w-60 lg:flex-col lg:fixed lg:inset-y-0 bg-[#071B3A] text-[#DCE6F5] border-r border-[#122E57] z-30">
+        <SidebarBrandBlock />
 
         <nav
           aria-label="Navigation boutique"
-          className="flex-1 px-3 py-2 flex flex-col justify-between overflow-y-auto"
+          className="flex-1 px-2.5 py-3 space-y-0.5 overflow-y-auto"
         >
-          <div className="space-y-0.5">
-            <p className="px-3 pt-2 pb-1.5 text-[11px] font-semibold tracking-wide text-[#8CA8C6]">
-              Opérations
-            </p>
-            {OPERATIONS_ITEMS.map((item) => {
-              const active = section === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[#1D5CA4] text-white font-semibold shadow-xs'
-                      : 'text-[#CFE0F0] hover:bg-[#132E4A] hover:text-white'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <span className={active ? 'text-[#DFBE6D]' : 'text-[#8FAAC6]'}>{item.icon}</span>
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.id === 'assistant' && !props.isOnline && (
-                    <WifiOff className="w-3.5 h-3.5 text-[#E7C675] shrink-0" />
-                  )}
-                </button>
-              );
-            })}
+          {PRIMARY_NAV_ITEMS.map((item) => renderNavButton(item))}
 
-            <div className="pt-3 pb-1.5 mt-2 border-t border-[#16314E]">
-              <p className="px-3 text-[11px] font-semibold tracking-wide text-[#8CA8C6]">
-                Gestion &amp; Pilotage
-              </p>
-            </div>
-
-            {MANAGEMENT_ITEMS.map((item) => {
-              const active = section === item.id;
-              const unreadSupport =
-                item.id === 'help' ? Math.max(0, props.supportUnreadCount ?? 0) : 0;
-              return (
-                <div key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => selectSection(item.id)}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                      active
-                        ? 'bg-[#1D5CA4] text-white font-semibold shadow-xs'
-                        : 'text-[#CFE0F0] hover:bg-[#132E4A] hover:text-white'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span className={active ? 'text-[#DFBE6D]' : 'text-[#8FAAC6]'}>{item.icon}</span>
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {unreadSupport > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#B83737] text-white text-[11px] font-bold font-mono shrink-0">
-                        {unreadSupport}
-                      </span>
-                    )}
-                  </button>
-                  {item.id === 'help' && (
-                    <p className="px-3 pt-0.5 pb-1 text-[11px] text-[#8CA8C6]">
-                      Indice : {SUPPORT_HOURS_SHORT_HINT}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
+          <div className="my-2.5 pt-2.5 border-t border-[#14305A] space-y-0.5">
+            {SECONDARY_NAV_ITEMS.map((item) => (
+              <div key={item.id}>
+                {renderNavButton(item)}
+                {item.id === 'help' && (
+                  <p className="px-3.5 pt-1 text-[10px] text-[#8CA8C6]">
+                    Support : {SUPPORT_HOURS_SHORT_HINT}
+                  </p>
+                )}
+              </div>
+            ))}
           </div>
         </nav>
 
-        <div className="p-3 border-t border-[#16314E] shrink-0 text-xs space-y-1.5">
-          {props.cloudUserEmail ? (
-            <p className="px-3 py-1 text-xs font-medium text-[#6FE3B2] truncate">
-              Cloud : {props.cloudUserEmail}
-            </p>
-          ) : (
-            <p className="px-3 py-1 text-xs font-medium text-[#DFBE6D] truncate">
-              Compte local · {props.localAccount?.phoneDisplay || props.boutique.phone || 'Appareil'}
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={props.onRequestExit ?? props.onBackToPublic}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[#B8CBE0] hover:text-white hover:bg-[#16314E] transition-colors whitespace-nowrap"
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            <span>Quitter vers le site public</span>
-          </button>
-          {props.cloudUserEmail && props.onSignOutCloud && (
-            <button
-              type="button"
-              onClick={() => void props.onSignOutCloud?.()}
-              className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[#E7C675] hover:text-white hover:bg-[#16314E] transition-colors whitespace-nowrap"
-            >
-              <span>Déconnexion Cloud</span>
-            </button>
-          )}
-          {!props.cloudUserEmail && props.onSignOutLocal && (
-            <button
-              type="button"
-              onClick={() => void props.onSignOutLocal?.()}
-              className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[#E7C675] hover:text-white hover:bg-[#16314E] transition-colors whitespace-nowrap"
-            >
-              <span>Se déconnecter (garder mes données)</span>
-            </button>
-          )}
+        {/* Bottom Security Badge (from mockup) */}
+        <div className="p-3 shrink-0">
+          <div className="rounded-xl border border-[#2A4C7D] bg-[#0B2348] p-3 flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-[#078A32]/20 border border-[#078A32]/50 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5 text-[#22C55E]" />
+            </div>
+            <div className="min-w-0 leading-tight">
+              <p className="text-[11px] font-bold text-white">
+                Vos données sont sécurisées
+              </p>
+              <p className="text-[10px] font-semibold text-[#C5D6EC] mt-0.5">
+                BOUTIKA AI
+              </p>
+            </div>
+          </div>
         </div>
       </aside>
 
@@ -599,12 +680,14 @@ export const MerchantShell: React.FC<Props> = (props) => {
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
             className="fixed inset-0"
-            style={{ backgroundColor: 'rgba(11, 31, 51, 0.65)' }}
+            style={{ backgroundColor: 'rgba(7, 27, 58, 0.7)' }}
             onClick={() => setMobileNavOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] bg-[#0B1F33] text-[#DCE4ED] border-r border-[#16314E] flex flex-col h-full z-10">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-[#16314E] shrink-0">
-              <BoutikaLogo dark />
+          <aside className="relative w-72 max-w-[85vw] bg-[#071B3A] text-[#DCE6F5] border-r border-[#122E57] flex flex-col h-full z-10">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-[#14305A] shrink-0">
+              <span className="font-display font-extrabold text-lg text-white">
+                BOUTIKA <span className="text-[#FFD400]">AI</span>
+              </span>
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
@@ -615,84 +698,31 @@ export const MerchantShell: React.FC<Props> = (props) => {
               </button>
             </div>
             <nav className="flex-1 p-3 space-y-1 overflow-y-auto overscroll-contain">
-              <p className="px-3 pt-1 pb-1 text-xs font-semibold text-[#8CA8C6]">
-                Opérations
-              </p>
-              {OPERATIONS_ITEMS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm font-medium ${
-                    section === item.id
-                      ? 'bg-[#1D5CA4] text-white font-semibold'
-                      : 'text-[#CFE0F0] hover:bg-[#16314E]'
-                  }`}
-                >
-                  <span className="flex items-center gap-3 min-w-0">
-                    {item.icon}
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.id === 'assistant' && !props.isOnline && (
-                    <WifiOff className="w-4 h-4 text-[#E7C675] shrink-0" />
-                  )}
-                </button>
-              ))}
-              <div className="pt-3 pb-1 mt-2 border-t border-[#16314E]">
-                <p className="px-3 text-xs font-semibold text-[#8CA8C6]">
-                  Gestion &amp; Pilotage
-                </p>
-              </div>
-              {MANAGEMENT_ITEMS.map((item) => {
-                const unreadSupport =
-                  item.id === 'help' ? Math.max(0, props.supportUnreadCount ?? 0) : 0;
-                return (
+              {PRIMARY_NAV_ITEMS.map((item) => renderNavButton(item, true))}
+              <div className="my-2 pt-2 border-t border-[#14305A] space-y-1">
+                {SECONDARY_NAV_ITEMS.map((item) => (
                   <div key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => selectSection(item.id)}
-                      className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm font-medium ${
-                        section === item.id
-                          ? 'bg-[#1D5CA4] text-white font-semibold'
-                          : 'text-[#CFE0F0] hover:bg-[#16314E]'
-                      }`}
-                    >
-                      <span className="flex items-center gap-3 min-w-0">
-                        {item.icon}
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {unreadSupport > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#B83737] text-white text-xs font-bold font-mono shrink-0">
-                          {unreadSupport}
-                        </span>
-                      )}
-                    </button>
+                    {renderNavButton(item, true)}
                     {item.id === 'help' && (
-                      <p className="px-3 pt-0.5 pb-1 text-xs text-[#8CA8C6]">
-                        Indice : {SUPPORT_HOURS_SHORT_HINT}
+                      <p className="px-3.5 pt-1 text-[11px] text-[#8CA8C6]">
+                        Support : {SUPPORT_HOURS_SHORT_HINT}
                       </p>
                     )}
                   </div>
-                );
-              })}
+                ))}
+              </div>
             </nav>
-            <div className="p-3 border-t border-[#16314E] text-xs shrink-0 space-y-1.5">
-              {props.cloudUserEmail ? (
-                <p className="px-3 py-1 text-xs font-medium text-[#6FE3B2] truncate">
-                  Cloud : {props.cloudUserEmail}
-                </p>
-              ) : (
-                <p className="px-3 py-1 text-xs font-medium text-[#DFBE6D] truncate">
-                  Compte local · {props.localAccount?.phoneDisplay || props.boutique.phone || 'Appareil'}
-                </p>
-              )}
+            <div className="p-3 border-t border-[#14305A] text-xs shrink-0 space-y-1.5">
+              <p className="px-3 py-1 text-xs font-medium text-[#FFD400] truncate">
+                {accountLabel}
+              </p>
               <button
                 type="button"
                 onClick={() => {
                   setMobileNavOpen(false);
                   (props.onRequestExit ?? props.onBackToPublic)();
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#CFE0F0] hover:text-white rounded-lg"
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#DCE6F5] hover:text-white rounded-lg"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
                 <span>Quitter vers le site public</span>
@@ -701,7 +731,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 <button
                   type="button"
                   onClick={() => void props.onSignOutCloud?.()}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#E7C675] hover:text-white hover:bg-[#16314E] rounded-lg"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#FFD400] hover:bg-[#102B50] rounded-lg"
                 >
                   <span>Déconnexion Cloud</span>
                 </button>
@@ -713,7 +743,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                     setMobileNavOpen(false);
                     void props.onSignOutLocal?.();
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#E7C675] hover:text-white hover:bg-[#16314E] rounded-lg"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#FFD400] hover:bg-[#102B50] rounded-lg"
                 >
                   <span>Se déconnecter (garder mes données)</span>
                 </button>
@@ -723,68 +753,250 @@ export const MerchantShell: React.FC<Props> = (props) => {
         </div>
       )}
 
-      {/* Content column */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pt-14 sm:pt-16">
-        <header className="fixed top-0 left-0 right-0 lg:left-64 z-30 h-14 sm:h-16 bg-white border-b border-[#DCE4ED] px-3 sm:px-6 flex items-center justify-between gap-2 shadow-xs">
+      {/* Main Content Column */}
+      <div className="flex-1 lg:pl-60 flex flex-col min-w-0 pt-16">
+        {/* Top Header (#071B3A Navy matching mockup) */}
+        <header className="fixed top-0 left-0 right-0 lg:left-60 z-30 h-16 bg-[#071B3A] border-b border-[#14305A] px-3 sm:px-5 flex items-center justify-between gap-2 shadow-sm">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#DCE4ED] bg-white text-[#0B1F33] hover:bg-[#F1F5F9] shrink-0"
+              className="lg:hidden min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl border border-[#24466B] bg-[#102B50] text-white hover:bg-[#163A69] shrink-0"
               aria-label="Ouvrir le menu"
             >
               <Menu className="w-5 h-5" />
             </button>
+            <div className="w-9 h-9 rounded-xl bg-[#FFD400]/15 border border-[#FFD400]/40 flex items-center justify-center shrink-0">
+              <Store className="w-5 h-5 text-[#FFD400]" />
+            </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-medium text-[#5A6B7C] truncate">
+              <h1 className="text-sm sm:text-base font-display font-extrabold text-white truncate leading-tight">
                 {props.boutique.name}
-              </p>
-              <h1 className="text-sm sm:text-base font-display font-bold text-[#0B1F33] truncate">
-                {currentLabel}
               </h1>
+              <p className="text-[11px] font-bold text-[#FFD400] truncate leading-tight">
+                {props.boutique.city || currentLabel}
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {!isLocked && section !== 'sales' && (
-              <button
-                type="button"
-                onClick={() => selectSection('sales')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg whitespace-nowrap shrink-0 transition-colors"
-              >
-                <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
-                <span>Vente</span>
-              </button>
-            )}
-            {props.onLockShopNow && (
-              <button
-                type="button"
-                onClick={props.onLockShopNow}
-                title="Fermer la boutique à clé"
-                aria-label="Fermer la boutique à clé"
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-[#0F2336] bg-[#F1F5F9] hover:bg-[#E4EBF3] border border-[#DCE4ED] rounded-lg whitespace-nowrap shrink-0 transition-colors"
-              >
-                <Lock className="w-3.5 h-3.5 text-[#B98E2F] shrink-0" />
-                <span className="hidden sm:inline">Verrouiller</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => selectSection('assistant')}
-              aria-label="Assistant IA"
-              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-white bg-[#0B1F33] hover:bg-[#132E4A] rounded-lg whitespace-nowrap shrink-0 transition-colors"
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {/* Online/Offline real status badge */}
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold whitespace-nowrap ${
+                props.isOnline
+                  ? 'bg-[#078A32] text-white'
+                  : 'bg-[#E87500] text-white'
+              }`}
             >
               {props.isOnline ? (
-                <Bot className="w-3.5 h-3.5 text-[#DFBE6D] shrink-0" />
+                <>
+                  <Wifi className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">En ligne</span>
+                </>
               ) : (
-                <WifiOff className="w-3.5 h-3.5 text-[#E7C675] shrink-0" />
+                <>
+                  <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Hors ligne</span>
+                </>
               )}
-              <span className="hidden sm:inline">Assistant IA</span>
-            </button>
+            </span>
+
+            <span className="hidden md:block w-px h-7 bg-[#24466B]" aria-hidden="true" />
+
+            {/* Profile dropdown */}
+            <div className="relative" ref={profileMenuRef}>
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((v) => !v)}
+                aria-expanded={profileMenuOpen}
+                className="flex items-center gap-2 px-1.5 py-1 rounded-xl hover:bg-[#102B50] transition-colors"
+              >
+                <span className="w-9 h-9 rounded-full bg-[#1261C9] border-2 border-[#FFD400] text-white font-display font-extrabold text-xs flex items-center justify-center shrink-0">
+                  {getOwnerInitials(ownerDisplayName)}
+                </span>
+                <span className="hidden md:flex flex-col items-start leading-tight text-left max-w-[140px]">
+                  <span className="text-xs font-extrabold text-white truncate w-full">
+                    {ownerDisplayName}
+                  </span>
+                  <span className="text-[11px] font-bold text-[#FFD400] truncate">
+                    {merchantRole}
+                  </span>
+                </span>
+                <ChevronDown className="w-4 h-4 text-[#C5D6EC] shrink-0 hidden sm:block" />
+              </button>
+
+              {profileMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-60 rounded-xl bg-white border border-[#DCE4ED] shadow-lg py-1.5 z-50 text-[#172B3A]"
+                >
+                  <div className="px-3.5 py-2 border-b border-[#E6ECF2]">
+                    <p className="text-xs font-extrabold text-[#071B3A] truncate">
+                      {ownerDisplayName}
+                    </p>
+                    <p className="text-[11px] text-[#5A6B7C] truncate">
+                      {merchantRole} · {currentPlan.name}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => selectSection('settings')}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold hover:bg-[#F4F7FA] text-left"
+                  >
+                    <Settings className="w-4 h-4 text-[#1261C9]" />
+                    <span>Paramètres boutique</span>
+                  </button>
+                  {props.onLockShopNow && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        props.onLockShopNow?.();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold hover:bg-[#F4F7FA] text-left"
+                    >
+                      <Lock className="w-4 h-4 text-[#E87500]" />
+                      <span>Verrouiller la boutique</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      (props.onRequestExit ?? props.onBackToPublic)();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold hover:bg-[#F4F7FA] text-left"
+                  >
+                    <LogOut className="w-4 h-4 text-[#5A6B7C]" />
+                    <span>Retour au site public</span>
+                  </button>
+                  {props.cloudUserEmail && props.onSignOutCloud && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        void props.onSignOutCloud?.();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-bold text-[#B83737] hover:bg-[#FEF2F2] text-left border-t border-[#E6ECF2]"
+                    >
+                      <span>Déconnexion Cloud</span>
+                    </button>
+                  )}
+                  {!props.cloudUserEmail && props.onSignOutLocal && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileMenuOpen(false);
+                        void props.onSignOutLocal?.();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-bold text-[#B83737] hover:bg-[#FEF2F2] text-left border-t border-[#E6ECF2]"
+                    >
+                      <span>Déconnexion (garder mes données)</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-28 lg:pb-16 space-y-5">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 py-4 sm:py-5 pb-24 lg:pb-16 space-y-4">
+          {/* Device Revoked Remote Notice (never deletes local data) */}
+          {props.currentDeviceRevokedReason && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#F5C2C2] bg-[#FEF2F2] px-4 py-3 text-xs text-[#7F1D1D] flex items-start gap-2.5 shadow-xs"
+            >
+              <AlertTriangle className="w-4 h-4 text-[#B83737] shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold">
+                  Session Cloud révoquée à distance par l’administration
+                </p>
+                <p>
+                  Motif : {props.currentDeviceRevokedReason}. Aucune donnée locale n’a été supprimée.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Minimum Supported Version Warning */}
+          {versionTooOld && remoteCfg && (
+            <div
+              role="status"
+              className="rounded-xl border border-[#F2DAA3] bg-[#FFFBEB] px-4 py-3 text-xs text-[#78350F] flex flex-wrap items-center justify-between gap-2 shadow-xs"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-[#E87500] shrink-0 mt-0.5" />
+                <p>
+                  Mise à jour recommandée : version installée{' '}
+                  <strong className="font-mono">{props.appVersion}</strong>, version minimale recommandée{' '}
+                  <strong className="font-mono">{remoteCfg.minSupportedVersion}</strong>.
+                </p>
+              </div>
+              {props.onStartAppUpdate && (
+                <button
+                  type="button"
+                  onClick={props.onStartAppUpdate}
+                  className="px-3 py-1.5 rounded-lg bg-[#E87500] text-white font-bold shrink-0"
+                >
+                  Mettre à jour
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Maintenance Mode Banner (local sales remain usable) */}
+          {remoteCfg?.maintenanceMode && (
+            <div
+              role="status"
+              className="rounded-xl border border-[#F2DAA3] bg-[#FFFBEB] px-4 py-3 text-xs text-[#78350F] flex items-start gap-2.5 shadow-xs"
+            >
+              <Wrench className="w-4 h-4 text-[#E87500] shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold">Maintenance des services en ligne</p>
+                <p>{remoteCfg.maintenanceMessage || 'Les ventes et stocks locaux restent pleinement utilisables hors ligne.'}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Remote Announcement Banner (plain text sanitized) */}
+          {visibleAnnouncement && (
+            <div
+              role="status"
+              className={`rounded-xl border px-4 py-3 text-xs flex items-start justify-between gap-3 shadow-xs ${
+                visibleAnnouncement.severity === 'critical'
+                  ? 'border-[#F5C2C2] bg-[#FEF2F2] text-[#7F1D1D]'
+                  : visibleAnnouncement.severity === 'warning'
+                    ? 'border-[#F2DAA3] bg-[#FFFBEB] text-[#78350F]'
+                    : 'border-[#BFD8FA] bg-[#EFF6FF] text-[#071B3A]'
+              }`}
+            >
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                <div className="space-y-0.5 min-w-0">
+                  {visibleAnnouncement.title && (
+                    <p className="font-extrabold">{visibleAnnouncement.title}</p>
+                  )}
+                  {visibleAnnouncement.message && <p className="leading-relaxed">{visibleAnnouncement.message}</p>}
+                </div>
+              </div>
+              {props.onDismissRemoteAnnouncement && props.remoteAnnouncementBanner && (
+                <button
+                  type="button"
+                  onClick={props.onDismissRemoteAnnouncement}
+                  className="px-2 py-1 text-xs font-bold underline shrink-0"
+                >
+                  Fermer
+                </button>
+              )}
+            </div>
+          )}
+
           {!isLocked && (
             <TrustSyncBanner
               isOnline={props.isOnline}
@@ -800,17 +1012,17 @@ export const MerchantShell: React.FC<Props> = (props) => {
           {!isLocked && props.cloudFallbackNotice && (
             <div
               role="status"
-              className="rounded-xl border border-[#9EC0E5] bg-[#EEF5FC] px-4 py-3.5 text-xs text-[#0B1F33] shadow-xs flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+              className="rounded-xl border border-[#9EC0E5] bg-[#EEF5FC] px-4 py-3.5 text-xs text-[#071B3A] shadow-xs flex flex-col sm:flex-row sm:items-start justify-between gap-3"
             >
               <div className="flex items-start gap-2.5">
-                <Info className="w-4 h-4 text-[#1D5CA4] shrink-0 mt-0.5" />
+                <Info className="w-4 h-4 text-[#1261C9] shrink-0 mt-0.5" />
                 <p className="leading-relaxed font-medium">{props.cloudFallbackNotice}</p>
               </div>
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                 <button
                   type="button"
                   onClick={() => selectSection('settings')}
-                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#1D5CA4] hover:bg-[#174B87] text-white font-semibold transition-colors"
+                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#1261C9] hover:bg-[#0D4FA6] text-white font-semibold transition-colors"
                 >
                   Paramètres
                 </button>
@@ -818,7 +1030,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   <button
                     type="button"
                     onClick={props.onDismissCloudFallbackNotice}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#9EC0E5] bg-white hover:bg-[#F1F5F9] text-[#0B1F33] font-semibold transition-colors"
+                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#9EC0E5] bg-white hover:bg-[#F4F7FA] text-[#071B3A] font-semibold transition-colors"
                   >
                     Fermer
                   </button>
@@ -833,7 +1045,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
             const hasError = Boolean(banner.errorDetail);
             const cardBg = hasError ? '#FDF1F1' : prepared.pdfOk ? '#EDF8F2' : '#EEF5FC';
             const cardBorder = hasError ? '#EFC2C2' : prepared.pdfOk ? '#BCE3CE' : '#C4D9EE';
-            const iconColor = hasError ? '#B83737' : prepared.pdfOk ? '#16794B' : '#1D5CA4';
+            const iconColor = hasError ? '#B83737' : prepared.pdfOk ? '#078A32' : '#1261C9';
 
             return (
               <div
@@ -841,24 +1053,21 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 style={{
                   backgroundColor: cardBg,
                   borderColor: cardBorder,
-                  color: '#0F2336',
+                  color: '#172B3A',
                 }}
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                   <div className="flex items-start gap-2.5">
-                    <BellRing
-                      className="w-4 h-4 shrink-0 mt-0.5"
-                      style={{ color: iconColor }}
-                    />
+                    <BellRing className="w-4 h-4 shrink-0 mt-0.5" style={{ color: iconColor }} />
                     <div className="space-y-1">
-                      <p className="font-bold text-sm text-[#0B1F33]">
+                      <p className="font-bold text-sm text-[#071B3A]">
                         {hasError
                           ? `Bilan quotidien de ${banner.triggeredTime} — échec de génération PDF`
                           : prepared.pdfOk
                             ? `Votre bilan quotidien (${banner.triggeredTime}) est prêt à être partagé`
                             : `Rappel bilan quotidien de ${banner.triggeredTime}`}
                       </p>
-                      <p className="text-xs text-[#0F2336]">
+                      <p className="text-xs text-[#172B3A]">
                         {banner.errorDetail || banner.statusDetail}
                       </p>
                       {prepared.pdfOk && (
@@ -867,13 +1076,10 @@ export const MerchantShell: React.FC<Props> = (props) => {
                         </p>
                       )}
                       {prepared.dataStatusNotice && (
-                        <p className="mt-1 rounded-lg border border-[#F2DAA3] bg-[#FFFBEB] px-2.5 py-1.5 text-xs font-medium text-[#0F2336]">
+                        <p className="mt-1 rounded-lg border border-[#F2DAA3] bg-[#FFFBEB] px-2.5 py-1.5 text-xs font-medium text-[#172B3A]">
                           {prepared.dataStatusNotice}
                         </p>
                       )}
-                      <p className="text-xs text-[#5A6B7C]">
-                        Aucun envoi automatique sans votre accord : touchez « Partager PDF sur WhatsApp », choisissez le destinataire et confirmez vous-même l’envoi.
-                      </p>
                     </div>
                   </div>
                   <button
@@ -882,7 +1088,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                       setDigestPdfFeedback(null);
                       props.onDismissDigestBanner();
                     }}
-                    className="self-end sm:self-start px-2.5 py-1 text-xs font-semibold text-[#0B1F33] hover:underline shrink-0"
+                    className="self-end sm:self-start px-2.5 py-1 text-xs font-semibold text-[#071B3A] hover:underline shrink-0"
                   >
                     Fermer
                   </button>
@@ -897,7 +1103,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                           setDigestPdfFeedback(res.message);
                         });
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] text-xs font-semibold text-white bg-[#078A32] hover:bg-[#067029] rounded-lg transition-colors"
                     >
                       <Share2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Partager PDF sur WhatsApp</span>
@@ -913,16 +1119,16 @@ export const MerchantShell: React.FC<Props> = (props) => {
                         setDigestPdfFeedback(null);
                         props.onMarkDigestOpened();
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#1D5CA4] hover:bg-[#174B87] rounded-lg transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] text-xs font-semibold text-white bg-[#1261C9] hover:bg-[#0D4FA6] rounded-lg transition-colors"
                     >
                       <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>Ouvrir WhatsApp (message texte)</span>
+                      <span>Ouvrir WhatsApp</span>
                     </a>
                   ) : (
                     <button
                       type="button"
                       onClick={() => selectSection('settings')}
-                      className="px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#0B1F33] hover:bg-[#081726] rounded-lg transition-colors"
+                      className="px-3.5 py-2 min-h-[42px] text-xs font-semibold text-white bg-[#071B3A] rounded-lg"
                     >
                       Configurer le numéro (+226)
                     </button>
@@ -935,7 +1141,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                         const res = props.onDownloadDigestPdf?.();
                         if (res) setDigestPdfFeedback(res.message);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-semibold text-[#0B1F33] bg-white border border-[#DCE4ED] hover:bg-[#F1F5F9] rounded-lg transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] text-xs font-semibold text-[#071B3A] bg-white border border-[#DCE4ED] hover:bg-[#F4F7FA] rounded-lg transition-colors"
                     >
                       <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>Télécharger PDF</span>
@@ -944,8 +1150,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 </div>
 
                 {digestPdfFeedback && (
-                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F2336] bg-white border border-[#DCE4ED] rounded-lg px-2.5 py-1.5">
-                    <FileText className="w-3.5 h-3.5 text-[#1D5CA4] shrink-0" />
+                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#172B3A] bg-white border border-[#DCE4ED] rounded-lg px-2.5 py-1.5">
+                    <FileText className="w-3.5 h-3.5 text-[#1261C9] shrink-0" />
                     <span>{digestPdfFeedback}</span>
                   </p>
                 )}
@@ -963,29 +1169,48 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 </p>
                 <p>
                   Toutes vos données ({props.products.length} produits, {props.sales.length} ventes)
-                  sont conservées. L’ajout de nouvelles ventes, produits, commandes et dépenses est
-                  suspendu jusqu’à activation d’un abonnement.
+                  sont conservées. L’ajout de nouvelles opérations est suspendu jusqu’à activation.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => selectSection('subscription')}
-                className="px-4 py-2 min-h-[40px] rounded-lg bg-[#0B1F33] hover:bg-[#081726] text-white text-xs font-semibold shrink-0"
+                className="px-4 py-2 min-h-[40px] rounded-lg bg-[#071B3A] hover:bg-[#102B50] text-[#FFD400] text-xs font-bold shrink-0"
               >
                 Voir les formules &amp; payer
               </button>
             </div>
           )}
 
-          {isLocked &&
+          {isCurrentModuleDisabledByAdmin && section !== 'dashboard' && section !== 'settings' && section !== 'help' ? (
+            <div className="max-w-xl mx-auto my-10 rounded-2xl border border-[#F2DAA3] bg-white p-6 sm:p-8 text-center space-y-4 shadow-xs">
+              <div className="w-12 h-12 rounded-xl bg-[#FFFBEB] border border-[#F2DAA3] text-[#E87500] flex items-center justify-center mx-auto">
+                <Wrench className="w-6 h-6" />
+              </div>
+              <h2 className="text-xl font-display font-bold text-[#071B3A]">
+                Module temporairement désactivé
+              </h2>
+              <p className="text-sm text-[#5A6B7C] leading-relaxed">
+                L’administration BOUTIKA AI a momentanément mis ce module en pause pour maintenance
+                ou réglage. Toutes vos données locales sont intactes et conservées.
+              </p>
+              <button
+                type="button"
+                onClick={() => selectSection('dashboard')}
+                className="px-5 py-2.5 rounded-xl bg-[#071B3A] text-[#FFD400] text-xs font-extrabold"
+              >
+                Revenir à l’accueil
+              </button>
+            </div>
+          ) : isLocked &&
           section !== 'subscription' &&
           section !== 'help' &&
           !(allowReadOnlyDashboard && section === 'dashboard') ? (
-            <div className="max-w-xl mx-auto my-10 rounded-xl border border-[#EFC2C2] bg-white p-6 sm:p-8 text-center space-y-4 shadow-xs">
+            <div className="max-w-xl mx-auto my-10 rounded-2xl border border-[#EFC2C2] bg-white p-6 sm:p-8 text-center space-y-4 shadow-xs">
               <div className="w-12 h-12 rounded-xl bg-[#FDF1F1] border border-[#EFC2C2] text-[#B83737] flex items-center justify-center mx-auto">
                 <Lock className="w-6 h-6" />
               </div>
-              <h2 className="text-xl font-display font-bold text-[#0B1F33]">
+              <h2 className="text-xl font-display font-bold text-[#071B3A]">
                 {props.billingAccessStatus === 'ESSAI_EN_ATTENTE'
                   ? 'Demande d’essai gratuit (48 h) en attente d’autorisation'
                   : props.billingAccessStatus === 'INSCRIPTION_EN_ATTENTE'
@@ -1012,52 +1237,38 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 ) : props.subscription.status === 'En attente de paiement' ? (
                   <>
                     Votre demande pour <strong>{props.boutique.name}</strong> ({currentPlan.name})
-                    est bien enregistrée en attente de confirmation. L’administrateur débloquera
-                    l’accès automatiquement dès vérification de votre règlement Mobile Money.
+                    est bien enregistrée en attente de confirmation.
                   </>
                 ) : props.billingAccessStatus === 'ESSAI_EXPIRE' ||
                   (props.trialStatus?.isTrial && props.trialStatus?.expired) ? (
                   <>
                     Essai gratuit de 48 h terminé — toutes vos données de{' '}
                     <strong>{props.boutique.name}</strong> ({props.products.length} produits,{' '}
-                    {props.sales.length} ventes) sont conservées en sécurité. Activez une formule
-                    payante pour enregistrer de nouvelles ventes, produits, commandes ou dépenses.
+                    {props.sales.length} ventes) sont conservées en sécurité.
                   </>
                 ) : (
                   <>
                     Les données de <strong>{props.boutique.name}</strong> ({props.products.length}{' '}
-                    produits, {props.sales.length} ventes) sont intactes et conservées. Renouvelez
-                    votre formule ({formatFCFA(currentPlan.priceFCFA)}/mois) pour débloquer votre
-                    espace opérationnel.
+                    produits, {props.sales.length} ventes) sont intactes. Renouvelez votre formule (
+                    {formatFCFA(currentPlan.priceFCFA)}/mois) pour réactiver l’accès complet.
                   </>
                 )}
               </p>
-              {(props.supportUnreadCount ?? 0) > 0 && (
-                <div className="rounded-lg border border-[#F2DAA3] bg-[#FFFBEB] px-3.5 py-2 text-xs font-semibold text-[#0B1F33]">
-                  Vous avez {props.supportUnreadCount} message(s) privé(s) de l’Administration BOUTIKA.
-                </div>
-              )}
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => selectSection('subscription')}
-                  className="px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#081726] rounded-lg"
+                  className="px-5 py-3 min-h-[44px] text-sm font-bold text-[#071B3A] bg-[#FFD400] hover:bg-[#F5C800] rounded-xl"
                 >
-                  {props.subscription.status === 'En attente de paiement' ||
-                  props.billingAccessStatus === 'ESSAI_EN_ATTENTE'
-                    ? 'Voir mon abonnement & paiements'
-                    : props.billingAccessStatus === 'ESSAI_EXPIRE' ||
-                        (props.trialStatus?.isTrial && props.trialStatus?.expired)
-                      ? 'Choisir un abonnement'
-                      : 'Renouveler mon abonnement'}
+                  Voir mon abonnement
                 </button>
                 <button
                   type="button"
                   onClick={() => selectSection('help')}
-                  className="inline-flex items-center gap-2 px-4 py-3 min-h-[46px] text-sm font-semibold text-[#0B1F33] bg-[#F1F5F9] hover:bg-[#DCE4ED] border border-[#DCE4ED] rounded-lg"
+                  className="inline-flex items-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-[#071B3A] bg-[#F4F7FA] hover:bg-[#DCE4ED] border border-[#DCE4ED] rounded-xl"
                 >
-                  <LifeBuoy className="w-4 h-4 text-[#1D5CA4]" />
-                  <span>Contacter l’Admin ({SUPPORT_HOURS_SHORT_HINT})</span>
+                  <HelpCircle className="w-4 h-4 text-[#1261C9]" />
+                  <span>Contacter l’Admin</span>
                 </button>
               </div>
             </div>
@@ -1065,7 +1276,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
             <Suspense
               fallback={
                 <div className="rounded-xl border border-[#DCE4ED] bg-white p-8 flex items-center justify-center gap-3 text-xs text-[#5A6B7C]">
-                  <div className="w-5 h-5 rounded-full border-2 border-[#0B1F33] border-t-[#1D5CA4] animate-spin shrink-0" />
+                  <div className="w-5 h-5 rounded-full border-2 border-[#071B3A] border-t-[#FFD400] animate-spin shrink-0" />
                   <span>Chargement de l’espace {currentLabel}…</span>
                 </div>
               }
@@ -1076,9 +1287,13 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   products={props.products}
                   sales={props.sales}
                   orders={props.orders}
+                  clients={props.clients}
                   expenses={props.expenses}
                   movements={props.movements}
                   today={props.today}
+                  isOnline={props.isOnline}
+                  effectiveRemoteConfig={props.effectiveRemoteConfig}
+                  onAskAssistant={props.onQuickSendToAssistant}
                   subscription={props.subscription}
                   currentPlan={currentPlan}
                   plansCount={props.plans.length}
@@ -1315,20 +1530,41 @@ export const MerchantShell: React.FC<Props> = (props) => {
             </Suspense>
           )}
         </main>
+
+        {/* Bottom Status Bar (Desktop, matching mockup) */}
+        <footer className="hidden lg:flex items-center justify-between gap-4 px-6 py-3 bg-[#071B3A] text-white border-t border-[#14305A] text-xs shrink-0">
+          <div className="flex items-center gap-5 min-w-0">
+            <span className="inline-flex items-center gap-2 whitespace-nowrap">
+              <CheckCircle2 className="w-4 h-4 text-[#22C55E] shrink-0" />
+              <span className="text-[#DCE6F5]">Dernière sauvegarde :</span>
+              <strong className="text-[#7EF7B2] font-semibold">
+                {formatBackupShortLabel(props.lastBackupAt, props.lastSyncedLabel)}
+              </strong>
+            </span>
+            <span className="w-px h-4 bg-[#24466B]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-2 truncate text-[#DCE6F5]">
+              <ShieldCheck className="w-4 h-4 text-white shrink-0" />
+              <span className="truncate">{accountLabel}</span>
+            </span>
+          </div>
+          <p className="italic font-semibold text-[#E8EEF6] whitespace-nowrap shrink-0">
+            BOUTIKA AI — <span className="text-[#FFD400]">Ensemble, développons notre commerce !</span>
+          </p>
+        </footer>
       </div>
 
-      {/* Barre de navigation mobile basse (ergonomie à une main Android) */}
+      {/* Mobile Bottom Navigation Bar */}
       {!isLocked && (
         <nav
           aria-label="Navigation rapide mobile"
-          className="fixed bottom-0 left-0 right-0 z-30 lg:hidden bg-white border-t border-[#DCE4ED] shadow-md grid grid-cols-5"
+          className="fixed bottom-0 left-0 right-0 z-30 lg:hidden bg-[#071B3A] border-t border-[#14305A] shadow-lg grid grid-cols-5"
           style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
         >
           {[
-            { id: 'dashboard' as MerchantSection, label: 'Accueil', icon: <LayoutDashboard className="w-5 h-5" /> },
+            { id: 'dashboard' as MerchantSection, label: 'Accueil', icon: <Home className="w-5 h-5" /> },
             { id: 'sales' as MerchantSection, label: 'Ventes', icon: <ShoppingCart className="w-5 h-5" /> },
             { id: 'products' as MerchantSection, label: 'Produits', icon: <Package className="w-5 h-5" /> },
-            { id: 'stock' as MerchantSection, label: 'Stock', icon: <Boxes className="w-5 h-5" /> },
+            { id: 'assistant' as MerchantSection, label: 'IA', icon: <Bot className="w-5 h-5" /> },
           ].map((tab) => {
             const active = section === tab.id;
             return (
@@ -1336,11 +1572,11 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 key={tab.id}
                 type="button"
                 onClick={() => selectSection(tab.id)}
-                className={`min-h-[54px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
-                  active ? 'text-[#0B1F33] font-bold' : 'text-[#5A6B7C]'
+                className={`min-h-[54px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold transition-colors ${
+                  active ? 'text-[#FFD400]' : 'text-[#C5D6EC]'
                 }`}
               >
-                <span className={active ? 'text-[#1D5CA4]' : 'text-[#738699]'}>{tab.icon}</span>
+                {tab.icon}
                 <span>{tab.label}</span>
               </button>
             );
@@ -1348,9 +1584,9 @@ export const MerchantShell: React.FC<Props> = (props) => {
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className="min-h-[54px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-[#5A6B7C]"
+            className="min-h-[54px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold text-[#C5D6EC]"
           >
-            <Menu className="w-5 h-5 text-[#738699]" />
+            <Menu className="w-5 h-5" />
             <span>Menu</span>
           </button>
         </nav>

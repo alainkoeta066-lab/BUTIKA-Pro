@@ -1483,5 +1483,316 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/paymentTransactions/$(incoming().transactionId));
       allow update, delete: if false;
     }
+
+    // =========================================================================
+    // Remote Admin Control, Global Config, Devices & Allowlisted Commands
+    // =========================================================================
+    function isValidFeatureFlagsMap(flags) {
+      return flags is map
+        && flags.keys().hasOnly([
+          'salesEnabled', 'productsEnabled', 'stockEnabled', 'ordersEnabled',
+          'clientsEnabled', 'expensesEnabled', 'reportsEnabled',
+          'assistantEnabled', 'cloudSyncEnabled', 'paymentsEnabled'
+        ])
+        && (!('salesEnabled' in flags) || flags.salesEnabled is bool)
+        && (!('productsEnabled' in flags) || flags.productsEnabled is bool)
+        && (!('stockEnabled' in flags) || flags.stockEnabled is bool)
+        && (!('ordersEnabled' in flags) || flags.ordersEnabled is bool)
+        && (!('clientsEnabled' in flags) || flags.clientsEnabled is bool)
+        && (!('expensesEnabled' in flags) || flags.expensesEnabled is bool)
+        && (!('reportsEnabled' in flags) || flags.reportsEnabled is bool)
+        && (!('assistantEnabled' in flags) || flags.assistantEnabled is bool)
+        && (!('cloudSyncEnabled' in flags) || flags.cloudSyncEnabled is bool)
+        && (!('paymentsEnabled' in flags) || flags.paymentsEnabled is bool);
+    }
+
+    function isValidGlobalRemoteConfig(data) {
+      return data.keys().hasAll([
+          'id', 'welcomeMessage', 'announcementActive', 'announcementTitle',
+          'announcementMessage', 'announcementSeverity', 'maintenanceMode',
+          'maintenanceMessage', 'featureFlags', 'aiGlobalEnabled',
+          'aiDailyQuotaHint', 'aiNoticeMessage', 'minSupportedVersion',
+          'onlineServicesAvailable', 'configVersion', 'updatedByUid',
+          'updatedByEmailMasked', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'welcomeMessage', 'announcementActive', 'announcementTitle',
+          'announcementMessage', 'announcementSeverity', 'maintenanceMode',
+          'maintenanceMessage', 'featureFlags', 'aiGlobalEnabled',
+          'aiDailyQuotaHint', 'aiNoticeMessage', 'minSupportedVersion',
+          'onlineServicesAvailable', 'configVersion', 'updatedByUid',
+          'updatedByEmailMasked', 'updatedAt'
+        ])
+        && data.id == 'global'
+        && data.welcomeMessage is string && data.welcomeMessage.size() <= 400
+        && data.announcementActive is bool
+        && data.announcementTitle is string && data.announcementTitle.size() <= 120
+        && data.announcementMessage is string && data.announcementMessage.size() <= 600
+        && data.announcementSeverity in ['info', 'warning', 'critical']
+        && data.maintenanceMode is bool
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500
+        && isValidFeatureFlagsMap(data.featureFlags)
+        && data.featureFlags.keys().size() == 10
+        && data.aiGlobalEnabled is bool
+        && data.aiDailyQuotaHint is number && data.aiDailyQuotaHint >= 0 && data.aiDailyQuotaHint <= 10000
+        && data.aiNoticeMessage is string && data.aiNoticeMessage.size() <= 300
+        && data.minSupportedVersion is string && data.minSupportedVersion.size() >= 1 && data.minSupportedVersion.size() <= 32
+        && data.minSupportedVersion.matches('^[0-9]+(\\.[0-9]+){0,2}$')
+        && data.onlineServicesAvailable is bool
+        && data.configVersion is number && data.configVersion >= 1
+        && isValidId(data.updatedByUid)
+        && data.updatedByEmailMasked is string && data.updatedByEmailMasked.size() >= 1 && data.updatedByEmailMasked.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoutiqueRemoteOverride(data) {
+      return data.keys().hasAll(['boutiqueId', 'enabled', 'updatedByUid', 'updatedByEmailMasked', 'updatedAt'])
+        && data.keys().hasOnly([
+          'boutiqueId', 'enabled', 'welcomeMessageOverride',
+          'announcementActiveOverride', 'announcementTitleOverride', 'announcementMessageOverride',
+          'maintenanceModeOverride', 'maintenanceMessageOverride',
+          'featureFlagsOverride', 'aiEnabledOverride', 'notes',
+          'updatedByUid', 'updatedByEmailMasked', 'updatedAt'
+        ])
+        && isValidId(data.boutiqueId)
+        && data.enabled is bool
+        && (!('welcomeMessageOverride' in data) || (data.welcomeMessageOverride is string && data.welcomeMessageOverride.size() <= 400))
+        && (!('announcementActiveOverride' in data) || data.announcementActiveOverride is bool)
+        && (!('announcementTitleOverride' in data) || (data.announcementTitleOverride is string && data.announcementTitleOverride.size() <= 120))
+        && (!('announcementMessageOverride' in data) || (data.announcementMessageOverride is string && data.announcementMessageOverride.size() <= 600))
+        && (!('maintenanceModeOverride' in data) || data.maintenanceModeOverride is bool)
+        && (!('maintenanceMessageOverride' in data) || (data.maintenanceMessageOverride is string && data.maintenanceMessageOverride.size() <= 500))
+        && (!('featureFlagsOverride' in data) || isValidFeatureFlagsMap(data.featureFlagsOverride))
+        && (!('aiEnabledOverride' in data) || data.aiEnabledOverride is bool)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && isValidId(data.updatedByUid)
+        && data.updatedByEmailMasked is string && data.updatedByEmailMasked.size() >= 1 && data.updatedByEmailMasked.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceId(val) {
+      return val is string && val.size() >= 6 && val.size() <= 96 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRegisteredDevice(data) {
+      return data.keys().hasAll([
+          'deviceId', 'boutiqueId', 'boutiqueName', 'ownerUid', 'deviceName',
+          'platform', 'appVersion', 'userAgentSummary', 'lastSeenAt',
+          'syncErrorCount', 'revoked', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'deviceId', 'boutiqueId', 'boutiqueName', 'ownerUid', 'deviceName',
+          'platform', 'appVersion', 'userAgentSummary', 'lastSeenAt', 'lastSyncedAt',
+          'syncErrorCount', 'lastSyncError', 'revoked', 'revokedAt', 'revokedReason',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidDeviceId(data.deviceId)
+        && isValidId(data.boutiqueId)
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && isValidId(data.ownerUid)
+        && data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120
+        && data.platform in ['web', 'pwa', 'android', 'ios', 'desktop']
+        && data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32
+        && data.userAgentSummary is string && data.userAgentSummary.size() <= 180
+        && data.lastSeenAt is timestamp
+        && (!('lastSyncedAt' in data) || data.lastSyncedAt is timestamp)
+        && data.syncErrorCount is number && data.syncErrorCount >= 0 && data.syncErrorCount <= 100000
+        && (!('lastSyncError' in data) || (data.lastSyncError is string && data.lastSyncError.size() <= 300))
+        && data.revoked is bool
+        && (!('revokedAt' in data) || data.revokedAt is timestamp)
+        && (!('revokedReason' in data) || (data.revokedReason is string && data.revokedReason.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isAllowedRemoteCommandType(val) {
+      return val in [
+        'refresh_config', 'show_announcement', 'set_maintenance',
+        'toggle_feature', 'revoke_session', 'request_diagnostic', 'request_sync'
+      ];
+    }
+
+    function isValidCommandPayload(payload) {
+      return payload is map
+        && payload.keys().size() <= 6
+        && payload.keys().hasOnly(['title', 'message', 'severity', 'maintenanceMode', 'featureKey', 'featureEnabled'])
+        && (!('title' in payload) || (payload.title is string && payload.title.size() <= 120))
+        && (!('message' in payload) || (payload.message is string && payload.message.size() <= 600))
+        && (!('severity' in payload) || payload.severity in ['info', 'warning', 'critical'])
+        && (!('maintenanceMode' in payload) || payload.maintenanceMode is bool)
+        && (!('featureKey' in payload) || payload.featureKey in [
+          'salesEnabled', 'productsEnabled', 'stockEnabled', 'ordersEnabled',
+          'clientsEnabled', 'expensesEnabled', 'reportsEnabled',
+          'assistantEnabled', 'cloudSyncEnabled', 'paymentsEnabled'
+        ])
+        && (!('featureEnabled' in payload) || payload.featureEnabled is bool);
+    }
+
+    function isValidRemoteCommandId(val) {
+      return val is string && val.size() >= 6 && val.size() <= 80 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRemoteCommand(data) {
+      return data.keys().hasAll([
+          'commandId', 'type', 'targetScope', 'payload', 'reason', 'status',
+          'createdByUid', 'createdByEmailMasked', 'createdAt', 'expiresAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'commandId', 'type', 'targetScope', 'targetBoutiqueId', 'targetDeviceId',
+          'payload', 'reason', 'status', 'createdByUid', 'createdByEmailMasked',
+          'createdAt', 'expiresAt', 'updatedAt'
+        ])
+        && isValidRemoteCommandId(data.commandId)
+        && isAllowedRemoteCommandType(data.type)
+        && data.targetScope in ['all', 'boutique']
+        && (data.targetScope == 'all' || ('targetBoutiqueId' in data && isValidId(data.targetBoutiqueId)))
+        && (!('targetBoutiqueId' in data) || isValidId(data.targetBoutiqueId))
+        && (!('targetDeviceId' in data) || isValidDeviceId(data.targetDeviceId))
+        && isValidCommandPayload(data.payload)
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+        && data.status in ['en_attente', 'recue', 'executee', 'refusee', 'expiree']
+        && isValidId(data.createdByUid)
+        && data.createdByEmailMasked is string && data.createdByEmailMasked.size() >= 1 && data.createdByEmailMasked.size() <= 120
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommandReceipt(data) {
+      return data.keys().hasAll(['receiptId', 'commandId', 'boutiqueId', 'deviceId', 'ownerUid', 'status', 'resultMessage', 'executedAt'])
+        && data.keys().hasOnly(['receiptId', 'commandId', 'boutiqueId', 'deviceId', 'ownerUid', 'status', 'resultMessage', 'diagnosticSummary', 'executedAt'])
+        && data.receiptId is string && data.receiptId.size() >= 6 && data.receiptId.size() <= 128 && data.receiptId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidRemoteCommandId(data.commandId)
+        && isValidId(data.boutiqueId)
+        && isValidDeviceId(data.deviceId)
+        && isValidId(data.ownerUid)
+        && data.status in ['recue', 'executee', 'refusee', 'expiree']
+        && data.resultMessage is string && data.resultMessage.size() >= 1 && data.resultMessage.size() <= 400
+        && (!('diagnosticSummary' in data) || (data.diagnosticSummary is string && data.diagnosticSummary.size() <= 800))
+        && data.executedAt is timestamp;
+    }
+
+    match /remoteConfig/{configId} {
+      allow get: if configId == 'global';
+      allow list: if isSuperAdmin();
+      allow create, update: if configId == 'global'
+        && isAdmin()
+        && isValidGlobalRemoteConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /boutiqueOverrides/{boutiqueId} {
+      allow get: if isValidId(boutiqueId) && (isAdmin() || isBoutiqueOwner(boutiqueId));
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(boutiqueId)
+        && isAdmin()
+        && isValidBoutiqueRemoteOverride(incoming())
+        && incoming().boutiqueId == boutiqueId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /registeredDevices/{deviceId} {
+      allow get: if isValidDeviceId(deviceId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidDeviceId(deviceId)
+        && isVerifiedSignedIn()
+        && isValidRegisteredDevice(incoming())
+        && incoming().deviceId == deviceId
+        && incoming().ownerUid == request.auth.uid
+        && isBoutiqueOwner(incoming().boutiqueId)
+        && incoming().revoked == false
+        && !('revokedAt' in incoming())
+        && !('revokedReason' in incoming())
+        && incoming().lastSeenAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDeviceId(deviceId)
+        && isVerifiedSignedIn()
+        && isValidRegisteredDevice(incoming())
+        && incoming().deviceId == existing().deviceId
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'revokedAt', 'revokedReason', 'updatedAt'])
+          )
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().revoked == existing().revoked
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'boutiqueName', 'deviceName', 'platform', 'appVersion',
+              'userAgentSummary', 'lastSeenAt', 'lastSyncedAt',
+              'syncErrorCount', 'lastSyncError', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /remoteCommands/{commandId} {
+      allow get: if isValidRemoteCommandId(commandId)
+        && (
+          isAdmin()
+          || (
+            isVerifiedSignedIn()
+            && (
+              existing().targetScope == 'all'
+              || (existing().targetScope == 'boutique' && isBoutiqueOwner(existing().targetBoutiqueId))
+            )
+          )
+        );
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.targetScope == 'all')
+        || (isVerifiedSignedIn() && resource.data.targetScope == 'boutique' && isBoutiqueOwner(resource.data.targetBoutiqueId));
+      allow create: if isValidRemoteCommandId(commandId)
+        && isAdmin()
+        && isValidRemoteCommand(incoming())
+        && incoming().commandId == commandId
+        && incoming().status == 'en_attente'
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().expiresAt > request.time;
+      allow update: if isValidRemoteCommandId(commandId)
+        && isAdmin()
+        && isValidRemoteCommand(incoming())
+        && incoming().commandId == existing().commandId
+        && incoming().type == existing().type
+        && incoming().targetScope == existing().targetScope
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().expiresAt == existing().expiresAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+
+      match /receipts/{receiptId} {
+        allow get: if isValidRemoteCommandId(commandId)
+          && receiptId.size() >= 6 && receiptId.size() <= 128 && receiptId.matches('^[a-zA-Z0-9_\\-]+$')
+          && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+        allow list: if isSuperAdmin()
+          || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidRemoteCommandId(commandId)
+          && receiptId.size() >= 6 && receiptId.size() <= 128 && receiptId.matches('^[a-zA-Z0-9_\\-]+$')
+          && isVerifiedSignedIn()
+          && isValidCommandReceipt(incoming())
+          && incoming().receiptId == receiptId
+          && incoming().commandId == commandId
+          && incoming().ownerUid == request.auth.uid
+          && isBoutiqueOwner(incoming().boutiqueId)
+          && incoming().receiptId == incoming().boutiqueId + '_' + incoming().deviceId
+          && incoming().executedAt == request.time;
+        allow update, delete: if false;
+      }
+    }
   }
 }

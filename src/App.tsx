@@ -78,6 +78,33 @@ import {
   toggleMerchantDuplicateFlagByAdmin,
   updateMerchantPhoneByAdmin,
 } from './services/billingService';
+import {
+  type AdminRemoteControlState,
+  acknowledgeRemoteCommand,
+  createEmptyAdminRemoteControlState,
+  loadCachedEffectiveRemoteConfig,
+  loadExecutedCommandIds,
+  refreshEffectiveRemoteConfigOnce,
+  registerOrHeartbeatDevice,
+  revokeOrRestoreDevice,
+  saveBoutiqueRemoteOverride,
+  saveCachedEffectiveRemoteConfig,
+  saveGlobalRemoteConfig,
+  sendAdminRemoteCommand,
+  shouldExecuteCommandOnDevice,
+  subscribeAdminRemoteControlData,
+  subscribeBoutiqueRemoteOverride,
+  subscribeCurrentDeviceStatus,
+  subscribeGlobalRemoteConfig,
+  subscribeMerchantRemoteCommands,
+  updateAdminRemoteCommandStatus,
+} from './services/remoteControlService';
+import {
+  buildStableDeviceId,
+  detectDevicePlatform,
+  mergeEffectiveBoutiqueConfig,
+  stripDangerousText,
+} from './utils/remoteControl';
 import { deriveEffectiveAccessStatus } from './utils/merchantRecognition';
 import { recordAuthDiagnosticEvent } from './services/authDiagnostics';
 import {
@@ -252,7 +279,16 @@ import {
   PaymentRequestRecord,
   PlatformPaymentRecord,
   PlatformUserRole,
+  BoutiqueRemoteOverride,
+  EffectiveBoutiqueRemoteConfig,
+  FeatureFlagsConfig,
+  GlobalRemoteConfig,
   PublicPaymentConfig,
+  RemoteAnnouncementSeverity,
+  RemoteCommandPayload,
+  RemoteCommandScope,
+  RemoteCommandStatus,
+  RemoteCommandType,
   SaleLineItem,
   SessionRecord,
   StockMovement,
@@ -859,6 +895,21 @@ export default function App() {
   const [adminPaymentSettingsHistory, setAdminPaymentSettingsHistory] = useState<PaymentSettingsHistoryEntry[]>([]);
   const [adminPaymentSettingsError, setAdminPaymentSettingsError] = useState<string | null>(null);
   const [adminBilling, setAdminBilling] = useState<AdminBillingState>(createEmptyAdminBillingState);
+  const [adminRemoteControl, setAdminRemoteControl] = useState<AdminRemoteControlState>(
+    createEmptyAdminRemoteControlState,
+  );
+  const [globalRemoteConfig, setGlobalRemoteConfig] = useState<GlobalRemoteConfig | null>(null);
+  const [boutiqueRemoteOverride, setBoutiqueRemoteOverride] = useState<BoutiqueRemoteOverride | null>(
+    null,
+  );
+  const [cachedEffectiveRemoteConfig, setCachedEffectiveRemoteConfig] =
+    useState<EffectiveBoutiqueRemoteConfig | null>(() => loadCachedEffectiveRemoteConfig());
+  const [remoteAnnouncementBanner, setRemoteAnnouncementBanner] = useState<{
+    title: string;
+    message: string;
+    severity: RemoteAnnouncementSeverity;
+  } | null>(null);
+  const [deviceRevokedReason, setDeviceRevokedReason] = useState<string | null>(null);
   const [merchantBilling, setMerchantBilling] = useState<MerchantBillingState>(
     createEmptyMerchantBillingState,
   );
@@ -1310,6 +1361,7 @@ export default function App() {
       setAdminPaymentSettingsHistory([]);
       setAdminPaymentSettingsError(null);
       setAdminBilling(createEmptyAdminBillingState());
+      setAdminRemoteControl(createEmptyAdminRemoteControlState());
       return;
     }
 
@@ -1332,13 +1384,173 @@ export default function App() {
     const unsubBilling = subscribeAdminBillingData((next) => {
       setAdminBilling(next);
     });
+    const unsubRemote = subscribeAdminRemoteControlData((next) => {
+      setAdminRemoteControl(next);
+    });
     return () => {
       unsubAdmin();
       unsubSupportThreads();
       unsubPaymentSettings();
       unsubBilling();
+      unsubRemote();
     };
   }, [firebaseUser, isCloudAdmin, surface, adminSession, adminRefreshNonce]);
+
+  // Synchronisation temps réel du contrôle à distance côté commerçant
+  const effectiveRemoteConfig = useMemo<EffectiveBoutiqueRemoteConfig | null>(() => {
+    if (globalRemoteConfig || boutiqueRemoteOverride) {
+      return mergeEffectiveBoutiqueConfig(globalRemoteConfig, boutiqueRemoteOverride);
+    }
+    return cachedEffectiveRemoteConfig;
+  }, [globalRemoteConfig, boutiqueRemoteOverride, cachedEffectiveRemoteConfig]);
+
+  useEffect(() => {
+    if (globalRemoteConfig || boutiqueRemoteOverride) {
+      const merged = mergeEffectiveBoutiqueConfig(globalRemoteConfig, boutiqueRemoteOverride);
+      saveCachedEffectiveRemoteConfig(merged);
+      setCachedEffectiveRemoteConfig(merged);
+    }
+  }, [globalRemoteConfig, boutiqueRemoteOverride]);
+
+  useEffect(() => {
+    const bId = merchantCloud.boutique?.id;
+    const ownerUid = firebaseUser?.uid;
+    if (!isCloudMerchantActive || !bId || !ownerUid) {
+      return;
+    }
+    const deviceId = buildStableDeviceId();
+    const unsubGlobal = subscribeGlobalRemoteConfig((cfg) => {
+      setGlobalRemoteConfig(cfg);
+    });
+    const unsubOverride = subscribeBoutiqueRemoteOverride(bId, (ov) => {
+      setBoutiqueRemoteOverride(ov);
+    });
+    const unsubDevice = subscribeCurrentDeviceStatus(deviceId, (reason) => {
+      setDeviceRevokedReason(reason || 'Appareil révoqué par l’administration.');
+    });
+
+    const unsubCommands = subscribeMerchantRemoteCommands(bId, (commands) => {
+      const executedSet = loadExecutedCommandIds();
+      for (const cmd of commands) {
+        const check = shouldExecuteCommandOnDevice(cmd, bId, deviceId, executedSet);
+        if (!check.execute) continue;
+        executedSet.add(cmd.commandId);
+
+        void (async () => {
+          if (cmd.type === 'refresh_config') {
+            const refreshed = await refreshEffectiveRemoteConfigOnce(bId);
+            setCachedEffectiveRemoteConfig(refreshed);
+            await acknowledgeRemoteCommand({
+              commandId: cmd.commandId,
+              boutiqueId: bId,
+              deviceId,
+              ownerUid,
+              status: 'executee',
+              resultMessage: `Configuration actualisée (v${refreshed.configVersion}).`,
+            });
+          } else if (cmd.type === 'show_announcement') {
+            const title = stripDangerousText(cmd.payload?.title, 120);
+            const message = stripDangerousText(cmd.payload?.message, 600);
+            const severity: RemoteAnnouncementSeverity =
+              cmd.payload?.severity === 'warning' || cmd.payload?.severity === 'critical'
+                ? cmd.payload.severity
+                : 'info';
+            if (title || message) {
+              setRemoteAnnouncementBanner({ title, message, severity });
+            }
+            await acknowledgeRemoteCommand({
+              commandId: cmd.commandId,
+              boutiqueId: bId,
+              deviceId,
+              ownerUid,
+              status: 'executee',
+              resultMessage: 'Annonce affichée dans l’espace commerçant.',
+            });
+          } else if (cmd.type === 'set_maintenance' || cmd.type === 'toggle_feature') {
+            const refreshed = await refreshEffectiveRemoteConfigOnce(bId);
+            setCachedEffectiveRemoteConfig(refreshed);
+            await acknowledgeRemoteCommand({
+              commandId: cmd.commandId,
+              boutiqueId: bId,
+              deviceId,
+              ownerUid,
+              status: 'executee',
+              resultMessage:
+                cmd.type === 'set_maintenance'
+                  ? 'État maintenance rafraîchi (ventes locales préservées).'
+                  : 'État des modules rafraîchi.',
+            });
+          } else if (cmd.type === 'request_diagnostic') {
+            const platform = detectDevicePlatform();
+            const diagSummary = `version=v${APP_VERSION}; platform=${platform}; online=${navigator.onLine ? 'oui' : 'non'}; produits=${merchantCloud.products.length}; ventes=${merchantCloud.sales.length}`;
+            await acknowledgeRemoteCommand({
+              commandId: cmd.commandId,
+              boutiqueId: bId,
+              deviceId,
+              ownerUid,
+              status: 'executee',
+              resultMessage: 'Diagnostic technique minimal transmis.',
+              diagnosticSummary: diagSummary,
+            });
+          } else if (cmd.type === 'request_sync') {
+            const refreshed = await refreshEffectiveRemoteConfigOnce(bId);
+            setCachedEffectiveRemoteConfig(refreshed);
+            await registerOrHeartbeatDevice({
+              boutiqueId: bId,
+              boutiqueName: merchantCloud.boutique?.name || 'Boutique',
+              ownerUid,
+              appVersion: APP_VERSION,
+            });
+            await acknowledgeRemoteCommand({
+              commandId: cmd.commandId,
+              boutiqueId: bId,
+              deviceId,
+              ownerUid,
+              status: 'executee',
+              resultMessage: 'Synchronisation de contrôle exécutée.',
+            });
+          } else if (cmd.type === 'revoke_session') {
+            const msg = cmd.reason || 'Session Cloud révoquée par l’administration.';
+            setDeviceRevokedReason(msg);
+            await acknowledgeRemoteCommand({
+              commandId: cmd.commandId,
+              boutiqueId: bId,
+              deviceId,
+              ownerUid,
+              status: 'executee',
+              resultMessage: 'Session Cloud déconnectée (aucune donnée locale supprimée).',
+            });
+            void handleGoogleSignOut();
+          }
+        })();
+      }
+    });
+
+    return () => {
+      unsubGlobal();
+      unsubOverride();
+      unsubDevice();
+      unsubCommands();
+    };
+  }, [isCloudMerchantActive, merchantCloud.boutique?.id, firebaseUser?.uid]);
+
+  useEffect(() => {
+    const bId = merchantCloud.boutique?.id;
+    const ownerUid = firebaseUser?.uid;
+    if (!isCloudMerchantActive || !bId || !ownerUid || !isOnline) return;
+    void registerOrHeartbeatDevice({
+      boutiqueId: bId,
+      boutiqueName: merchantCloud.boutique?.name || 'Boutique',
+      ownerUid,
+      appVersion: APP_VERSION,
+    }).then((res) => {
+      if (res.revoked) {
+        setDeviceRevokedReason(res.revokedReason || 'Appareil révoqué par l’administration.');
+      } else {
+        setDeviceRevokedReason(null);
+      }
+    });
+  }, [isCloudMerchantActive, merchantCloud.boutique?.id, merchantCloud.boutique?.name, firebaseUser?.uid, isOnline]);
 
   // Synchronisation temps réel de la messagerie privée Admin <-> Boutique côté commerçant
   useEffect(() => {
@@ -4417,6 +4629,113 @@ export default function App() {
     [firebaseUser, isCloudAdmin, adminSession?.token, plans],
   );
 
+  const adminRemoteControlActions = useMemo(
+    () => ({
+      onSaveGlobalConfig: async (
+        draft: Omit<
+          GlobalRemoteConfig,
+          'id' | 'updatedByUid' | 'updatedByEmailMasked' | 'updatedAt' | 'configVersion'
+        >,
+        previousVersion: number,
+      ) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        const nextVersion = await saveGlobalRemoteConfig({
+          adminUid: firebaseUser.uid,
+          adminEmail: firebaseUser.email,
+          draft,
+          previousVersion,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_remote_config_updated',
+          reason: `Mise à jour configuration globale v${nextVersion}`,
+          detail: `maintenance=${draft.maintenanceMode ? 'on' : 'off'}, ia=${draft.aiGlobalEnabled ? 'on' : 'off'}, minVer=${draft.minSupportedVersion}.`,
+        });
+        return nextVersion;
+      },
+      onSaveBoutiqueOverride: async (params: {
+        boutiqueId: string;
+        enabled: boolean;
+        welcomeMessageOverride?: string;
+        announcementActiveOverride?: boolean;
+        announcementTitleOverride?: string;
+        announcementMessageOverride?: string;
+        maintenanceModeOverride?: boolean;
+        maintenanceMessageOverride?: string;
+        featureFlagsOverride?: Partial<FeatureFlagsConfig>;
+        aiEnabledOverride?: boolean;
+        notes?: string;
+      }) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        await saveBoutiqueRemoteOverride({
+          adminUid: firebaseUser.uid,
+          adminEmail: firebaseUser.email,
+          ...params,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_boutique_override_updated',
+          targetBoutiqueId: params.boutiqueId,
+          reason: `Surcharge ${params.enabled ? 'activée' : 'désactivée'} pour ${params.boutiqueId}`,
+          detail: params.notes || 'Surcharge isolée enregistrée sans modifier la config globale.',
+        });
+      },
+      onSendCommand: async (params: {
+        type: RemoteCommandType;
+        targetScope: RemoteCommandScope;
+        targetBoutiqueId?: string;
+        targetDeviceId?: string;
+        payload: RemoteCommandPayload;
+        reason: string;
+        ttlHours: number;
+      }) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        const cmdId = await sendAdminRemoteCommand({
+          adminUid: firebaseUser.uid,
+          adminEmail: firebaseUser.email,
+          ...params,
+        });
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: 'admin_remote_command_sent',
+          targetBoutiqueId: params.targetBoutiqueId,
+          reason: params.reason,
+          detail: `Commande ${cmdId} (${params.type}) -> ${params.targetScope}${params.targetBoutiqueId ? `:${params.targetBoutiqueId}` : ''}.`,
+        });
+        return cmdId;
+      },
+      onUpdateCommandStatus: async (commandId: string, status: RemoteCommandStatus) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        await updateAdminRemoteCommandStatus(commandId, status);
+      },
+      onRevokeOrRestoreDevice: async (params: {
+        deviceId: string;
+        revoked: boolean;
+        reason: string;
+      }) => {
+        if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+          throw new Error('Session administrateur vérifiée requise.');
+        }
+        await revokeOrRestoreDevice(params);
+        void recordAdminAuditLog({
+          adminSessionToken: adminSession.token,
+          action: params.revoked ? 'admin_device_revoked' : 'admin_device_restored',
+          reason: params.reason,
+          detail: `Appareil ${params.deviceId} ${params.revoked ? 'révoqué' : 'restauré'} (données locales préservées).`,
+        });
+      },
+    }),
+    [firebaseUser, isCloudAdmin, adminSession?.token],
+  );
+
   const requestExit = useCallback(
     (target: 'public' | 'apk_exit') => {
       if (shouldPromptLockOnExit(shopLock)) {
@@ -4917,6 +5236,12 @@ export default function App() {
             serverClockSynced={serverClockSynced}
             onSubmitPaymentRequest={handleSubmitMerchantPaymentRequest}
             onInitializeMerchantProfile={handleInitializeMerchantBillingProfile}
+            effectiveRemoteConfig={effectiveRemoteConfig}
+            merchantRole="Propriétaire"
+            remoteAnnouncementBanner={remoteAnnouncementBanner}
+            onDismissRemoteAnnouncement={() => setRemoteAnnouncementBanner(null)}
+            appVersion={APP_VERSION}
+            currentDeviceRevokedReason={deviceRevokedReason}
           />
           </Suspense>
         )}
@@ -5052,6 +5377,8 @@ export default function App() {
               billingError={adminBilling.error}
               serverNowMs={serverNowMs}
               billingActions={adminBillingActions}
+              remoteControlState={adminRemoteControl}
+              remoteControlActions={adminRemoteControlActions}
             />
           </Suspense>
         ) : (

@@ -599,6 +599,135 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["refKey", "requestId", "transactionId", "provider", "lockedByUid", "createdAt"]
+    },
+    "GlobalRemoteConfig": {
+      "title": "GlobalRemoteConfig",
+      "description": "Configuration globale distante appliquée aux commerçants (aucune donnée sensible)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["global"] },
+        "welcomeMessage": { "type": "string", "maxLength": 400 },
+        "announcementActive": { "type": "boolean" },
+        "announcementTitle": { "type": "string", "maxLength": 120 },
+        "announcementMessage": { "type": "string", "maxLength": 600 },
+        "announcementSeverity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 500 },
+        "featureFlags": { "type": "object" },
+        "aiGlobalEnabled": { "type": "boolean" },
+        "aiDailyQuotaHint": { "type": "number" },
+        "aiNoticeMessage": { "type": "string", "maxLength": 300 },
+        "minSupportedVersion": { "type": "string", "maxLength": 32, "pattern": "^[0-9]+(\\.[0-9]+){0,2}$" },
+        "onlineServicesAvailable": { "type": "boolean" },
+        "configVersion": { "type": "number" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByEmailMasked": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "welcomeMessage", "announcementActive", "announcementTitle", "announcementMessage",
+        "announcementSeverity", "maintenanceMode", "maintenanceMessage", "featureFlags",
+        "aiGlobalEnabled", "aiDailyQuotaHint", "aiNoticeMessage", "minSupportedVersion",
+        "onlineServicesAvailable", "configVersion", "updatedByUid", "updatedByEmailMasked", "updatedAt"
+      ]
+    },
+    "BoutiqueRemoteOverride": {
+      "title": "BoutiqueRemoteOverride",
+      "description": "Surcharges de configuration distantes propres à une boutique (préservées lors des sauvegardes globales)",
+      "type": "object",
+      "properties": {
+        "boutiqueId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enabled": { "type": "boolean" },
+        "welcomeMessageOverride": { "type": "string", "maxLength": 400 },
+        "announcementActiveOverride": { "type": "boolean" },
+        "announcementTitleOverride": { "type": "string", "maxLength": 120 },
+        "announcementMessageOverride": { "type": "string", "maxLength": 600 },
+        "maintenanceModeOverride": { "type": "boolean" },
+        "maintenanceMessageOverride": { "type": "string", "maxLength": 500 },
+        "featureFlagsOverride": { "type": "object" },
+        "aiEnabledOverride": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByEmailMasked": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["boutiqueId", "enabled", "updatedByUid", "updatedByEmailMasked", "updatedAt"]
+    },
+    "RegisteredDevice": {
+      "title": "RegisteredDevice",
+      "description": "Appareil commerçant enregistré pour le suivi de version, synchro et révocation de session distante",
+      "type": "object",
+      "properties": {
+        "deviceId": { "type": "string", "minLength": 6, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "platform": { "type": "string", "enum": ["web", "pwa", "android", "ios", "desktop"] },
+        "appVersion": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "userAgentSummary": { "type": "string", "maxLength": 180 },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "lastSyncedAt": { "type": "string", "format": "date-time" },
+        "syncErrorCount": { "type": "number" },
+        "lastSyncError": { "type": "string", "maxLength": 300 },
+        "revoked": { "type": "boolean" },
+        "revokedAt": { "type": "string", "format": "date-time" },
+        "revokedReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "deviceId", "boutiqueId", "boutiqueName", "ownerUid", "deviceName",
+        "platform", "appVersion", "userAgentSummary", "lastSeenAt",
+        "syncErrorCount", "revoked", "createdAt", "updatedAt"
+      ]
+    },
+    "RemoteCommand": {
+      "title": "RemoteCommand",
+      "description": "Commande distante strictement filtrée par liste blanche (aucune exécution de code arbitraire)",
+      "type": "object",
+      "properties": {
+        "commandId": { "type": "string", "minLength": 6, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": {
+          "type": "string",
+          "enum": [
+            "refresh_config", "show_announcement", "set_maintenance",
+            "toggle_feature", "revoke_session", "request_diagnostic", "request_sync"
+          ]
+        },
+        "targetScope": { "type": "string", "enum": ["all", "boutique"] },
+        "targetBoutiqueId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetDeviceId": { "type": "string", "minLength": 6, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "payload": { "type": "object" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "status": { "type": "string", "enum": ["en_attente", "recue", "executee", "refusee", "expiree"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByEmailMasked": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "commandId", "type", "targetScope", "payload", "reason", "status",
+        "createdByUid", "createdByEmailMasked", "createdAt", "expiresAt", "updatedAt"
+      ]
+    },
+    "RemoteCommandReceipt": {
+      "title": "RemoteCommandReceipt",
+      "description": "Accusé d'exécution idempotent d'une commande distante par un appareil commerçant",
+      "type": "object",
+      "properties": {
+        "receiptId": { "type": "string", "minLength": 6, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "commandId": { "type": "string", "minLength": 6, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceId": { "type": "string", "minLength": 6, "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["recue", "executee", "refusee", "expiree"] },
+        "resultMessage": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "diagnosticSummary": { "type": "string", "maxLength": 800 },
+        "executedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["receiptId", "commandId", "boutiqueId", "deviceId", "ownerUid", "status", "resultMessage", "executedAt"]
     }
   },
   "firestore": {
@@ -629,6 +758,11 @@
     "/subscriptions/{subscriptionId}": { "schema": { "$ref": "#/entities/BillingSubscription" }, "description": "Historique immuable des activations/prolongations d'abonnements" },
     "/paymentRequests/{requestId}": { "schema": { "$ref": "#/entities/PaymentRequest" }, "description": "Demandes de validation de paiement Mobile Money (PAY-BTK-YYYY-XXXXXX)" },
     "/paymentTransactions/{txId}": { "schema": { "$ref": "#/entities/PaymentTransaction" }, "description": "Journal financier immuable des paiements confirmés par l'Admin" },
-    "/paymentReferenceLocks/{refKey}": { "schema": { "$ref": "#/entities/PaymentReferenceLock" }, "description": "Index d'unicité atomique des références Mobile Money confirmées" }
+    "/paymentReferenceLocks/{refKey}": { "schema": { "$ref": "#/entities/PaymentReferenceLock" }, "description": "Index d'unicité atomique des références Mobile Money confirmées" },
+    "/remoteConfig/{configId}": { "schema": { "$ref": "#/entities/GlobalRemoteConfig" }, "description": "Configuration globale distante (document unique global, lecture publique sans PII, écriture Admin)" },
+    "/boutiqueOverrides/{boutiqueId}": { "schema": { "$ref": "#/entities/BoutiqueRemoteOverride" }, "description": "Surcharges de configuration distantes propres à une boutique" },
+    "/registeredDevices/{deviceId}": { "schema": { "$ref": "#/entities/RegisteredDevice" }, "description": "Appareils commerçants enregistrés et statut de révocation distante" },
+    "/remoteCommands/{commandId}": { "schema": { "$ref": "#/entities/RemoteCommand" }, "description": "Commandes distantes sur liste blanche strictement validée" },
+    "/remoteCommands/{commandId}/receipts/{receiptId}": { "schema": { "$ref": "#/entities/RemoteCommandReceipt" }, "description": "Accusés de réception et d'exécution idempotents des commandes distantes" }
   }
 }

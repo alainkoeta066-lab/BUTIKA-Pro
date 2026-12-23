@@ -703,7 +703,12 @@ export type AdminAuditLogAction =
   | 'admin_payment_rejected'
   | 'admin_merchant_duplicate_flagged'
   | 'admin_merchant_phone_changed'
-  | 'admin_merchant_status_changed';
+  | 'admin_merchant_status_changed'
+  | 'admin_remote_config_updated'
+  | 'admin_boutique_override_updated'
+  | 'admin_remote_command_sent'
+  | 'admin_device_revoked'
+  | 'admin_device_restored';
 
 export interface AdminAuditLogRecord {
   id: string;
@@ -760,3 +765,157 @@ export interface SupportThreadSummary {
   unreadByAdmin: number;
   unreadByMerchant: number;
 }
+
+// =========================================================================
+// Remote Admin Control, Global Configuration, Devices & Allowlisted Commands
+// =========================================================================
+
+export interface FeatureFlagsConfig {
+  salesEnabled: boolean;
+  productsEnabled: boolean;
+  stockEnabled: boolean;
+  ordersEnabled: boolean;
+  clientsEnabled: boolean;
+  expensesEnabled: boolean;
+  reportsEnabled: boolean;
+  assistantEnabled: boolean;
+  cloudSyncEnabled: boolean;
+  paymentsEnabled: boolean;
+}
+
+export type RemoteAnnouncementSeverity = 'info' | 'warning' | 'critical';
+
+export interface GlobalRemoteConfig {
+  id: 'global';
+  welcomeMessage: string;
+  announcementActive: boolean;
+  announcementTitle: string;
+  announcementMessage: string;
+  announcementSeverity: RemoteAnnouncementSeverity;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  featureFlags: FeatureFlagsConfig;
+  aiGlobalEnabled: boolean;
+  aiDailyQuotaHint: number;
+  aiNoticeMessage: string;
+  minSupportedVersion: string;
+  onlineServicesAvailable: boolean;
+  configVersion: number;
+  updatedByUid: string;
+  updatedByEmailMasked: string;
+  updatedAt: string;
+}
+
+export interface BoutiqueRemoteOverride {
+  boutiqueId: string;
+  enabled: boolean;
+  welcomeMessageOverride?: string;
+  announcementActiveOverride?: boolean;
+  announcementTitleOverride?: string;
+  announcementMessageOverride?: string;
+  maintenanceModeOverride?: boolean;
+  maintenanceMessageOverride?: string;
+  featureFlagsOverride?: Partial<FeatureFlagsConfig>;
+  aiEnabledOverride?: boolean;
+  notes?: string;
+  updatedByUid: string;
+  updatedByEmailMasked: string;
+  updatedAt: string;
+}
+
+export interface EffectiveBoutiqueRemoteConfig {
+  welcomeMessage: string;
+  announcementActive: boolean;
+  announcementTitle: string;
+  announcementMessage: string;
+  announcementSeverity: RemoteAnnouncementSeverity;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  featureFlags: FeatureFlagsConfig;
+  aiGlobalEnabled: boolean;
+  aiDailyQuotaHint: number;
+  aiNoticeMessage: string;
+  minSupportedVersion: string;
+  onlineServicesAvailable: boolean;
+  configVersion: number;
+  hasOverride: boolean;
+  updatedAt: string;
+}
+
+export type RegisteredDevicePlatform = 'web' | 'pwa' | 'android' | 'ios' | 'desktop';
+
+export interface RegisteredDeviceRecord {
+  deviceId: string;
+  boutiqueId: string;
+  boutiqueName: string;
+  ownerUid: string;
+  deviceName: string;
+  platform: RegisteredDevicePlatform;
+  appVersion: string;
+  userAgentSummary: string;
+  lastSeenAt: string;
+  lastSyncedAt?: string;
+  syncErrorCount: number;
+  lastSyncError?: string;
+  revoked: boolean;
+  revokedAt?: string;
+  revokedReason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RemoteCommandType =
+  | 'refresh_config'
+  | 'show_announcement'
+  | 'set_maintenance'
+  | 'toggle_feature'
+  | 'revoke_session'
+  | 'request_diagnostic'
+  | 'request_sync';
+
+export type RemoteCommandStatus =
+  | 'en_attente'
+  | 'recue'
+  | 'executee'
+  | 'refusee'
+  | 'expiree';
+
+export type RemoteCommandScope = 'all' | 'boutique';
+
+export interface RemoteCommandPayload {
+  title?: string;
+  message?: string;
+  severity?: RemoteAnnouncementSeverity;
+  maintenanceMode?: boolean;
+  featureKey?: keyof FeatureFlagsConfig;
+  featureEnabled?: boolean;
+}
+
+export interface RemoteCommandRecord {
+  commandId: string;
+  type: RemoteCommandType;
+  targetScope: RemoteCommandScope;
+  targetBoutiqueId?: string;
+  targetDeviceId?: string;
+  payload: RemoteCommandPayload;
+  reason: string;
+  status: RemoteCommandStatus;
+  createdByUid: string;
+  createdByEmailMasked: string;
+  createdAt: string;
+  expiresAt: string;
+  updatedAt: string;
+}
+
+export interface RemoteCommandReceipt {
+  receiptId: string;
+  commandId: string;
+  boutiqueId: string;
+  deviceId: string;
+  ownerUid: string;
+  status: Exclude<RemoteCommandStatus, 'en_attente'>;
+  resultMessage: string;
+  diagnosticSummary?: string;
+  executedAt: string;
+}
+
