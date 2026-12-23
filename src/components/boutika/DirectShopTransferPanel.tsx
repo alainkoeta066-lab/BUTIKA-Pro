@@ -186,7 +186,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
       errorCorrectionLevel: 'M',
       margin: 1,
       width: 220,
-      color: { dark: '#17324D', light: '#FFFFFF' },
+      color: { dark: '#0B1F33', light: '#FFFFFF' },
     })
       .then((url) => {
         if (!cancelled) setSenderQrDataUrl(url);
@@ -574,17 +574,17 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
   ).padStart(2, '0')}`;
 
   return (
-    <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 sm:p-6 shadow-xs space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-[#E1E8EF] pb-4">
+    <section className="rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-[#DCE4ED] pb-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#EDF8F8] border border-[#B5E2E4] text-[#087E83] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[#EFF5FC] border border-[#C4D9EE] text-[#1D5CA4] flex items-center justify-center shrink-0">
             <ArrowLeftRight className="w-5 h-5" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-base font-display font-bold text-[#17324D]">
+            <h2 className="text-base font-display font-bold text-[#0B1F33]">
               Transférer ma boutique vers un autre téléphone
             </h2>
-            <p className="text-xs text-[#617282] leading-relaxed">
+            <p className="text-xs text-[#5A6B7C] leading-relaxed">
               Transfert direct chiffré de téléphone à téléphone (Wi-Fi Direct, Wi-Fi local ou Bluetooth)
               — <strong>sans Internet, sans Google, sans Firebase et sans ordinateur</strong>.
             </p>
@@ -596,7 +596,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
             <button
               type="button"
               onClick={resetAllFlows}
-              className="px-3 py-2 min-h-[40px] text-xs font-semibold rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] hover:bg-[#E1E8EF] text-[#17324D] transition-colors"
+              className="px-3 py-2 min-h-[40px] text-xs font-semibold rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] hover:bg-[#DCE4ED] text-[#0B1F33] transition-colors"
             >
               ← Changer de mode
             </button>
@@ -608,7 +608,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                 resetAllFlows();
                 onCancel();
               }}
-              className="px-3 py-2 min-h-[40px] text-xs font-semibold rounded-xl border border-[#E1E8EF] bg-white hover:bg-[#F4F7FA] text-[#617282] transition-colors"
+              className="px-3 py-2 min-h-[40px] text-xs font-semibold rounded-xl border border-[#DCE4ED] bg-white hover:bg-[#F1F5F9] text-[#5A6B7C] transition-colors"
             >
               Fermer
             </button>
@@ -629,15 +629,15 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               className="text-left rounded-xl border border-[#C6DAEE] bg-[#F8FBFF] hover:bg-[#EFF5FB] p-5 transition-colors space-y-2 min-h-[120px]"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="w-9 h-9 rounded-lg bg-[#17324D] text-white flex items-center justify-center">
+                <span className="w-9 h-9 rounded-lg bg-[#0B1F33] text-white flex items-center justify-center">
                   <Send className="w-4 h-4" />
                 </span>
                 <StatusBadge tone="info">Ancien téléphone</StatusBadge>
               </div>
-              <p className="text-sm font-display font-bold text-[#17324D]">
+              <p className="text-sm font-display font-bold text-[#0B1F33]">
                 Envoyer ma boutique depuis cet appareil
               </p>
-              <p className="text-xs text-[#617282] leading-relaxed">
+              <p className="text-xs text-[#5A6B7C] leading-relaxed">
                 Prépare une copie vérifiée et génère un QR code + code temporaire chiffré. Vos données
                 actuelles ne sont jamais effacées.
               </p>
@@ -649,26 +649,26 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                 setRole('receive');
                 setReceiverStep('connect');
               }}
-              className="text-left rounded-xl border border-[#B5E2E4] bg-[#F3FAFA] hover:bg-[#EDF8F8] p-5 transition-colors space-y-2 min-h-[120px]"
+              className="text-left rounded-xl border border-[#C4D9EE] bg-[#F3FAFA] hover:bg-[#EFF5FC] p-5 transition-colors space-y-2 min-h-[120px]"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="w-9 h-9 rounded-lg bg-[#087E83] text-white flex items-center justify-center">
+                <span className="w-9 h-9 rounded-lg bg-[#1D5CA4] text-white flex items-center justify-center">
                   <Smartphone className="w-4 h-4" />
                 </span>
                 <StatusBadge tone="success">Nouveau téléphone</StatusBadge>
               </div>
-              <p className="text-sm font-display font-bold text-[#17324D]">
+              <p className="text-sm font-display font-bold text-[#0B1F33]">
                 Recevoir une boutique sur ce nouvel appareil
               </p>
-              <p className="text-xs text-[#617282] leading-relaxed">
+              <p className="text-xs text-[#5A6B7C] leading-relaxed">
                 Scannez le QR code ou détectez l’ancien téléphone à proximité, vérifiez l’espace
                 disponible et restaurez à 100 % hors ligne.
               </p>
             </button>
           </div>
 
-          <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-3.5 text-xs text-[#617282] flex flex-wrap items-center gap-x-5 gap-y-1.5">
-            <span className="font-semibold text-[#17324D]">Vos 3 options indépendantes :</span>
+          <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-3.5 text-xs text-[#5A6B7C] flex flex-wrap items-center gap-x-5 gap-y-1.5">
+            <span className="font-semibold text-[#0B1F33]">Vos 3 options indépendantes :</span>
             <span>1. Garder sur cet appareil</span>
             <span>2. Exporter un fichier chiffré (.boutika)</span>
             <span>3. Transférer directement d’un téléphone à un autre</span>
@@ -682,14 +682,14 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
           {senderStep === 'verify_identity' && (
             <form
               onSubmit={(e) => void handleVerifySenderIdentity(e)}
-              className="rounded-xl border border-[#E1E8EF] bg-[#FAFBFD] p-4 sm:p-5 space-y-4"
+              className="rounded-xl border border-[#DCE4ED] bg-[#FAFBFD] p-4 sm:p-5 space-y-4"
             >
               <div className="space-y-1">
-                <h3 className="text-sm font-display font-bold text-[#17324D] flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-[#17324D]" />
+                <h3 className="text-sm font-display font-bold text-[#0B1F33] flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-[#0B1F33]" />
                   <span>Étape 1 — Vérification de votre identité locale</span>
                 </h3>
-                <p className="text-xs text-[#617282]">
+                <p className="text-xs text-[#5A6B7C]">
                   {localAccount
                     ? `Confirmez le code PIN du compte local (${localAccount.phoneDisplay}). Ce code PIN n’est jamais envoyé à l’autre appareil.`
                     : shopLockConfig?.enabled
@@ -702,7 +702,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                 <div>
                   <label
                     htmlFor="xfer-sender-pin"
-                    className="block text-xs font-medium text-[#172B3A] mb-1"
+                    className="block text-xs font-medium text-[#0F2336] mb-1"
                   >
                     Code PIN personnel *
                   </label>
@@ -713,16 +713,16 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                     value={identityPin}
                     onChange={(e) => setIdentityPin(e.target.value)}
                     placeholder="Saisissez votre code PIN"
-                    className="w-full sm:max-w-xs px-3.5 py-2.5 min-h-[44px] text-sm font-mono tracking-widest rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A]"
+                    className="w-full sm:max-w-xs px-3.5 py-2.5 min-h-[44px] text-sm font-mono tracking-widest rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336]"
                   />
                 </div>
               ) : (
-                <label className="flex items-start gap-2.5 text-xs text-[#172B3A] cursor-pointer">
+                <label className="flex items-start gap-2.5 text-xs text-[#0F2336] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={identityConfirmedCheck}
                     onChange={(e) => setIdentityConfirmedCheck(e.target.checked)}
-                    className="w-4 h-4 mt-0.5 accent-[#087E83]"
+                    className="w-4 h-4 mt-0.5 accent-[#1D5CA4]"
                   />
                   <span>
                     Je confirme préparer une copie chiffrée de ma boutique vers mon autre téléphone.
@@ -739,7 +739,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               <button
                 type="submit"
                 disabled={identityBusy}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#17324D] hover:bg-[#1E4163] text-white disabled:opacity-60 transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-white disabled:opacity-60 transition-colors"
               >
                 {identityBusy ? <ValidationSpinner size="sm" /> : <ShieldCheck className="w-4 h-4" />}
                 <span>Vérifier et choisir la boutique</span>
@@ -748,12 +748,12 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
           )}
 
           {senderStep === 'select_shop' && (
-            <div className="rounded-xl border border-[#E1E8EF] bg-[#FAFBFD] p-4 sm:p-5 space-y-4">
+            <div className="rounded-xl border border-[#DCE4ED] bg-[#FAFBFD] p-4 sm:p-5 space-y-4">
               <div className="space-y-1">
-                <h3 className="text-sm font-display font-bold text-[#17324D]">
+                <h3 className="text-sm font-display font-bold text-[#0B1F33]">
                   Étape 2 — Choisir la boutique à transférer
                 </h3>
-                <p className="text-xs text-[#617282]">
+                <p className="text-xs text-[#5A6B7C]">
                   Chaque boutique est isolée : seule la boutique sélectionnée sera préparée.
                 </p>
               </div>
@@ -768,17 +768,17 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       onClick={() => setSelectedBoutiqueId(shop.boutiqueId)}
                       className={`w-full text-left p-4 rounded-xl border transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
                         selected
-                          ? 'border-[#087E83] bg-[#EDF8F8]'
-                          : 'border-[#E1E8EF] bg-white hover:bg-[#F4F7FA]'
+                          ? 'border-[#1D5CA4] bg-[#EFF5FC]'
+                          : 'border-[#DCE4ED] bg-white hover:bg-[#F1F5F9]'
                       }`}
                     >
                       <div>
-                        <p className="text-sm font-bold text-[#17324D]">{shop.boutiqueName}</p>
-                        <p className="text-xs text-[#617282]">
+                        <p className="text-sm font-bold text-[#0B1F33]">{shop.boutiqueName}</p>
+                        <p className="text-xs text-[#5A6B7C]">
                           {shop.ownerName} · {shop.city} · ID {shop.boutiqueId}
                         </p>
                       </div>
-                      <div className="text-xs font-mono font-semibold text-[#17324D] tabular-nums">
+                      <div className="text-xs font-mono font-semibold text-[#0B1F33] tabular-nums">
                         {shop.productsCount} prod. · {shop.salesCount} ventes · {shop.clientsCount}{' '}
                         clients
                       </div>
@@ -797,7 +797,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                 type="button"
                 disabled={senderBusy || !selectedBoutiqueId}
                 onClick={() => void handleStartSenderHosting()}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#087E83] hover:bg-[#06666A] text-white disabled:opacity-60 transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#1D5CA4] hover:bg-[#174B87] text-white disabled:opacity-60 transition-colors"
               >
                 {senderBusy ? <ValidationSpinner size="sm" /> : <QrCode className="w-4 h-4" />}
                 <span>Préparer les données et afficher le code</span>
@@ -807,12 +807,12 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
 
           {senderStep === 'hosting' && senderSession && (
             <div className="rounded-xl border border-[#C6DAEE] bg-[#FAFBFD] p-4 sm:p-5 space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E1E8EF] pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE4ED] pb-3">
                 <div>
-                  <h3 className="text-sm font-display font-bold text-[#17324D]">
+                  <h3 className="text-sm font-display font-bold text-[#0B1F33]">
                     Étape 3 — Connexion sécurisée avec le nouveau téléphone
                   </h3>
-                  <p className="text-xs text-[#617282]">
+                  <p className="text-xs text-[#5A6B7C]">
                     Boutique prête : <strong>{senderSession.envelope.boutiqueName}</strong> (
                     {formatBytesCompactFr(senderSession.envelope.snapshotBytes)})
                   </p>
@@ -823,7 +823,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-center">
-                <div className="md:col-span-5 flex flex-col items-center justify-center p-4 rounded-xl border border-[#E1E8EF] bg-white space-y-2">
+                <div className="md:col-span-5 flex flex-col items-center justify-center p-4 rounded-xl border border-[#DCE4ED] bg-white space-y-2">
                   {senderQrDataUrl ? (
                     <img
                       src={senderQrDataUrl}
@@ -831,7 +831,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       className="w-44 h-44 object-contain"
                     />
                   ) : (
-                    <div className="w-44 h-44 flex items-center justify-center text-xs text-[#617282]">
+                    <div className="w-44 h-44 flex items-center justify-center text-xs text-[#5A6B7C]">
                       Génération QR…
                     </div>
                   )}
@@ -858,39 +858,39 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                         }
                       })();
                     }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#2864A5] hover:underline"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1D5CA4] hover:underline"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     <span>{copiedQrText ? 'Code QR copié' : 'Copier le code QR (sans caméra)'}</span>
                   </button>
                   {clipboardFallbackNotice && (
-                    <p className="text-[11px] text-[#B7791F] text-center">{clipboardFallbackNotice}</p>
+                    <p className="text-[11px] text-[#A67617] text-center">{clipboardFallbackNotice}</p>
                   )}
                 </div>
 
                 <div className="md:col-span-7 space-y-3">
                   <div className="rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] p-4 space-y-1">
-                    <p className="text-xs font-medium text-[#617282]">
+                    <p className="text-xs font-medium text-[#5A6B7C]">
                       Code temporaire à saisir sur le nouveau téléphone :
                     </p>
-                    <p className="text-2xl sm:text-3xl font-mono font-bold tracking-[0.2em] text-[#17324D] tabular-nums">
+                    <p className="text-2xl sm:text-3xl font-mono font-bold tracking-[0.2em] text-[#0B1F33] tabular-nums">
                       {formatPairingCodeDisplay(senderSession.pairingCode)}
                     </p>
-                    <p className="text-[11px] text-[#617282]">
+                    <p className="text-[11px] text-[#5A6B7C]">
                       Ne partagez ce code qu’avec votre nouveau téléphone.
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap gap-2 text-xs text-[#617282]">
+                  <div className="flex flex-wrap gap-2 text-xs text-[#5A6B7C]">
                     {senderSession.endpoints.map((ep, idx) => (
                       <span
                         key={`${ep.transport}-${idx}`}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E1E8EF] bg-white"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#DCE4ED] bg-white"
                       >
                         {ep.transport === 'bluetooth_rfcomm' ? (
-                          <Bluetooth className="w-3.5 h-3.5 text-[#2864A5]" />
+                          <Bluetooth className="w-3.5 h-3.5 text-[#1D5CA4]" />
                         ) : (
-                          <Wifi className="w-3.5 h-3.5 text-[#087E83]" />
+                          <Wifi className="w-3.5 h-3.5 text-[#1D5CA4]" />
                         )}
                         <span>{ep.label}</span>
                       </span>
@@ -898,12 +898,12 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                   </div>
 
                   {senderProgress && (
-                    <div className="rounded-xl border border-[#E1E8EF] bg-white p-3 space-y-2 text-xs">
-                      <p className="font-medium text-[#17324D]">{senderProgress.message}</p>
+                    <div className="rounded-xl border border-[#DCE4ED] bg-white p-3 space-y-2 text-xs">
+                      <p className="font-medium text-[#0B1F33]">{senderProgress.message}</p>
                       {senderProgress.totalChunks > 0 && (
-                        <div className="w-full h-2 rounded-full bg-[#E1E8EF] overflow-hidden">
+                        <div className="w-full h-2 rounded-full bg-[#DCE4ED] overflow-hidden">
                           <div
-                            className="h-full bg-[#087E83] transition-all"
+                            className="h-full bg-[#1D5CA4] transition-all"
                             style={{
                               width: `${Math.round(
                                 (senderProgress.sentChunks / senderProgress.totalChunks) * 100,
@@ -919,16 +919,16 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
 
               {senderProgress?.phase === 'pairing_pending_approval' &&
                 senderProgress.pendingReceiver && (
-                  <div className="rounded-xl border-2 border-[#087E83] bg-white p-4 space-y-3">
+                  <div className="rounded-xl border-2 border-[#1D5CA4] bg-white p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="text-sm font-bold text-[#17324D]">
+                        <p className="text-sm font-bold text-[#0B1F33]">
                           Nouvel appareil détecté :{' '}
                           {senderProgress.pendingReceiver.receiverDeviceName}
                         </p>
-                        <p className="text-xs text-[#617282]">
+                        <p className="text-xs text-[#5A6B7C]">
                           Vérifiez que le code de contrôle affiché sur les deux écrans est bien :{' '}
-                          <strong className="font-mono text-[#087E83] text-sm">
+                          <strong className="font-mono text-[#1D5CA4] text-sm">
                             {senderProgress.pendingReceiver.sasCode}
                           </strong>
                         </p>
@@ -940,14 +940,14 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                         type="button"
                         disabled={senderBusy}
                         onClick={() => void handleApproveReceiver()}
-                        className="flex-1 py-2.5 px-4 min-h-[44px] text-xs font-semibold rounded-xl bg-[#218653] hover:bg-[#1B6E44] text-white transition-colors"
+                        className="flex-1 py-2.5 px-4 min-h-[44px] text-xs font-semibold rounded-xl bg-[#16794B] hover:bg-[#12623D] text-white transition-colors"
                       >
                         Confirmer et envoyer ma boutique
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleRejectReceiver()}
-                        className="py-2.5 px-4 min-h-[44px] text-xs font-semibold rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] text-[#C34242] hover:bg-[#FCE6E6] transition-colors"
+                        className="py-2.5 px-4 min-h-[44px] text-xs font-semibold rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] text-[#B83737] hover:bg-[#FCE6E6] transition-colors"
                       >
                         Refuser cet appareil
                       </button>
@@ -966,7 +966,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       type="button"
                       disabled={senderBusy}
                       onClick={() => void handleStartSenderHosting()}
-                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-[#17324D] hover:bg-[#1E4163] text-white font-semibold shrink-0"
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded-lg bg-[#0B1F33] hover:bg-[#1E4163] text-white font-semibold shrink-0"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>Générer un nouveau code &amp; QR</span>
@@ -997,7 +997,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                   {senderSession.envelope.counts.clients} clients) a été transférée et contrôlée
                   avec succès.
                 </p>
-                <p className="font-semibold text-[#17324D]">
+                <p className="font-semibold text-[#0B1F33]">
                   Important : vos données restent conservées intactes sur cet ancien téléphone. Ne
                   désinstallez rien avant d’avoir ouvert vos produits et ventes sur le nouvel
                   appareil.
@@ -1020,16 +1020,16 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
             </TrustCallout>
           )}
           {receiverStep === 'connect' && (
-            <div className="rounded-xl border border-[#E1E8EF] bg-[#FAFBFD] p-4 sm:p-5 space-y-4">
+            <div className="rounded-xl border border-[#DCE4ED] bg-[#FAFBFD] p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-display font-bold text-[#17324D]">
+                <h3 className="text-sm font-display font-bold text-[#0B1F33]">
                   Étape 1 — Connexion à l’ancien téléphone
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={() => (cameraActive ? stopCameraScanner() : void startCameraScanner())}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-xl bg-[#087E83] hover:bg-[#06666A] text-white transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-xl bg-[#1D5CA4] hover:bg-[#174B87] text-white transition-colors"
                   >
                     <Camera className="w-4 h-4" />
                     <span>{cameraActive ? 'Arrêter la caméra' : 'Scanner le QR code'}</span>
@@ -1038,7 +1038,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                     type="button"
                     disabled={discovering}
                     onClick={() => void handleDiscoverSenders()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-xl border border-[#C6DAEE] bg-white hover:bg-[#EFF5FB] text-[#17324D] transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-xl border border-[#C6DAEE] bg-white hover:bg-[#EFF5FB] text-[#0B1F33] transition-colors"
                   >
                     {discovering ? (
                       <ValidationSpinner size="xs" />
@@ -1051,14 +1051,14 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               </div>
 
               {cameraActive && (
-                <div className="rounded-xl border border-[#17324D] bg-black overflow-hidden relative max-w-sm mx-auto">
+                <div className="rounded-xl border border-[#0B1F33] bg-black overflow-hidden relative max-w-sm mx-auto">
                   <video
                     ref={videoRef}
                     playsInline
                     muted
                     className="w-full h-56 object-cover"
                   />
-                  <p className="text-[11px] text-white text-center py-1.5 bg-[#17324D]">
+                  <p className="text-[11px] text-white text-center py-1.5 bg-[#0B1F33]">
                     {barcodeSupported
                       ? 'Pointez la caméra vers le QR code affiché sur l’ancien téléphone.'
                       : 'Détection QR auto indisponible ici : collez le code QR ci-dessous.'}
@@ -1074,7 +1074,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
 
               {discoveredPeers.length > 0 && (
                 <div className="rounded-xl border border-[#C6DAEE] bg-white p-3 space-y-2">
-                  <p className="text-xs font-semibold text-[#17324D]">
+                  <p className="text-xs font-semibold text-[#0B1F33]">
                     Appareil(s) BOUTIKA détecté(s) à proximité (touchez pour prioriser un canal) :
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -1103,23 +1103,23 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                           }
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs transition-colors ${
                             isSelected
-                              ? 'border-[#087E83] bg-[#EDF8F8] text-[#17324D] font-semibold'
-                              : 'border-[#E1E8EF] bg-[#F4F7FA] text-[#17324D] hover:bg-[#EFF5FB]'
+                              ? 'border-[#1D5CA4] bg-[#EFF5FC] text-[#0B1F33] font-semibold'
+                              : 'border-[#DCE4ED] bg-[#F1F5F9] text-[#0B1F33] hover:bg-[#EFF5FB]'
                           }`}
                         >
                           {peer.transport === 'bluetooth_rfcomm' ? (
-                            <Bluetooth className="w-3.5 h-3.5 text-[#2864A5]" />
+                            <Bluetooth className="w-3.5 h-3.5 text-[#1D5CA4]" />
                           ) : (
-                            <Wifi className="w-3.5 h-3.5 text-[#087E83]" />
+                            <Wifi className="w-3.5 h-3.5 text-[#1D5CA4]" />
                           )}
                           <strong>{peer.deviceName}</strong>
-                          <span className="text-[#617282]">({peer.transport})</span>
+                          <span className="text-[#5A6B7C]">({peer.transport})</span>
                         </button>
                       );
                     })}
                   </div>
                   {selectedPeerEndpoint && (
-                    <p className="text-[11px] text-[#087E83]">
+                    <p className="text-[11px] text-[#1D5CA4]">
                       Canal prioritaire sélectionné ({selectedPeerEndpoint.label}). Scannez ou
                       collez le QR code et saisissez le code à 6 chiffres ci-dessous.
                     </p>
@@ -1131,7 +1131,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                 <div>
                   <label
                     htmlFor="xfer-qr-text"
-                    className="block text-xs font-medium text-[#172B3A] mb-1"
+                    className="block text-xs font-medium text-[#0F2336] mb-1"
                   >
                     Contenu du QR code (rempli au scan ou collé manuellement) *
                   </label>
@@ -1141,14 +1141,14 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                     value={qrInputText}
                     onChange={(e) => setQrInputText(e.target.value)}
                     placeholder='Scannez le QR code ou collez ici {"v":1,"protocol":"boutika-direct-v1",...}'
-                    className="w-full px-3.5 py-2 text-xs font-mono rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A]"
+                    className="w-full px-3.5 py-2 text-xs font-mono rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336]"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="xfer-pairing-code"
-                    className="block text-xs font-medium text-[#172B3A] mb-1"
+                    className="block text-xs font-medium text-[#0F2336] mb-1"
                   >
                     Code temporaire à 6 chiffres (affiché sur l’ancien téléphone) *
                   </label>
@@ -1159,7 +1159,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                     value={pairingCodeInput}
                     onChange={(e) => setPairingCodeInput(e.target.value)}
                     placeholder="Ex. 482915"
-                    className="w-full sm:max-w-xs px-3.5 py-2.5 min-h-[44px] text-sm font-mono tracking-widest rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A]"
+                    className="w-full sm:max-w-xs px-3.5 py-2.5 min-h-[44px] text-sm font-mono tracking-widest rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336]"
                   />
                 </div>
 
@@ -1172,7 +1172,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                 <button
                   type="submit"
                   disabled={receiverBusy || !qrInputText.trim() || !pairingCodeInput.trim()}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#087E83] hover:bg-[#06666A] text-white disabled:opacity-60 transition-colors"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#1D5CA4] hover:bg-[#174B87] text-white disabled:opacity-60 transition-colors"
                 >
                   {receiverBusy ? (
                     <ValidationSpinner size="sm" />
@@ -1186,47 +1186,47 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
           )}
 
           {receiverStep === 'preview' && detectedShop && (
-            <div className="rounded-xl border border-[#218653] bg-[#F9FCFA] p-4 sm:p-5 space-y-4">
+            <div className="rounded-xl border border-[#16794B] bg-[#F9FCFA] p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-display font-bold text-[#218653] flex items-center gap-1.5">
+                <h3 className="text-sm font-display font-bold text-[#16794B] flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Boutique détectée — Vérifiez avant de confirmer</span>
                 </h3>
-                <span className="text-xs font-mono font-bold text-[#17324D] px-2.5 py-1 rounded-lg bg-white border border-[#E1E8EF]">
+                <span className="text-xs font-mono font-bold text-[#0B1F33] px-2.5 py-1 rounded-lg bg-white border border-[#DCE4ED]">
                   Contrôle : {detectedShop.sasCode}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-y border-[#E1E8EF] py-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-y border-[#DCE4ED] py-3">
                 <div>
-                  <p className="text-[#617282]">Boutique</p>
-                  <p className="font-bold text-[#17324D]">{detectedShop.boutiqueName}</p>
+                  <p className="text-[#5A6B7C]">Boutique</p>
+                  <p className="font-bold text-[#0B1F33]">{detectedShop.boutiqueName}</p>
                 </div>
                 <div>
-                  <p className="text-[#617282]">Commerçant</p>
-                  <p className="font-semibold text-[#17324D]">{detectedShop.ownerName}</p>
+                  <p className="text-[#5A6B7C]">Commerçant</p>
+                  <p className="font-semibold text-[#0B1F33]">{detectedShop.ownerName}</p>
                 </div>
                 <div>
-                  <p className="text-[#617282]">Ville / Téléphone</p>
-                  <p className="font-mono text-[#172B3A]">
+                  <p className="text-[#5A6B7C]">Ville / Téléphone</p>
+                  <p className="font-mono text-[#0F2336]">
                     {detectedShop.city} · {detectedShop.phone || '—'}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[#617282]">Volume &amp; Stockage</p>
-                  <p className="font-mono font-semibold text-[#17324D] tabular-nums">
+                  <p className="text-[#5A6B7C]">Volume &amp; Stockage</p>
+                  <p className="font-mono font-semibold text-[#0B1F33] tabular-nums">
                     {formatBytesCompactFr(detectedShop.snapshotBytes)}
                   </p>
                 </div>
               </div>
 
-              <p className="text-xs font-mono text-[#17324D] tabular-nums">
+              <p className="text-xs font-mono text-[#0B1F33] tabular-nums">
                 Données à recevoir : {detectedShop.counts.products} produit(s) ·{' '}
                 {detectedShop.counts.sales} vente(s) · {detectedShop.counts.clients} client(s) ·{' '}
                 {detectedShop.counts.expenses} dépense(s) · {detectedShop.counts.orders} commande(s)
               </p>
 
-              <p className="text-xs text-[#218653] flex items-center gap-1.5">
+              <p className="text-xs text-[#16794B] flex items-center gap-1.5">
                 <HardDrive className="w-4 h-4 shrink-0" />
                 <span>{detectedShop.storageCheck.message}</span>
               </p>
@@ -1252,14 +1252,14 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                   type="button"
                   disabled={receiverBusy}
                   onClick={() => void handleStartReceiveData(false)}
-                  className="flex-1 py-3 px-4 min-h-[44px] text-xs font-semibold rounded-xl bg-[#218653] hover:bg-[#1B6E44] text-white transition-colors"
+                  className="flex-1 py-3 px-4 min-h-[44px] text-xs font-semibold rounded-xl bg-[#16794B] hover:bg-[#12623D] text-white transition-colors"
                 >
                   Confirmer la réception et transférer
                 </button>
                 <button
                   type="button"
                   onClick={resetAllFlows}
-                  className="py-3 px-4 min-h-[44px] text-xs font-semibold rounded-xl border border-[#E1E8EF] bg-white hover:bg-[#F4F7FA] text-[#172B3A] transition-colors"
+                  className="py-3 px-4 min-h-[44px] text-xs font-semibold rounded-xl border border-[#DCE4ED] bg-white hover:bg-[#F1F5F9] text-[#0F2336] transition-colors"
                 >
                   Annuler
                 </button>
@@ -1272,11 +1272,11 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               <div className="flex items-center gap-3">
                 <ValidationSpinner size="sm" />
                 <div>
-                  <p className="text-sm font-bold text-[#17324D]">
+                  <p className="text-sm font-bold text-[#0B1F33]">
                     {receiverProgress?.message || 'Réception chiffrée en cours…'}
                   </p>
                   {receiverProgress && receiverProgress.totalChunks > 0 && (
-                    <p className="text-xs font-mono text-[#617282] tabular-nums">
+                    <p className="text-xs font-mono text-[#5A6B7C] tabular-nums">
                       {receiverProgress.receivedChunks} / {receiverProgress.totalChunks} blocs
                     </p>
                   )}
@@ -1284,9 +1284,9 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               </div>
 
               {receiverProgress && receiverProgress.totalChunks > 0 && (
-                <div className="w-full h-2.5 rounded-full bg-[#E1E8EF] overflow-hidden">
+                <div className="w-full h-2.5 rounded-full bg-[#DCE4ED] overflow-hidden">
                   <div
-                    className="h-full bg-[#087E83] transition-all"
+                    className="h-full bg-[#1D5CA4] transition-all"
                     style={{
                       width: `${Math.round(
                         (receiverProgress.receivedChunks / receiverProgress.totalChunks) * 100,
@@ -1305,7 +1305,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                         <button
                           type="button"
                           onClick={() => void handleStartReceiveData(true)}
-                          className="px-3.5 py-2 min-h-[40px] font-semibold rounded-lg bg-[#087E83] text-white hover:bg-[#06666A]"
+                          className="px-3.5 py-2 min-h-[40px] font-semibold rounded-lg bg-[#1D5CA4] text-white hover:bg-[#174B87]"
                         >
                           Reprendre ({interruptedProgress.received}/{interruptedProgress.total})
                         </button>
@@ -1313,14 +1313,14 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       <button
                         type="button"
                         onClick={() => void handleStartReceiveData(false)}
-                        className="px-3.5 py-2 min-h-[40px] font-semibold rounded-lg border border-[#E1E8EF] bg-white text-[#17324D]"
+                        className="px-3.5 py-2 min-h-[40px] font-semibold rounded-lg border border-[#DCE4ED] bg-white text-[#0B1F33]"
                       >
                         Recommencer proprement
                       </button>
                       <button
                         type="button"
                         onClick={resetAllFlows}
-                        className="px-3.5 py-2 min-h-[40px] font-semibold rounded-lg border border-[#E1E8EF] bg-white text-[#617282]"
+                        className="px-3.5 py-2 min-h-[40px] font-semibold rounded-lg border border-[#DCE4ED] bg-white text-[#5A6B7C]"
                       >
                         Retour / Modifier la connexion
                       </button>
@@ -1332,7 +1332,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
           )}
 
           {receiverStep === 'verified_done' && completedTransfer && (
-            <div className="rounded-xl border border-[#218653] bg-white p-5 space-y-4">
+            <div className="rounded-xl border border-[#16794B] bg-white p-5 space-y-4">
               <TrustCallout
                 tone="success"
                 icon={<CheckCircle2 className="w-5 h-5" />}
@@ -1342,7 +1342,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                   <p>
                     Intégrité cryptographique (SHA-256) et cohérence des enregistrements confirmées.
                   </p>
-                  <p className="font-mono font-semibold text-[#17324D] tabular-nums">
+                  <p className="font-mono font-semibold text-[#0B1F33] tabular-nums">
                     {completedTransfer.integrity.counts.products} produit(s) ·{' '}
                     {completedTransfer.integrity.counts.sales} vente(s) ·{' '}
                     {completedTransfer.integrity.counts.clients} client(s) ·{' '}
@@ -1353,23 +1353,23 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
               </TrustCallout>
 
               {completedTransfer.requiresGoogleReconnectOption && (
-                <div className="rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] p-3.5 text-xs text-[#17324D]">
+                <div className="rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] p-3.5 text-xs text-[#0B1F33]">
                   Cette ancienne boutique utilisait Google Cloud. Définissez ci-dessous votre numéro
                   de téléphone et votre code PIN personnel pour la sécuriser en mode local autonome.
                 </div>
               )}
 
               {!(localAccount && localAccount.boutiqueId === completedTransfer.shop.boutiqueId) ? (
-                <div className="rounded-xl border border-[#E1E8EF] bg-[#FAFBFD] p-4 space-y-3">
-                  <p className="text-xs font-bold text-[#17324D] flex items-center gap-1.5">
-                    <Phone className="w-4 h-4 text-[#087E83]" />
+                <div className="rounded-xl border border-[#DCE4ED] bg-[#FAFBFD] p-4 space-y-3">
+                  <p className="text-xs font-bold text-[#0B1F33] flex items-center gap-1.5">
+                    <Phone className="w-4 h-4 text-[#1D5CA4]" />
                     <span>Protéger l’accès sur ce nouveau téléphone (téléphone + code PIN)</span>
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <select
                       value={attachDialCode}
                       onChange={(e) => setAttachDialCode(e.target.value)}
-                      className="px-3 py-2 text-xs rounded-xl border border-[#E1E8EF] bg-white"
+                      className="px-3 py-2 text-xs rounded-xl border border-[#DCE4ED] bg-white"
                     >
                       {PHONE_COUNTRY_OPTIONS.map((c) => (
                         <option key={c.code} value={c.dialCode}>
@@ -1382,7 +1382,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       value={attachPinPhone}
                       onChange={(e) => setAttachPinPhone(e.target.value)}
                       placeholder="Numéro de téléphone"
-                      className="sm:col-span-2 px-3 py-2 text-xs font-mono rounded-xl border border-[#E1E8EF] bg-white"
+                      className="sm:col-span-2 px-3 py-2 text-xs font-mono rounded-xl border border-[#DCE4ED] bg-white"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1392,7 +1392,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       value={attachPin}
                       onChange={(e) => setAttachPin(e.target.value)}
                       placeholder="Nouveau code PIN (4+ chiffres)"
-                      className="px-3 py-2 text-xs font-mono rounded-xl border border-[#E1E8EF] bg-white"
+                      className="px-3 py-2 text-xs font-mono rounded-xl border border-[#DCE4ED] bg-white"
                     />
                     <input
                       type="password"
@@ -1400,7 +1400,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       value={attachPinConfirm}
                       onChange={(e) => setAttachPinConfirm(e.target.value)}
                       placeholder="Confirmer le code PIN"
-                      className="px-3 py-2 text-xs font-mono rounded-xl border border-[#E1E8EF] bg-white"
+                      className="px-3 py-2 text-xs font-mono rounded-xl border border-[#DCE4ED] bg-white"
                     />
                   </div>
                   {attachError && (
@@ -1413,7 +1413,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       type="button"
                       disabled={finalOpening}
                       onClick={() => void handleFinalizeOpenedShop(true)}
-                      className="flex-1 py-2.5 px-4 min-h-[44px] text-xs font-semibold rounded-xl bg-[#218653] hover:bg-[#1B6E44] text-white"
+                      className="flex-1 py-2.5 px-4 min-h-[44px] text-xs font-semibold rounded-xl bg-[#16794B] hover:bg-[#12623D] text-white"
                     >
                       Activer mon PIN et ouvrir la boutique
                     </button>
@@ -1421,7 +1421,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                       type="button"
                       disabled={finalOpening}
                       onClick={() => void handleFinalizeOpenedShop(false)}
-                      className="py-2.5 px-4 min-h-[44px] text-xs font-semibold rounded-xl border border-[#E1E8EF] bg-white text-[#17324D]"
+                      className="py-2.5 px-4 min-h-[44px] text-xs font-semibold rounded-xl border border-[#DCE4ED] bg-white text-[#0B1F33]"
                     >
                       Ouvrir directement sans PIN
                     </button>
@@ -1432,7 +1432,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                   type="button"
                   disabled={finalOpening}
                   onClick={() => void handleFinalizeOpenedShop(false)}
-                  className="w-full py-3 px-4 min-h-[44px] text-xs font-semibold rounded-xl bg-[#218653] hover:bg-[#1B6E44] text-white transition-colors"
+                  className="w-full py-3 px-4 min-h-[44px] text-xs font-semibold rounded-xl bg-[#16794B] hover:bg-[#12623D] text-white transition-colors"
                 >
                   Ouvrir ma boutique transférée
                 </button>

@@ -90,6 +90,9 @@ import {
   AdminIamCapabilities,
   AdminMerchantRecord,
   AiPlatformSettings,
+  MobileMoneyOperatorConfig,
+  PaymentSettingsHistoryEntry,
+  PaymentSettingsRecord,
   PlanId,
   PlatformEventRecord,
   PlatformEventSeverity,
@@ -104,6 +107,7 @@ import {
 import { useDelayedValidation } from '../../hooks/useDelayedValidation';
 import { ValidationSpinner } from './ValidationSpinner';
 import { BoutikaLogo } from './BoutikaLogo';
+import { AdminPaymentSettingsPanel } from './AdminPaymentSettingsPanel';
 
 interface Props {
   plans: SubscriptionPlan[];
@@ -114,6 +118,7 @@ interface Props {
   cloudUserEmail?: string | null;
   isCloudAdmin?: boolean;
   cloudLoading?: boolean;
+  cloudError?: string | null;
   adminSessionToken: string;
   adminSessionExpiresAt: number;
   iamCapabilities?: AdminIamCapabilities;
@@ -131,6 +136,15 @@ interface Props {
   onToggleMerchantStatus: (merchantId: string, reason?: string) => Promise<void> | void;
   onApprovePayment?: (tx: PlatformPaymentRecord) => Promise<void>;
   onRejectPayment?: (tx: PlatformPaymentRecord) => Promise<void>;
+  paymentSettings?: PaymentSettingsRecord | null;
+  paymentSettingsHistory?: PaymentSettingsHistoryEntry[];
+  paymentSettingsError?: string | null;
+  onSavePaymentSettings?: (draft: {
+    orangeMoney: MobileMoneyOperatorConfig;
+    moovMoney: MobileMoneyOperatorConfig;
+    instructions: string;
+    paymentSystemEnabled: boolean;
+  }) => Promise<void>;
   onBackToPublic: () => void;
   adminUid?: string | null;
   supportThreads?: SupportThreadSummary[];
@@ -178,6 +192,7 @@ export const AdminConsoleView: React.FC<Props> = ({
   cloudUserEmail = null,
   isCloudAdmin = false,
   cloudLoading = false,
+  cloudError = null,
   adminSessionToken,
   adminSessionExpiresAt,
   iamCapabilities,
@@ -192,6 +207,10 @@ export const AdminConsoleView: React.FC<Props> = ({
   onToggleMerchantStatus,
   onApprovePayment,
   onRejectPayment,
+  paymentSettings = null,
+  paymentSettingsHistory = [],
+  paymentSettingsError = null,
+  onSavePaymentSettings,
   onBackToPublic,
   adminUid = null,
   supportThreads = [],
@@ -289,6 +308,9 @@ export const AdminConsoleView: React.FC<Props> = ({
   const [alertDraftNoteById, setAlertDraftNoteById] = useState<Record<string, string>>({});
   const [alertSavingId, setAlertSavingId] = useState<string | null>(null);
   const [alertFeedback, setAlertFeedback] = useState<string | null>(null);
+  const [alertError, setAlertError] = useState<string | null>(null);
+  const [apiLoadError, setApiLoadError] = useState<string | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
 
   // Sécurité & Journal Admin serveur
   const [securityEvents, setSecurityEvents] = useState<AdminSecurityEvent[]>([]);
@@ -340,14 +362,22 @@ export const AdminConsoleView: React.FC<Props> = ({
 
   const loadSecurityLog = useCallback(async () => {
     if (!adminSessionToken) return;
-    const res = await fetchAdminSecurityEvents(adminSessionToken);
-    if (!res.ok && isAdminSessionInvalidCode(res.code)) {
-      onSessionInvalidated?.(res.error);
-      return;
-    }
-    if (res.ok && res.events) {
-      setSecurityEvents(res.events);
-      if (res.passcodeSource) setPasscodeSource(res.passcodeSource);
+    try {
+      const res = await fetchAdminSecurityEvents(adminSessionToken);
+      if (!res.ok && isAdminSessionInvalidCode(res.code)) {
+        onSessionInvalidated?.(res.error);
+        return;
+      }
+      if (!res.ok) {
+        setApiLoadError(res.error || 'Impossible de charger le journal de sécurité serveur.');
+        return;
+      }
+      if (res.events) {
+        setSecurityEvents(res.events);
+        if (res.passcodeSource) setPasscodeSource(res.passcodeSource);
+      }
+    } catch (err) {
+      setApiLoadError(formatAuthErrorFr(err));
     }
   }, [adminSessionToken, onSessionInvalidated]);
 
@@ -367,11 +397,16 @@ export const AdminConsoleView: React.FC<Props> = ({
         onSessionInvalidated?.(expiredRes.error);
         return;
       }
+      const errors: string[] = [];
       if (evtRes.ok && evtRes.events) {
         setPlatformEvents(evtRes.events);
+      } else if (!evtRes.ok) {
+        errors.push(`Événements : ${evtRes.error || 'erreur serveur'}`);
       }
       if (auditRes.ok && auditRes.logs) {
         setAuditLogs(auditRes.logs);
+      } else if (!auditRes.ok) {
+        errors.push(`Journal d’audit : ${auditRes.error || 'erreur serveur'}`);
       }
       if (alertRes.ok && alertRes.alerts) {
         const nextMap: Record<string, AdminAlertRecord> = {};
@@ -379,7 +414,12 @@ export const AdminConsoleView: React.FC<Props> = ({
           nextMap[al.id] = al;
         }
         setAlertRecordsById(nextMap);
+      } else if (!alertRes.ok) {
+        errors.push(`Alertes : ${alertRes.error || 'erreur serveur'}`);
       }
+      setApiLoadError(errors.length > 0 ? errors.join(' · ') : null);
+    } catch (err) {
+      setApiLoadError(formatAuthErrorFr(err));
     } finally {
       setEventsLoading(false);
     }
@@ -530,12 +570,18 @@ export const AdminConsoleView: React.FC<Props> = ({
         internalNote: noteText,
       });
       if (!res.ok) {
+        if (isAdminSessionInvalidCode(res.code)) {
+          onSessionInvalidated?.(res.error);
+          return;
+        }
         setShopNoteError(res.error || 'Impossible d’enregistrer la note.');
         return;
       }
       setShopNoteNotice('Note interne enregistrée et journalisée.');
       await loadPlatformActivityAndAudit();
       window.setTimeout(() => setShopNoteNotice(null), 4000);
+    } catch (err) {
+      setShopNoteError(formatAuthErrorFr(err));
     } finally {
       setShopNoteSaving(false);
     }
@@ -545,6 +591,7 @@ export const AdminConsoleView: React.FC<Props> = ({
     if (!adminSessionToken || alertSavingId) return;
     setAlertSavingId(v.id);
     setAlertFeedback(null);
+    setAlertError(null);
     const saved = alertRecordsById[v.id];
     const nextStatus = alertDraftStatusById[v.id] ?? saved?.status ?? 'nouvelle';
     const nextNote = alertDraftNoteById[v.id] ?? saved?.internalNote ?? '';
@@ -563,13 +610,23 @@ export const AdminConsoleView: React.FC<Props> = ({
         status: nextStatus,
         internalNote: nextNote,
       });
-      if (res.ok && res.alert) {
+      if (!res.ok) {
+        if (isAdminSessionInvalidCode(res.code)) {
+          onSessionInvalidated?.(res.error);
+          return;
+        }
+        setAlertError(res.error || 'Impossible d’enregistrer la décision sur cette alerte.');
+        return;
+      }
+      if (res.alert) {
         const updatedAlert = res.alert;
         setAlertRecordsById((prev) => ({ ...prev, [v.id]: updatedAlert }));
-        setAlertFeedback(`Alerte ${v.code} (${v.boutiqueName}) mise à jour.`);
-        await loadPlatformActivityAndAudit();
-        window.setTimeout(() => setAlertFeedback(null), 4000);
       }
+      setAlertFeedback(`Alerte ${v.code} (${v.boutiqueName}) mise à jour.`);
+      await loadPlatformActivityAndAudit();
+      window.setTimeout(() => setAlertFeedback(null), 4000);
+    } catch (err) {
+      setAlertError(formatAuthErrorFr(err));
     } finally {
       setAlertSavingId(null);
     }
@@ -622,12 +679,15 @@ export const AdminConsoleView: React.FC<Props> = ({
   const handleRunFullComplianceAudit = async () => {
     if (auditRunning || merchants.length === 0) return;
     setAuditRunning(true);
+    setAuditError(null);
     try {
       const scanned = await fetchPlatformComplianceAudit(merchants);
       setDetailsByBoutiqueId((prev) => ({ ...prev, ...scanned }));
       setLastAuditAt(
         new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
       );
+    } catch (err) {
+      setAuditError(formatAuthErrorFr(err));
     } finally {
       setAuditRunning(false);
     }
@@ -1299,6 +1359,60 @@ export const AdminConsoleView: React.FC<Props> = ({
             >
               <X className="w-4 h-4" />
             </button>
+          </div>
+        )}
+
+        {(cloudError || apiLoadError || auditError) && (
+          <div
+            role="alert"
+            className="rounded-xl border border-[#C34242] bg-[#4A1818] px-4 py-3 text-xs text-[#FAD4D4] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#FAD4D4]" />
+              <div className="space-y-0.5 min-w-0">
+                {cloudError && (
+                  <p className="font-semibold">
+                    Synchronisation Firestore : <span className="font-normal">{cloudError}</span>
+                  </p>
+                )}
+                {apiLoadError && (
+                  <p className="font-semibold">
+                    API Admin serveur : <span className="font-normal">{apiLoadError}</span>
+                  </p>
+                )}
+                {auditError && (
+                  <p className="font-semibold">
+                    Scan conformité : <span className="font-normal">{auditError}</span>
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setApiLoadError(null);
+                  setAuditError(null);
+                  onRefreshCloud?.();
+                  void loadPlatformActivityAndAudit();
+                  void loadSecurityLog();
+                }}
+                className="min-h-[34px] px-3 py-1 rounded-lg border border-[#FAD4D4]/40 bg-black/20 hover:bg-black/30 text-xs font-semibold text-white"
+              >
+                Réessayer
+              </button>
+              <button
+                type="button"
+                aria-label="Fermer l’alerte"
+                onClick={() => {
+                  setApiLoadError(null);
+                  setAuditError(null);
+                }}
+                className="text-[#FAD4D4] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         )}
 
@@ -2292,6 +2406,15 @@ export const AdminConsoleView: React.FC<Props> = ({
               </div>
             )}
 
+            {alertError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#C34242] bg-[#4A1818] px-4 py-2.5 text-xs font-semibold text-[#FAD4D4]"
+              >
+                {alertError}
+              </div>
+            )}
+
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="rounded-xl border border-[#C34242] bg-[#4A1818] p-4">
                 <p className="text-xs font-semibold text-[#FAD4D4]">Critiques</p>
@@ -2486,11 +2609,21 @@ export const AdminConsoleView: React.FC<Props> = ({
                   Historique &amp; Contrôle des paiements
                 </h1>
                 <p className="text-xs text-[#C6DAEE]">
-                  Vérifiez les références Mobile Money, filtrez par opérateur ou statut et confirmez
-                  chaque décision.
+                  Configurez vos deux numéros de réception Mobile Money BF, vérifiez les références,
+                  filtrez par opérateur ou statut et confirmez chaque décision.
                 </p>
               </div>
             </div>
+
+            {onSavePaymentSettings && (
+              <AdminPaymentSettingsPanel
+                paymentSettings={paymentSettings}
+                history={paymentSettingsHistory}
+                loadError={paymentSettingsError}
+                isCloudAdmin={isCloudAdmin}
+                onSavePaymentSettings={onSavePaymentSettings}
+              />
+            )}
 
             {/* KPI Paiements */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -3435,31 +3568,23 @@ export const AdminConsoleView: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1.5">
-                      Code Orange Money
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsForm.orangeMerchantCode}
-                      onChange={(e) =>
-                        updateSettingsField({ orangeMerchantCode: e.target.value })
-                      }
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-[#25476B] bg-[#102438] text-white"
-                    />
+                <div className="rounded-xl border border-[#25476B] bg-[#102438] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 text-xs">
+                    <p className="font-semibold text-[#7FD4D7]">
+                      Numéros Orange Money BF &amp; Moov Money BF
+                    </p>
+                    <p className="text-[#C6DAEE]">
+                      Gérés dans la section centralisée « Configuration des paiements » (validation
+                      de format, activation et historique).
+                    </p>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1.5">
-                      ID Moov / UEMOA
-                    </label>
-                    <input
-                      type="text"
-                      value={settingsForm.moovPartnerId}
-                      onChange={(e) => updateSettingsField({ moovPartnerId: e.target.value })}
-                      className="w-full min-h-[42px] px-3 py-2 text-sm font-mono rounded-xl border border-[#25476B] bg-[#102438] text-white"
-                    />
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('payments')}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#087E83] bg-[#0B4D50] hover:bg-[#087E83] text-xs font-semibold text-white shrink-0 transition-colors"
+                  >
+                    Configurer les numéros →
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3951,8 +4076,8 @@ export const AdminConsoleView: React.FC<Props> = ({
                   </strong>
                 </p>
                 <p className="text-[#D5E1EC] font-mono">
-                  Orange Money : {settingsForm.orangeMerchantCode || '—'} · Moov :{' '}
-                  {settingsForm.moovPartnerId || '—'}
+                  Orange Money BF : {paymentSettings?.orangeMoney.number || 'Non configuré'} · Moov
+                  Money BF : {paymentSettings?.moovMoney.number || 'Non configuré'}
                 </p>
                 <p className="text-[#D5E1EC] font-mono">
                   APK : v{settingsForm.latestAppVersion || APP_VERSION}{' '}

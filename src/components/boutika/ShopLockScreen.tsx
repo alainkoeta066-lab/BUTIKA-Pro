@@ -184,7 +184,7 @@ export const ShopLockScreen: React.FC<Props> = ({
   return (
     <div
       className="min-h-screen flex items-center justify-center p-4 overflow-x-hidden"
-      style={{ backgroundColor: '#17324D', color: '#FFFFFF' }}
+      style={{ backgroundColor: '#0B1F33', color: '#FFFFFF' }}
     >
       <div
         className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl border p-5 sm:p-7 space-y-5 shadow-2xl"
@@ -193,7 +193,7 @@ export const ShopLockScreen: React.FC<Props> = ({
         <div className="text-center space-y-2.5">
           <div
             className="w-14 h-14 rounded-xl border flex items-center justify-center mx-auto"
-            style={{ backgroundColor: '#17324D', borderColor: '#25476B', color: '#7FD4D7' }}
+            style={{ backgroundColor: '#0B1F33', borderColor: '#25476B', color: '#7FD4D7' }}
           >
             {recoveryStep === 'idle' ? (
               <Lock className="w-6 h-6" />
@@ -242,7 +242,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                   placeholder="Entrez votre code (ex. 1234)"
                   className="w-full pl-3.5 pr-12 py-3 min-h-[46px] text-center text-base font-mono tracking-widest rounded-xl border"
                   style={{
-                    backgroundColor: '#17324D',
+                    backgroundColor: '#0B1F33',
                     borderColor: '#25476B',
                     color: '#FFFFFF',
                   }}
@@ -264,7 +264,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                   className="text-xs rounded-xl border px-3 py-2 text-center font-medium"
                   style={{
                     backgroundColor: '#4A1818',
-                    borderColor: '#C34242',
+                    borderColor: '#B83737',
                     color: '#FAD4D4',
                   }}
                 >
@@ -276,7 +276,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                 type="submit"
                 disabled={isPending || !pin.trim()}
                 className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-60"
-                style={{ backgroundColor: '#2864A5', color: '#FFFFFF' }}
+                style={{ backgroundColor: '#1D5CA4', color: '#FFFFFF' }}
               >
                 {checkingUnlock ? (
                   <>
@@ -318,8 +318,8 @@ export const ShopLockScreen: React.FC<Props> = ({
                 className="rounded-lg py-1.5 px-2 border"
                 style={
                   recoveryStep === 'fields'
-                    ? { backgroundColor: '#2864A5', borderColor: '#5B94D1', color: '#FFFFFF' }
-                    : { backgroundColor: '#134E32', borderColor: '#218653', color: '#D1FAE5' }
+                    ? { backgroundColor: '#1D5CA4', borderColor: '#5B94D1', color: '#FFFFFF' }
+                    : { backgroundColor: '#134E32', borderColor: '#16794B', color: '#D1FAE5' }
                 }
               >
                 1. Infos boutique
@@ -328,10 +328,10 @@ export const ShopLockScreen: React.FC<Props> = ({
                 className="rounded-lg py-1.5 px-2 border"
                 style={
                   recoveryStep === 'verify_identity'
-                    ? { backgroundColor: '#2864A5', borderColor: '#5B94D1', color: '#FFFFFF' }
+                    ? { backgroundColor: '#1D5CA4', borderColor: '#5B94D1', color: '#FFFFFF' }
                     : recoveryStep === 'new_pin'
-                      ? { backgroundColor: '#134E32', borderColor: '#218653', color: '#D1FAE5' }
-                      : { backgroundColor: '#17324D', borderColor: '#25476B', color: '#9DB4CA' }
+                      ? { backgroundColor: '#134E32', borderColor: '#16794B', color: '#D1FAE5' }
+                      : { backgroundColor: '#0B1F33', borderColor: '#25476B', color: '#9DB4CA' }
                 }
               >
                 {isLocalAccount ? '2. PIN compte' : '2. Google'}
@@ -340,8 +340,8 @@ export const ShopLockScreen: React.FC<Props> = ({
                 className="rounded-lg py-1.5 px-2 border"
                 style={
                   recoveryStep === 'new_pin'
-                    ? { backgroundColor: '#2864A5', borderColor: '#5B94D1', color: '#FFFFFF' }
-                    : { backgroundColor: '#17324D', borderColor: '#25476B', color: '#9DB4CA' }
+                    ? { backgroundColor: '#1D5CA4', borderColor: '#5B94D1', color: '#FFFFFF' }
+                    : { backgroundColor: '#0B1F33', borderColor: '#25476B', color: '#9DB4CA' }
                 }
               >
                 3. Nouveau code
@@ -364,7 +364,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     }}
                     placeholder="Ex. Alimentation Wend-Panga"
                     className="w-full px-3 py-2.5 text-sm rounded-xl border"
-                    style={{ backgroundColor: '#17324D', borderColor: '#25476B', color: '#FFFFFF' }}
+                    style={{ backgroundColor: '#0B1F33', borderColor: '#25476B', color: '#FFFFFF' }}
                   />
                 </div>
                 <div>
@@ -381,7 +381,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     }}
                     placeholder="Ex. Oumarou Ouédraogo"
                     className="w-full px-3 py-2.5 text-sm rounded-xl border"
-                    style={{ backgroundColor: '#17324D', borderColor: '#25476B', color: '#FFFFFF' }}
+                    style={{ backgroundColor: '#0B1F33', borderColor: '#25476B', color: '#FFFFFF' }}
                   />
                 </div>
                 <div>
@@ -398,7 +398,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     }}
                     placeholder="Ex. +226 70 12 34 56"
                     className="w-full px-3 py-2.5 text-sm font-mono rounded-xl border"
-                    style={{ backgroundColor: '#17324D', borderColor: '#25476B', color: '#FFFFFF' }}
+                    style={{ backgroundColor: '#0B1F33', borderColor: '#25476B', color: '#FFFFFF' }}
                   />
                 </div>
                 <div>
@@ -415,7 +415,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     }}
                     placeholder="Ex. Ouagadougou"
                     className="w-full px-3 py-2.5 text-sm rounded-xl border"
-                    style={{ backgroundColor: '#17324D', borderColor: '#25476B', color: '#FFFFFF' }}
+                    style={{ backgroundColor: '#0B1F33', borderColor: '#25476B', color: '#FFFFFF' }}
                   />
                 </div>
 
@@ -423,7 +423,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                   <p
                     role="alert"
                     className="text-xs rounded-xl border px-3 py-2 text-center font-medium"
-                    style={{ backgroundColor: '#4A1818', borderColor: '#C34242', color: '#FAD4D4' }}
+                    style={{ backgroundColor: '#4A1818', borderColor: '#B83737', color: '#FAD4D4' }}
                   >
                     {recError}
                   </p>
@@ -439,7 +439,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     !recCity.trim()
                   }
                   className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-60"
-                  style={{ backgroundColor: '#2864A5', color: '#FFFFFF' }}
+                  style={{ backgroundColor: '#1D5CA4', color: '#FFFFFF' }}
                 >
                   {checkingFields ? (
                     <>
@@ -462,7 +462,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                 <form onSubmit={(e) => void handleLocalPinVerification(e)} className="space-y-4">
                   <div
                     className="rounded-xl border p-3.5 text-xs space-y-1.5"
-                    style={{ backgroundColor: '#17324D', borderColor: '#2864A5', color: '#D5E1EC' }}
+                    style={{ backgroundColor: '#0B1F33', borderColor: '#1D5CA4', color: '#D5E1EC' }}
                   >
                     <p className="font-semibold text-white flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: '#72D6A3' }} />
@@ -490,7 +490,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                       placeholder="Saisissez le code PIN de connexion"
                       className="w-full px-3.5 py-2.5 text-sm font-mono tracking-widest rounded-xl border"
                       style={{
-                        backgroundColor: '#17324D',
+                        backgroundColor: '#0B1F33',
                         borderColor: '#25476B',
                         color: '#FFFFFF',
                       }}
@@ -501,7 +501,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     <p
                       role="alert"
                       className="text-xs rounded-xl border px-3 py-2 text-center font-medium"
-                      style={{ backgroundColor: '#4A1818', borderColor: '#C34242', color: '#FAD4D4' }}
+                      style={{ backgroundColor: '#4A1818', borderColor: '#B83737', color: '#FAD4D4' }}
                     >
                       {recError}
                     </p>
@@ -511,7 +511,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     type="submit"
                     disabled={isPending || !recAccountPin.trim()}
                     className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-60"
-                    style={{ backgroundColor: '#218653', color: '#FFFFFF' }}
+                    style={{ backgroundColor: '#16794B', color: '#FFFFFF' }}
                   >
                     {checkingIdentity ? (
                       <>
@@ -530,7 +530,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                 <div className="space-y-4">
                   <div
                     className="rounded-xl border p-3.5 text-xs space-y-1.5"
-                    style={{ backgroundColor: '#17324D', borderColor: '#2864A5', color: '#D5E1EC' }}
+                    style={{ backgroundColor: '#0B1F33', borderColor: '#1D5CA4', color: '#D5E1EC' }}
                   >
                     <p className="font-semibold text-white flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: '#72D6A3' }} />
@@ -546,7 +546,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     <p
                       role="alert"
                       className="text-xs rounded-xl border px-3 py-2 text-center font-medium"
-                      style={{ backgroundColor: '#4A1818', borderColor: '#C34242', color: '#FAD4D4' }}
+                      style={{ backgroundColor: '#4A1818', borderColor: '#B83737', color: '#FAD4D4' }}
                     >
                       {recError}
                     </p>
@@ -557,7 +557,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     disabled={isPending}
                     onClick={() => void handleGoogleVerification()}
                     className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-60"
-                    style={{ backgroundColor: '#218653', color: '#FFFFFF' }}
+                    style={{ backgroundColor: '#16794B', color: '#FFFFFF' }}
                   >
                     {checkingIdentity ? (
                       <>
@@ -578,7 +578,7 @@ export const ShopLockScreen: React.FC<Props> = ({
               <form onSubmit={(e) => void handleSaveNewPinSubmit(e)} className="space-y-3">
                 <div
                   className="rounded-xl border px-3 py-2 text-xs flex items-center gap-2"
-                  style={{ backgroundColor: '#134E32', borderColor: '#218653', color: '#D1FAE5' }}
+                  style={{ backgroundColor: '#134E32', borderColor: '#16794B', color: '#D1FAE5' }}
                 >
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>
@@ -608,7 +608,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                       placeholder="Ex. 4589"
                       className="w-full pl-3.5 pr-12 py-2.5 min-h-[44px] text-sm font-mono tracking-widest rounded-xl border"
                       style={{
-                        backgroundColor: '#17324D',
+                        backgroundColor: '#0B1F33',
                         borderColor: '#25476B',
                         color: '#FFFFFF',
                       }}
@@ -644,7 +644,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                     placeholder="Retapez le code"
                     className="w-full px-3.5 py-2.5 text-sm font-mono tracking-widest rounded-xl border"
                     style={{
-                      backgroundColor: '#17324D',
+                      backgroundColor: '#0B1F33',
                       borderColor: '#25476B',
                       color: '#FFFFFF',
                     }}
@@ -655,7 +655,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                   <p
                     role="alert"
                     className="text-xs rounded-xl border px-3 py-2 text-center font-medium"
-                    style={{ backgroundColor: '#4A1818', borderColor: '#C34242', color: '#FAD4D4' }}
+                    style={{ backgroundColor: '#4A1818', borderColor: '#B83737', color: '#FAD4D4' }}
                   >
                     {recError}
                   </p>
@@ -665,7 +665,7 @@ export const ShopLockScreen: React.FC<Props> = ({
                   type="submit"
                   disabled={isPending || !newPin.trim() || !confirmNewPin.trim()}
                   className="w-full py-3 min-h-[46px] text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 disabled:opacity-60"
-                  style={{ backgroundColor: '#087E83', color: '#FFFFFF' }}
+                  style={{ backgroundColor: '#1D5CA4', color: '#FFFFFF' }}
                 >
                   {savingNewPin ? (
                     <>

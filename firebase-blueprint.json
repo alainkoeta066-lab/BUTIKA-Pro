@@ -35,6 +35,7 @@
         "latestAppVersion": { "type": "string", "minLength": 1, "maxLength": 24 },
         "apkDownloadUrl": { "type": "string", "maxLength": 1500 },
         "releaseNotes": { "type": "string", "maxLength": 300 },
+        "paymentOperators": { "type": "object" },
         "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -73,6 +74,15 @@
         "acceptedPayments": { "type": "array" },
         "currency": { "type": "string", "maxLength": 24 },
         "planId": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "merchantId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accessStatus": {
+          "type": "string",
+          "enum": [
+            "INSCRIPTION_EN_ATTENTE", "ESSAI_EN_ATTENTE", "ESSAI_ACTIF", "ESSAI_EXPIRE",
+            "ABONNEMENT_EN_ATTENTE", "PAIEMENT_EN_VERIFICATION", "ABONNEMENT_ACTIF",
+            "ABONNEMENT_EXPIRE", "COMPTE_SUSPENDU", "COMPTE_REFUSE"
+          ]
+        },
         "subscriptionStatus": { "type": "string", "enum": ["En attente de paiement", "Actif", "Expiré", "Suspendu", "Annulé"] },
         "subscriptionStartDate": { "type": "string", "maxLength": 16 },
         "subscriptionExpirationDate": { "type": "string", "maxLength": 16 },
@@ -241,7 +251,7 @@
         "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "date": { "type": "string", "maxLength": 24 },
-        "planId": { "type": "string", "enum": ["decouverte", "standard", "premium", "business"] },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9][a-z0-9_-]*$" },
         "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "amountFCFA": { "type": "number" },
         "provider": { "type": "string", "enum": ["Orange Money", "Moov Money", "Agrégateur UEMOA"] },
@@ -262,7 +272,7 @@
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "boutiqueName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "planId": { "type": "string", "enum": ["decouverte", "standard", "premium", "business"] },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9][a-z0-9_-]*$" },
         "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "amountFCFA": { "type": "number" },
         "provider": { "type": "string", "enum": ["Orange Money", "Moov Money", "Agrégateur UEMOA"] },
@@ -392,6 +402,203 @@
         "id", "boutiqueId", "ownerUid", "senderRole", "senderUid",
         "senderLabel", "body", "topic", "createdAtStr", "createdAt"
       ]
+    },
+    "PaymentSettings": {
+      "title": "PaymentSettings",
+      "description": "Configuration centrale des numéros de réception Orange Money BF et Moov Money BF (aucun numéro fictif)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["current", "public"] },
+        "orangeMoney": { "type": "object" },
+        "moovMoney": { "type": "object" },
+        "instructions": { "type": "string", "maxLength": 500 },
+        "paymentSystemEnabled": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orangeMoney", "moovMoney", "instructions", "paymentSystemEnabled", "updatedByUid", "updatedAt"]
+    },
+    "PaymentSettingsHistory": {
+      "title": "PaymentSettingsHistory",
+      "description": "Historique immuable des modifications des numéros de réception Mobile Money",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orangeMoney": { "type": "object" },
+        "moovMoney": { "type": "object" },
+        "paymentSystemEnabled": { "type": "boolean" },
+        "changeSummary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "changedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "changedByEmailMasked": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orangeMoney", "moovMoney", "paymentSystemEnabled", "changeSummary", "changedByUid", "changedByEmailMasked", "createdAt"]
+    },
+    "Merchant": {
+      "title": "Merchant",
+      "description": "Identité permanente d'un commerçant avec contrôle d'accès, détection de doublon téléphone et verrou d'essai unique",
+      "type": "object",
+      "properties": {
+        "merchantId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^MCH-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "localAccountId": { "type": "string", "maxLength": 80 },
+        "phoneE164": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "phoneDisplay": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "primaryBoutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "primaryBoutiqueName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "accessStatus": {
+          "type": "string",
+          "enum": [
+            "INSCRIPTION_EN_ATTENTE", "ESSAI_EN_ATTENTE", "ESSAI_ACTIF", "ESSAI_EXPIRE",
+            "ABONNEMENT_EN_ATTENTE", "PAIEMENT_EN_VERIFICATION", "ABONNEMENT_ACTIF",
+            "ABONNEMENT_EXPIRE", "COMPTE_SUSPENDU", "COMPTE_REFUSE"
+          ]
+        },
+        "hasUsedFreeTrial": { "type": "boolean" },
+        "trialId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "duplicateFlagged": { "type": "boolean" },
+        "duplicateMatchedMerchantId": { "type": "string", "maxLength": 40 },
+        "firstRegisteredAt": { "type": "string", "maxLength": 32 },
+        "phoneChangedCount": { "type": "number" },
+        "lastDecisionNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "merchantId", "phoneE164", "phoneDisplay", "ownerName", "city",
+        "primaryBoutiqueId", "primaryBoutiqueName", "accessStatus",
+        "hasUsedFreeTrial", "duplicateFlagged", "firstRegisteredAt",
+        "phoneChangedCount", "createdAt", "updatedAt"
+      ]
+    },
+    "MerchantTrial": {
+      "title": "MerchantTrial",
+      "description": "Dossier unique d'essai gratuit de 48 heures lié à un merchantId permanent (horloge serveur obligatoire)",
+      "type": "object",
+      "properties": {
+        "trialId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^TRL-[A-Z0-9_\\-]+$" },
+        "merchantId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^MCH-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["EN_ATTENTE", "ACTIF", "EXPIRE", "REFUSE", "INFO_DEMANDEE"] },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "approvedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "approvedByEmailMasked": { "type": "string", "maxLength": 120 },
+        "trialStartedAt": { "type": "string", "format": "date-time" },
+        "trialExpiresAt": { "type": "string", "format": "date-time" },
+        "decisionNote": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trialId", "merchantId", "boutiqueId", "status", "requestedAt", "updatedAt"]
+    },
+    "BillingSubscription": {
+      "title": "BillingSubscription",
+      "description": "Enregistrement immuable d'une période d'essai ou d'abonnement activée par l'administrateur",
+      "type": "object",
+      "properties": {
+        "subscriptionId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^SUB-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "merchantId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^MCH-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sourceRequestId": { "type": "string", "maxLength": 40 },
+        "sourceTrialId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["ACTIF", "EXPIRE", "SUSPENDU"] },
+        "startDate": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "expirationDate": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "activatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "subscriptionId", "merchantId", "boutiqueId", "planId", "planName",
+        "status", "startDate", "expirationDate", "activatedByUid", "createdAt"
+      ]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "Déclaration de paiement Mobile Money soumise par un commerçant (ne déclenche jamais d'auto-activation)",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^PAY-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "merchantId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^MCH-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "merchantPhoneE164": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "merchantPhoneDisplay": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "expectedAmountFCFA": { "type": "number" },
+        "declaredAmountFCFA": { "type": "number" },
+        "provider": { "type": "string", "enum": ["Orange Money", "Moov Money"] },
+        "transactionReference": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "normalizedReference": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "declaredPaymentDate": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["EN_ATTENTE", "EN_VERIFICATION", "CONFIRME", "REFUSE"] },
+        "idempotencyKey": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "source": { "type": "string", "enum": ["merchant_declaration", "admin_sms_import", "api_webhook"] },
+        "reviewedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewedByEmailMasked": { "type": "string", "maxLength": 120 },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "validatedAmountFCFA": { "type": "number" },
+        "decisionNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "requestId", "merchantId", "boutiqueId", "boutiqueName",
+        "merchantPhoneE164", "merchantPhoneDisplay", "planId", "planName",
+        "expectedAmountFCFA", "declaredAmountFCFA", "provider",
+        "transactionReference", "normalizedReference", "declaredPaymentDate",
+        "status", "idempotencyKey", "source", "createdAt", "updatedAt"
+      ]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Registre financier immuable des paiements confirmés exclusivement par l'administrateur",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^TXN-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "requestId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^PAY-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "merchantId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^MCH-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "boutiqueId": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "boutiqueName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+        "planName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "provider": { "type": "string", "enum": ["Orange Money", "Moov Money"] },
+        "normalizedReference": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "validatedAmountFCFA": { "type": "number" },
+        "validatedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "validatedByEmailMasked": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "validatedAt": { "type": "string", "format": "date-time" },
+        "previousExpirationDate": { "type": "string", "maxLength": 32 },
+        "newExpirationDate": { "type": "string", "minLength": 10, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "transactionId", "requestId", "merchantId", "boutiqueId", "boutiqueName",
+        "planId", "planName", "provider", "normalizedReference",
+        "validatedAmountFCFA", "validatedByUid", "validatedByEmailMasked",
+        "validatedAt", "newExpirationDate", "createdAt"
+      ]
+    },
+    "PaymentReferenceLock": {
+      "title": "PaymentReferenceLock",
+      "description": "Verrou atomique d'unicité empêchant la réutilisation d'une référence Mobile Money déjà validée",
+      "type": "object",
+      "properties": {
+        "refKey": { "type": "string", "minLength": 6, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^PAY-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "transactionId": { "type": "string", "minLength": 4, "maxLength": 40, "pattern": "^TXN-BTK-[0-9]{4}-[A-Z0-9]{6}$" },
+        "provider": { "type": "string", "enum": ["Orange Money", "Moov Money"] },
+        "lockedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refKey", "requestId", "transactionId", "provider", "lockedByUid", "createdAt"]
     }
   },
   "firestore": {
@@ -414,6 +621,14 @@
     "/platformEvents/{eventId}": { "schema": { "$ref": "#/entities/PlatformEvent" }, "description": "Journal des événements opérationnels et sécurité plateforme" },
     "/adminAlerts/{alertId}": { "schema": { "$ref": "#/entities/AdminAlert" }, "description": "Alertes et suivi interne réservés au propriétaire de plateforme" },
     "/adminAuditLogs/{logId}": { "schema": { "$ref": "#/entities/AdminAuditLog" }, "description": "Audit immuable des actions d'administration propriétaire" },
-    "/boutiqueAdminMeta/{boutiqueId}": { "schema": { "$ref": "#/entities/BoutiqueAdminMeta" }, "description": "Notes et métadonnées de supervision privées par boutique" }
+    "/boutiqueAdminMeta/{boutiqueId}": { "schema": { "$ref": "#/entities/BoutiqueAdminMeta" }, "description": "Notes et métadonnées de supervision privées par boutique" },
+    "/paymentSettings/{settingId}": { "schema": { "$ref": "#/entities/PaymentSettings" }, "description": "Configuration centrale des numéros Orange Money BF et Moov Money BF (current privé Admin, public sans PII)" },
+    "/paymentSettings/{settingId}/history/{entryId}": { "schema": { "$ref": "#/entities/PaymentSettingsHistory" }, "description": "Historique immuable des modifications de configuration de paiement" },
+    "/merchants/{merchantId}": { "schema": { "$ref": "#/entities/Merchant" }, "description": "Identité permanente et état d'accès des commerçants" },
+    "/merchantTrials/{trialId}": { "schema": { "$ref": "#/entities/MerchantTrial" }, "description": "Dossiers uniques d'essai gratuit 48h (1 par commerçant)" },
+    "/subscriptions/{subscriptionId}": { "schema": { "$ref": "#/entities/BillingSubscription" }, "description": "Historique immuable des activations/prolongations d'abonnements" },
+    "/paymentRequests/{requestId}": { "schema": { "$ref": "#/entities/PaymentRequest" }, "description": "Demandes de validation de paiement Mobile Money (PAY-BTK-YYYY-XXXXXX)" },
+    "/paymentTransactions/{txId}": { "schema": { "$ref": "#/entities/PaymentTransaction" }, "description": "Journal financier immuable des paiements confirmés par l'Admin" },
+    "/paymentReferenceLocks/{refKey}": { "schema": { "$ref": "#/entities/PaymentReferenceLock" }, "description": "Index d'unicité atomique des références Mobile Money confirmées" }
   }
 }

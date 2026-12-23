@@ -584,7 +584,7 @@ export const AssistantAiView: React.FC<Props> = ({
   return (
     <div className="space-y-4">
       {/* Bandeau d'état Connexion, Spécialisation Commerce, Mémoire Active, Quota et Langue */}
-      <div className="rounded-xl border border-[#E1E8EF] bg-white p-4 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      <div className="rounded-xl border border-[#DCE4ED] bg-white p-4 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
           <StatusBadge
             tone={isOnline ? 'success' : 'danger'}
@@ -593,17 +593,17 @@ export const AssistantAiView: React.FC<Props> = ({
             {isOnline ? 'En ligne · IA disponible' : 'Hors ligne · IA désactivée'}
           </StatusBadge>
 
-          <div className="flex items-center gap-1.5 text-[#17324D] font-semibold">
-            <Store className="w-4 h-4 text-[#087E83] shrink-0" />
+          <div className="flex items-center gap-1.5 text-[#0B1F33] font-semibold">
+            <Store className="w-4 h-4 text-[#1D5CA4] shrink-0" />
             <span>Spécialisé 100 % Commerce</span>
           </div>
 
-          <span className="text-[#E1E8EF] hidden sm:inline" aria-hidden="true">
+          <span className="text-[#DCE4ED] hidden sm:inline" aria-hidden="true">
             |
           </span>
 
-          <div className="flex items-center gap-2 text-[#172B3A]">
-            <Brain className="w-4 h-4 text-[#2864A5] shrink-0" />
+          <div className="flex items-center gap-2 text-[#0F2336]">
+            <Brain className="w-4 h-4 text-[#1D5CA4] shrink-0" />
             <span>
               Mémoire :{' '}
               <strong className="font-mono tabular-nums">{activeMemoriesCount}</strong> règles ·{' '}
@@ -611,20 +611,20 @@ export const AssistantAiView: React.FC<Props> = ({
             </span>
           </div>
 
-          <span className="text-[#E1E8EF] hidden sm:inline" aria-hidden="true">
+          <span className="text-[#DCE4ED] hidden sm:inline" aria-hidden="true">
             |
           </span>
 
           <div
             className="flex items-center gap-2"
             style={{
-              color: isLocalMode ? '#B7791F' : quotaExhausted ? '#C34242' : '#218653',
+              color: isLocalMode ? '#A67617' : quotaExhausted ? '#B83737' : '#16794B',
             }}
           >
             <Gauge
               className="w-4 h-4 shrink-0"
               style={{
-                color: isLocalMode ? '#B7791F' : quotaExhausted ? '#C34242' : '#218653',
+                color: isLocalMode ? '#A67617' : quotaExhausted ? '#B83737' : '#16794B',
               }}
             />
             <span className="font-semibold">
@@ -641,19 +641,19 @@ export const AssistantAiView: React.FC<Props> = ({
             onClick={onToggleSimulatedOffline}
             className={`px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
               isSimulatedOffline
-                ? 'bg-[#218653] text-white border-[#218653] hover:bg-[#1B6E44]'
-                : 'bg-[#F4F7FA] text-[#172B3A] border-[#E1E8EF] hover:bg-[#E1E8EF]'
+                ? 'bg-[#16794B] text-white border-[#16794B] hover:bg-[#12623D]'
+                : 'bg-[#F1F5F9] text-[#0F2336] border-[#DCE4ED] hover:bg-[#DCE4ED]'
             }`}
           >
             {isSimulatedOffline ? 'Rétablir connexion (Test)' : 'Simuler hors ligne (Test)'}
           </button>
 
-          <div className="flex items-center gap-1 p-1 bg-[#F4F7FA] rounded-lg border border-[#E1E8EF]">
+          <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg border border-[#DCE4ED]">
             <button
               type="button"
               onClick={() => setLanguage('fr')}
               className={`px-2.5 py-1 text-xs font-semibold rounded whitespace-nowrap shrink-0 transition-colors ${
-                language === 'fr' ? 'bg-[#17324D] text-white' : 'text-[#617282] hover:text-[#17324D]'
+                language === 'fr' ? 'bg-[#0B1F33] text-white' : 'text-[#5A6B7C] hover:text-[#0B1F33]'
               }`}
             >
               Français
@@ -662,7 +662,7 @@ export const AssistantAiView: React.FC<Props> = ({
               type="button"
               onClick={() => setLanguage('mos')}
               className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                language === 'mos' ? 'bg-[#17324D] text-white' : 'text-[#617282] hover:text-[#17324D]'
+                language === 'mos' ? 'bg-[#0B1F33] text-white' : 'text-[#5A6B7C] hover:text-[#0B1F33]'
               }`}
             >
               Mooré (bientôt)
@@ -671,7 +671,7 @@ export const AssistantAiView: React.FC<Props> = ({
               type="button"
               onClick={() => setLanguage('dyu')}
               className={`px-2.5 py-1 text-xs font-medium rounded whitespace-nowrap shrink-0 transition-colors ${
-                language === 'dyu' ? 'bg-[#17324D] text-white' : 'text-[#617282] hover:text-[#17324D]'
+                language === 'dyu' ? 'bg-[#0B1F33] text-white' : 'text-[#5A6B7C] hover:text-[#0B1F33]'
               }`}
             >
               Dioula (bientôt)
@@ -724,14 +724,14 @@ export const AssistantAiView: React.FC<Props> = ({
 
       {/* Onglets principaux : Conversations / Mémoire permanente / Quotas & Coûts */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-[#F4F7FA] border border-[#E1E8EF] rounded-xl overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] border border-[#DCE4ED] rounded-xl overflow-x-auto">
           <button
             type="button"
             onClick={() => setSubTab('chat')}
             className={`px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
               subTab === 'chat'
-                ? 'bg-[#17324D] text-white shadow-xs'
-                : 'text-[#617282] hover:text-[#17324D]'
+                ? 'bg-[#0B1F33] text-white shadow-xs'
+                : 'text-[#5A6B7C] hover:text-[#0B1F33]'
             }`}
           >
             Conversations ({conversations.length})
@@ -741,8 +741,8 @@ export const AssistantAiView: React.FC<Props> = ({
             onClick={() => setSubTab('memory')}
             className={`px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
               subTab === 'memory'
-                ? 'bg-[#17324D] text-white shadow-xs'
-                : 'text-[#617282] hover:text-[#17324D]'
+                ? 'bg-[#0B1F33] text-white shadow-xs'
+                : 'text-[#5A6B7C] hover:text-[#0B1F33]'
             }`}
           >
             Mémoire permanente ({activeMemoriesCount})
@@ -752,15 +752,15 @@ export const AssistantAiView: React.FC<Props> = ({
             onClick={() => setSubTab('quotas')}
             className={`px-3.5 py-2 text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
               subTab === 'quotas'
-                ? 'bg-[#17324D] text-white shadow-xs'
-                : 'text-[#617282] hover:text-[#17324D]'
+                ? 'bg-[#0B1F33] text-white shadow-xs'
+                : 'text-[#5A6B7C] hover:text-[#0B1F33]'
             }`}
           >
             Quotas &amp; Historique IA
           </button>
         </div>
 
-        <p className="text-xs text-[#617282]">
+        <p className="text-xs text-[#5A6B7C]">
           Périmètre strict : ventes, caisse, marges, stocks, fournisseurs, dépenses et relation client
         </p>
       </div>
@@ -769,30 +769,30 @@ export const AssistantAiView: React.FC<Props> = ({
       {subTab === 'chat' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Colonne gauche : Historique, Recherche & Nouvelle conversation */}
-          <aside className="order-3 lg:order-1 lg:col-span-4 xl:col-span-3 rounded-xl border border-[#E1E8EF] bg-white p-4 shadow-xs space-y-3">
+          <aside className="order-3 lg:order-1 lg:col-span-4 xl:col-span-3 rounded-xl border border-[#DCE4ED] bg-white p-4 shadow-xs space-y-3">
             <button
               type="button"
               onClick={handleNewConversation}
-              className="w-full py-2.5 min-h-[44px] px-3 text-xs font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+              className="w-full py-2.5 min-h-[44px] px-3 text-xs font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] rounded-xl inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
             >
               <MessageSquarePlus className="w-4 h-4 shrink-0" />
               <span>Nouvelle conversation</span>
             </button>
 
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#617282] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-[#5A6B7C] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="search"
                 value={convSearch}
                 onChange={(e) => setConvSearch(e.target.value)}
                 placeholder="Rechercher dans l’historique..."
-                className="w-full pl-8 pr-3 py-2 text-xs rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] text-[#172B3A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                className="w-full pl-8 pr-3 py-2 text-xs rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] text-[#0F2336] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
               />
             </div>
 
             <div className="space-y-1.5 max-h-[360px] overflow-y-auto pr-0.5">
               {filteredConversations.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#617282]">
+                <p className="py-6 text-center text-xs text-[#5A6B7C]">
                   Aucune conversation trouvée.
                 </p>
               ) : (
@@ -804,8 +804,8 @@ export const AssistantAiView: React.FC<Props> = ({
                       key={conv.id}
                       className={`rounded-xl border p-2.5 transition-colors ${
                         selected
-                          ? 'border-[#2864A5] bg-[#EFF5FB]'
-                          : 'border-[#E1E8EF] hover:bg-[#F4F7FA]'
+                          ? 'border-[#1D5CA4] bg-[#EFF5FB]'
+                          : 'border-[#DCE4ED] hover:bg-[#F1F5F9]'
                       }`}
                     >
                       {isRenaming ? (
@@ -829,13 +829,13 @@ export const AssistantAiView: React.FC<Props> = ({
                             disabled={isUiActionPendingKey(`rename-${conv.id}`)}
                             value={renameDraft}
                             onChange={(e) => setRenameDraft(e.target.value)}
-                            className="flex-1 px-2 py-1 text-xs rounded border border-[#E1E8EF] bg-white text-[#172B3A] disabled:opacity-60"
+                            className="flex-1 px-2 py-1 text-xs rounded border border-[#DCE4ED] bg-white text-[#0F2336] disabled:opacity-60"
                             autoFocus
                           />
                           <button
                             type="submit"
                             disabled={isUiActionPending}
-                            className="p-1 text-[#218653] disabled:opacity-60"
+                            className="p-1 text-[#16794B] disabled:opacity-60"
                             aria-label="Valider le nom"
                           >
                             {isUiActionPendingKey(`rename-${conv.id}`) ? (
@@ -852,10 +852,10 @@ export const AssistantAiView: React.FC<Props> = ({
                             onClick={() => setActiveConvId(conv.id)}
                             className="flex-1 text-left min-w-0"
                           >
-                            <p className="text-xs font-semibold text-[#17324D] truncate">
+                            <p className="text-xs font-semibold text-[#0B1F33] truncate">
                               {conv.title}
                             </p>
-                            <p className="text-xs text-[#617282] mt-0.5 font-mono tabular-nums">
+                            <p className="text-xs text-[#5A6B7C] mt-0.5 font-mono tabular-nums">
                               {conv.messages.length} msg · {conv.updatedAt.slice(5, 16)}
                             </p>
                           </button>
@@ -866,7 +866,7 @@ export const AssistantAiView: React.FC<Props> = ({
                               setRenameDraft(conv.title);
                             }}
                             title="Renommer"
-                            className="p-1 text-[#617282] hover:text-[#2864A5] shrink-0"
+                            className="p-1 text-[#5A6B7C] hover:text-[#1D5CA4] shrink-0"
                           >
                             <Pencil className="w-3 h-3" />
                           </button>
@@ -881,25 +881,25 @@ export const AssistantAiView: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setSubTab('memory')}
-              className="w-full py-2 min-h-[40px] px-3 text-xs font-semibold text-[#17324D] bg-[#F4F7FA] hover:bg-[#E1E8EF] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+              className="w-full py-2 min-h-[40px] px-3 text-xs font-semibold text-[#0B1F33] bg-[#F1F5F9] hover:bg-[#DCE4ED] border border-[#DCE4ED] rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
             >
-              <Database className="w-3.5 h-3.5 text-[#087E83] shrink-0" />
+              <Database className="w-3.5 h-3.5 text-[#1D5CA4] shrink-0" />
               <span>Consulter la mémoire ({activeMemoriesCount})</span>
             </button>
           </aside>
 
           {/* Zone centrale : Fil actif */}
-          <div className="order-1 lg:order-2 lg:col-span-8 xl:col-span-6 rounded-xl border border-[#E1E8EF] bg-white shadow-xs flex flex-col h-[460px] sm:h-[580px]">
-            <div className="px-5 py-3.5 border-b border-[#E1E8EF] flex items-center justify-between gap-3">
+          <div className="order-1 lg:order-2 lg:col-span-8 xl:col-span-6 rounded-xl border border-[#DCE4ED] bg-white shadow-xs flex flex-col h-[460px] sm:h-[580px]">
+            <div className="px-5 py-3.5 border-b border-[#DCE4ED] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-[#17324D] text-[#087E83] flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-[#0B1F33] text-[#1D5CA4] flex items-center justify-center shrink-0">
                   <Bot className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-display font-bold text-[#17324D] truncate">
+                  <p className="text-sm font-display font-bold text-[#0B1F33] truncate">
                     {activeConversation?.title || 'Assistant Commerce BOUTIKA-GESTION'}
                   </p>
-                  <p className="text-xs text-[#617282] truncate">
+                  <p className="text-xs text-[#5A6B7C] truncate">
                     Conseiller commerce exclusif · {boutique.name} ({boutique.id})
                   </p>
                 </div>
@@ -907,7 +907,7 @@ export const AssistantAiView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setSubTab('memory')}
-                className="text-xs font-semibold text-[#2864A5] hover:underline whitespace-nowrap shrink-0"
+                className="text-xs font-semibold text-[#1D5CA4] hover:underline whitespace-nowrap shrink-0"
               >
                 Gérer les souvenirs
               </button>
@@ -924,8 +924,8 @@ export const AssistantAiView: React.FC<Props> = ({
                   <div
                     className={`max-w-[92%] sm:max-w-[85%] rounded-2xl px-4 py-3 text-sm whitespace-pre-line leading-relaxed break-words ${
                       msg.sender === 'merchant'
-                        ? 'bg-[#17324D] text-white'
-                        : 'bg-[#F4F7FA] text-[#172B3A] border border-[#E1E8EF]'
+                        ? 'bg-[#0B1F33] text-white'
+                        : 'bg-[#F1F5F9] text-[#0F2336] border border-[#DCE4ED]'
                     }`}
                   >
                     {msg.toolFullText && expandedMsgIds[msg.id] ? msg.toolFullText : msg.text}
@@ -940,7 +940,7 @@ export const AssistantAiView: React.FC<Props> = ({
                               [msg.id]: !prev[msg.id],
                             }))
                           }
-                          className="inline-flex items-center px-3 py-1.5 min-h-[36px] text-xs font-semibold text-[#2864A5] bg-white border border-[#E1E8EF] rounded-lg hover:bg-[#F4F7FA] transition-colors"
+                          className="inline-flex items-center px-3 py-1.5 min-h-[36px] text-xs font-semibold text-[#1D5CA4] bg-white border border-[#DCE4ED] rounded-lg hover:bg-[#F1F5F9] transition-colors"
                         >
                           {expandedMsgIds[msg.id] ? 'Voir moins' : 'Voir plus'}
                         </button>
@@ -948,14 +948,14 @@ export const AssistantAiView: React.FC<Props> = ({
                     )}
 
                     {msg.toolChoices && msg.toolChoices.length > 0 && (
-                      <div className="mt-3 pt-2.5 border-t border-[#E1E8EF] flex flex-wrap gap-2">
+                      <div className="mt-3 pt-2.5 border-t border-[#DCE4ED] flex flex-wrap gap-2">
                         {msg.toolChoices.map((choice) => (
                           <button
                             key={choice}
                             type="button"
                             disabled={!canSendAi}
                             onClick={() => handleSend(choice)}
-                            className="text-left px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-white text-[#17324D] border border-[#E1E8EF] hover:bg-[#EFF5FB] hover:border-[#2864A5] rounded-lg disabled:opacity-50 transition-colors"
+                            className="text-left px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-white text-[#0B1F33] border border-[#DCE4ED] hover:bg-[#EFF5FB] hover:border-[#1D5CA4] rounded-lg disabled:opacity-50 transition-colors"
                           >
                             {choice}
                           </button>
@@ -964,7 +964,7 @@ export const AssistantAiView: React.FC<Props> = ({
                     )}
 
                     {msg.bilanChoices && msg.bilanChoices.length > 0 && (
-                      <div className="mt-3 pt-2.5 border-t border-[#E1E8EF] flex flex-wrap gap-2">
+                      <div className="mt-3 pt-2.5 border-t border-[#DCE4ED] flex flex-wrap gap-2">
                         {msg.bilanChoices.map((choice) => {
                           const label =
                             choice === 'day' ? 'Jour' : choice === 'month' ? 'Mois' : 'Année';
@@ -980,7 +980,7 @@ export const AssistantAiView: React.FC<Props> = ({
                               type="button"
                               disabled={!canSendAi}
                               onClick={() => handleSend(queryText)}
-                              className="px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-[#17324D] text-white hover:bg-[#1E4163] rounded-lg disabled:opacity-50 transition-colors"
+                              className="px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-[#0B1F33] text-white hover:bg-[#1E4163] rounded-lg disabled:opacity-50 transition-colors"
                             >
                               {label}
                             </button>
@@ -1000,9 +1000,9 @@ export const AssistantAiView: React.FC<Props> = ({
                       });
                       const waUrl = buildWhatsAppLink(targetPhone, waText);
                       return (
-                        <div className="mt-3 rounded-xl border border-[#E1E8EF] bg-white p-3 space-y-2.5 text-xs text-[#172B3A]">
-                          <div className="flex items-center justify-between gap-2 border-b border-[#E1E8EF] pb-1.5">
-                            <span className="font-bold text-[#17324D] capitalize">
+                        <div className="mt-3 rounded-xl border border-[#DCE4ED] bg-white p-3 space-y-2.5 text-xs text-[#0F2336]">
+                          <div className="flex items-center justify-between gap-2 border-b border-[#DCE4ED] pb-1.5">
+                            <span className="font-bold text-[#0B1F33] capitalize">
                               {msg.bilanReport.label}
                             </span>
                             {msg.bilanReport.unknownCostLines > 0 && (
@@ -1011,30 +1011,30 @@ export const AssistantAiView: React.FC<Props> = ({
                           </div>
                           <div className="grid grid-cols-2 gap-2 font-mono tabular-nums">
                             <div>
-                              <span className="text-[#617282] block font-sans">Ventes</span>
-                              <strong className="text-[#17324D]">
+                              <span className="text-[#5A6B7C] block font-sans">Ventes</span>
+                              <strong className="text-[#0B1F33]">
                                 {formatFCFA(msg.bilanReport.revenue)} ({msg.bilanReport.salesCount})
                               </strong>
                             </div>
                             <div>
-                              <span className="text-[#617282] block font-sans">Marge brute</span>
-                              <strong className="text-[#2864A5]">
+                              <span className="text-[#5A6B7C] block font-sans">Marge brute</span>
+                              <strong className="text-[#1D5CA4]">
                                 {formatFCFA(msg.bilanReport.grossMargin)}
                               </strong>
                             </div>
                             <div>
-                              <span className="text-[#617282] block font-sans">Dépenses</span>
-                              <strong className="text-[#C34242]">
+                              <span className="text-[#5A6B7C] block font-sans">Dépenses</span>
+                              <strong className="text-[#B83737]">
                                 {formatFCFA(msg.bilanReport.expenses)}
                               </strong>
                             </div>
                             <div>
-                              <span className="text-[#617282] block font-sans">Bénéfice estimé</span>
+                              <span className="text-[#5A6B7C] block font-sans">Bénéfice estimé</span>
                               <strong
                                 className={
                                   msg.bilanReport.netProfit >= 0
-                                    ? 'text-[#218653]'
-                                    : 'text-[#C34242]'
+                                    ? 'text-[#16794B]'
+                                    : 'text-[#B83737]'
                                 }
                               >
                                 {msg.bilanReport.netProfit > 0 ? '+' : ''}
@@ -1044,7 +1044,7 @@ export const AssistantAiView: React.FC<Props> = ({
                           </div>
 
                           {bilanPhoneErrorId === msg.id && (
-                            <p className="text-xs text-[#C34242] font-medium">
+                            <p className="text-xs text-[#B83737] font-medium">
                               Numéro boutique invalide pour WhatsApp : corrigez-le dans Paramètres.
                             </p>
                           )}
@@ -1055,7 +1055,7 @@ export const AssistantAiView: React.FC<Props> = ({
                                 href={waUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#218653] hover:bg-[#1B6E44] rounded-lg transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg transition-colors"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
                                 <span>Envoyer sur WhatsApp</span>
@@ -1064,7 +1064,7 @@ export const AssistantAiView: React.FC<Props> = ({
                               <button
                                 type="button"
                                 onClick={() => setBilanPhoneErrorId(msg.id)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#218653] hover:bg-[#1B6E44] rounded-lg transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg transition-colors"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
                                 <span>Envoyer sur WhatsApp</span>
@@ -1073,10 +1073,10 @@ export const AssistantAiView: React.FC<Props> = ({
                             <button
                               type="button"
                               onClick={() => void handleCopyReply(msg.id, waText)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#17324D] bg-[#F4F7FA] hover:bg-[#E1E8EF] border border-[#E1E8EF] rounded-lg transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#0B1F33] bg-[#F1F5F9] hover:bg-[#DCE4ED] border border-[#DCE4ED] rounded-lg transition-colors"
                             >
                               {copiedMessageId === msg.id ? (
-                                <Check className="w-3.5 h-3.5 text-[#218653]" />
+                                <Check className="w-3.5 h-3.5 text-[#16794B]" />
                               ) : (
                                 <Copy className="w-3.5 h-3.5" />
                               )}
@@ -1106,13 +1106,13 @@ export const AssistantAiView: React.FC<Props> = ({
                       const pdfStatus = pdfFeedbackByMsg[msg.id];
 
                       return (
-                        <div className="mt-3 rounded-xl border border-[#E1E8EF] bg-white p-3 space-y-2.5 text-xs text-[#172B3A]">
-                          <div className="flex items-center justify-between gap-2 border-b border-[#E1E8EF] pb-1.5">
-                            <span className="inline-flex items-center gap-1.5 font-bold text-[#17324D]">
-                              <FileText className="w-4 h-4 text-[#2864A5] shrink-0" />
+                        <div className="mt-3 rounded-xl border border-[#DCE4ED] bg-white p-3 space-y-2.5 text-xs text-[#0F2336]">
+                          <div className="flex items-center justify-between gap-2 border-b border-[#DCE4ED] pb-1.5">
+                            <span className="inline-flex items-center gap-1.5 font-bold text-[#0B1F33]">
+                              <FileText className="w-4 h-4 text-[#1D5CA4] shrink-0" />
                               PDF Actions du {report.date}
                             </span>
-                            <span className="font-mono text-xs text-[#617282]">
+                            <span className="font-mono text-xs text-[#5A6B7C]">
                               {report.totalActionsCount} action(s)
                             </span>
                           </div>
@@ -1124,7 +1124,7 @@ export const AssistantAiView: React.FC<Props> = ({
                                 const res = downloadDailyActionsPdf(report, pdfCtx);
                                 setPdfFeedbackByMsg((prev) => ({ ...prev, [msg.id]: res.message }));
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-lg transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] rounded-lg transition-colors"
                             >
                               <Download className="w-3.5 h-3.5" />
                               <span>Télécharger le PDF</span>
@@ -1140,7 +1140,7 @@ export const AssistantAiView: React.FC<Props> = ({
                                   }));
                                 });
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#2864A5] hover:bg-[#1F538C] rounded-lg transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#1D5CA4] hover:bg-[#1F538C] rounded-lg transition-colors"
                             >
                               <Share2 className="w-3.5 h-3.5" />
                               <span>Partager PDF (WhatsApp)</span>
@@ -1151,20 +1151,20 @@ export const AssistantAiView: React.FC<Props> = ({
                                 href={waUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#218653] hover:bg-[#1B6E44] rounded-lg transition-colors"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg transition-colors"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
                                 <span>Envoyer résumé WhatsApp</span>
                               </a>
                             ) : (
-                              <span className="text-xs text-[#C34242] font-medium">
+                              <span className="text-xs text-[#B83737] font-medium">
                                 Numéro WhatsApp invalide (Paramètres &gt; Espace Propriétaire).
                               </span>
                             )}
                           </div>
 
                           {pdfStatus && (
-                            <p className="text-xs text-[#172B3A] bg-[#F4F7FA] border border-[#E1E8EF] rounded-lg px-2.5 py-1.5">
+                            <p className="text-xs text-[#0F2336] bg-[#F1F5F9] border border-[#DCE4ED] rounded-lg px-2.5 py-1.5">
                               {pdfStatus}
                             </p>
                           )}
@@ -1173,8 +1173,8 @@ export const AssistantAiView: React.FC<Props> = ({
                     })()}
 
                     {msg.pendingAction && activeConversation && (
-                      <div className="mt-3 pt-3 border-t border-[#E1E8EF] space-y-2.5">
-                        <p className="text-xs font-semibold text-[#17324D]">
+                      <div className="mt-3 pt-3 border-t border-[#DCE4ED] space-y-2.5">
+                        <p className="text-xs font-semibold text-[#0B1F33]">
                           Action commerciale proposée : {msg.pendingAction.summary}
                         </p>
                         {msg.actionStatus === 'pending' ? (
@@ -1195,7 +1195,7 @@ export const AssistantAiView: React.FC<Props> = ({
                                   ),
                                 );
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold text-white bg-[#218653] hover:bg-[#1B6E44] disabled:opacity-75 rounded-lg whitespace-nowrap transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] disabled:opacity-75 rounded-lg whitespace-nowrap transition-colors"
                             >
                               {isUiActionPendingKey(`action-${msg.id}`) ? (
                                 <>
@@ -1221,7 +1221,7 @@ export const AssistantAiView: React.FC<Props> = ({
                                   msg.pendingAction,
                                 );
                               }}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium text-[#172B3A] bg-white border border-[#E1E8EF] rounded-lg hover:bg-[#F4F7FA] disabled:opacity-45 whitespace-nowrap transition-colors"
+                              className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] text-xs font-medium text-[#0F2336] bg-white border border-[#DCE4ED] rounded-lg hover:bg-[#F1F5F9] disabled:opacity-45 whitespace-nowrap transition-colors"
                             >
                               <X className="w-3.5 h-3.5" />
                               <span>Annuler</span>
@@ -1231,8 +1231,8 @@ export const AssistantAiView: React.FC<Props> = ({
                           <p
                             className={`text-xs font-semibold ${
                               msg.actionStatus === 'confirmed'
-                                ? 'text-[#218653]'
-                                : 'text-[#617282]'
+                                ? 'text-[#16794B]'
+                                : 'text-[#5A6B7C]'
                             }`}
                           >
                             {msg.actionStatus === 'confirmed'
@@ -1245,14 +1245,14 @@ export const AssistantAiView: React.FC<Props> = ({
 
                     {/* Sources utilisées + bouton Copier pour réponses commerciales */}
                     {msg.sender === 'assistant' && msg.sources && msg.sources.length > 0 && (
-                      <div className="mt-2.5 pt-2 border-t border-[#E1E8EF] text-xs text-[#617282] flex items-end justify-between gap-2">
+                      <div className="mt-2.5 pt-2 border-t border-[#DCE4ED] text-xs text-[#5A6B7C] flex items-end justify-between gap-2">
                         <div className="space-y-0.5 min-w-0">
                           <p>
-                            <span className="font-semibold text-[#172B3A]">Sources :</span>{' '}
+                            <span className="font-semibold text-[#0F2336]">Sources :</span>{' '}
                             {msg.sources.join(' · ')}
                           </p>
                           {msg.executionMode && (
-                            <p className="text-[11px] text-[#617282] font-mono">
+                            <p className="text-[11px] text-[#5A6B7C] font-mono">
                               {msg.executionMode === 'structured_function'
                                 ? 'Fonction métier exacte (0 crédit IA)'
                                 : 'Synthèse commerciale (1 crédit IA)'}
@@ -1262,13 +1262,13 @@ export const AssistantAiView: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => handleCopyReply(msg.id, msg.text)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#617282] hover:text-[#17324D] bg-white border border-[#E1E8EF] rounded-md shrink-0 whitespace-nowrap transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#5A6B7C] hover:text-[#0B1F33] bg-white border border-[#DCE4ED] rounded-md shrink-0 whitespace-nowrap transition-colors"
                           title="Copier la réponse"
                         >
                           {copiedMessageId === msg.id ? (
                             <>
-                              <Check className="w-3 h-3 text-[#218653]" />
-                              <span className="text-[#218653]">Copié</span>
+                              <Check className="w-3 h-3 text-[#16794B]" />
+                              <span className="text-[#16794B]">Copié</span>
                             </>
                           ) : (
                             <>
@@ -1280,12 +1280,12 @@ export const AssistantAiView: React.FC<Props> = ({
                       </div>
                     )}
                   </div>
-                  <span className="text-xs text-[#617282] mt-1 px-1">{msg.timestamp}</span>
+                  <span className="text-xs text-[#5A6B7C] mt-1 px-1">{msg.timestamp}</span>
                 </div>
               ))}
               {isSendingAi && (
                 <div className="flex flex-col items-start">
-                  <div className="max-w-[85%] rounded-2xl px-4 py-3 text-xs font-medium border border-[#C6DAEE] bg-[#EFF5FB] text-[#2864A5]">
+                  <div className="max-w-[85%] rounded-2xl px-4 py-3 text-xs font-medium border border-[#C6DAEE] bg-[#EFF5FB] text-[#1D5CA4]">
                     Analyse de toute votre boutique en cours…
                   </div>
                 </div>
@@ -1298,7 +1298,7 @@ export const AssistantAiView: React.FC<Props> = ({
                 e.preventDefault();
                 void handleSend();
               }}
-              className="p-3.5 border-t border-[#E1E8EF] flex items-center gap-2"
+              className="p-3.5 border-t border-[#DCE4ED] flex items-center gap-2"
             >
               <input
                 type="text"
@@ -1312,13 +1312,13 @@ export const AssistantAiView: React.FC<Props> = ({
                       ? 'Analyse de toute votre boutique en cours…'
                       : 'Posez une question sur votre boutique…'
                 }
-                className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] disabled:bg-[#F4F7FA] disabled:text-[#617282] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] disabled:bg-[#F1F5F9] disabled:text-[#5A6B7C] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
               />
               <button
                 type="submit"
                 disabled={!canSendAi}
                 aria-label="Envoyer"
-                className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:bg-[#E1E8EF] disabled:text-[#617282] disabled:cursor-not-allowed rounded-xl shrink-0 whitespace-nowrap transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:bg-[#DCE4ED] disabled:text-[#5A6B7C] disabled:cursor-not-allowed rounded-xl shrink-0 whitespace-nowrap transition-colors"
               >
                 <Send className="w-4 h-4" />
                 <span className="hidden sm:inline">Envoyer</span>
@@ -1327,17 +1327,17 @@ export const AssistantAiView: React.FC<Props> = ({
           </div>
 
           {/* Colonne droite : Suggestions métier par domaine commercial */}
-          <aside className="order-2 lg:order-3 lg:col-span-12 xl:col-span-3 rounded-xl border border-[#E1E8EF] bg-white p-4 shadow-xs space-y-3">
+          <aside className="order-2 lg:order-3 lg:col-span-12 xl:col-span-3 rounded-xl border border-[#DCE4ED] bg-white p-4 shadow-xs space-y-3">
             <div>
-              <h3 className="text-sm font-display font-bold text-[#17324D]">
+              <h3 className="text-sm font-display font-bold text-[#0B1F33]">
                 Actions &amp; questions commerce
               </h3>
-              <p className="text-xs text-[#617282] mt-1">
+              <p className="text-xs text-[#5A6B7C] mt-1">
                 Choisissez un thème commercial pour interroger vos données ou préparer un message client :
               </p>
             </div>
 
-            <div className="flex flex-wrap gap-1 p-1 bg-[#F4F7FA] rounded-lg border border-[#E1E8EF]">
+            <div className="flex flex-wrap gap-1 p-1 bg-[#F1F5F9] rounded-lg border border-[#DCE4ED]">
               {THEME_TABS.map((tab) => (
                 <button
                   key={tab.id}
@@ -1345,8 +1345,8 @@ export const AssistantAiView: React.FC<Props> = ({
                   onClick={() => setPromptTheme(tab.id)}
                   className={`px-2 py-1 text-xs font-semibold rounded transition-colors whitespace-nowrap shrink-0 ${
                     promptTheme === tab.id
-                      ? 'bg-[#17324D] text-white'
-                      : 'text-[#617282] hover:text-[#17324D]'
+                      ? 'bg-[#0B1F33] text-white'
+                      : 'text-[#5A6B7C] hover:text-[#0B1F33]'
                   }`}
                 >
                   {tab.label}
@@ -1361,14 +1361,14 @@ export const AssistantAiView: React.FC<Props> = ({
                   type="button"
                   disabled={!canSendAi}
                   onClick={() => handleSend(item.label)}
-                  className="w-full text-left px-3 py-2 text-xs font-medium text-[#172B3A] bg-[#F4F7FA] hover:bg-[#EFF5FB] hover:text-[#2864A5] disabled:opacity-50 disabled:cursor-not-allowed border border-[#E1E8EF] rounded-lg transition-colors leading-snug"
+                  className="w-full text-left px-3 py-2 text-xs font-medium text-[#0F2336] bg-[#F1F5F9] hover:bg-[#EFF5FB] hover:text-[#1D5CA4] disabled:opacity-50 disabled:cursor-not-allowed border border-[#DCE4ED] rounded-lg transition-colors leading-snug"
                 >
                   « {item.label} »
                 </button>
               ))}
             </div>
 
-            <div className="pt-2 border-t border-[#E1E8EF] text-xs text-[#617282] leading-relaxed">
+            <div className="pt-2 border-t border-[#DCE4ED] text-xs text-[#5A6B7C] leading-relaxed">
               Hors périmètre : les questions non commerciales (sport, météo, politique, code, etc.) sont automatiquement refusées.
             </div>
           </aside>
@@ -1396,69 +1396,69 @@ export const AssistantAiView: React.FC<Props> = ({
       {subTab === 'quotas' && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-2">
-              <p className="text-xs font-medium text-[#617282]">Quota IA ({currentPlan.name})</p>
+            <div className="rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs space-y-2">
+              <p className="text-xs font-medium text-[#5A6B7C]">Quota IA ({currentPlan.name})</p>
               <p
                 className="text-2xl font-display font-bold font-mono tabular-nums"
-                style={{ color: quotaExhausted ? '#C34242' : '#218653' }}
+                style={{ color: quotaExhausted ? '#B83737' : '#16794B' }}
               >
                 {quotaStatus.usedToday} / {quotaStatus.dailyLimit} ajd.
               </p>
-              <p className="text-xs text-[#617282]">
+              <p className="text-xs text-[#5A6B7C]">
                 Mois en cours :{' '}
-                <strong className="font-mono text-[#17324D] tabular-nums">
+                <strong className="font-mono text-[#0B1F33] tabular-nums">
                   {quotaStatus.usedThisMonth} / {quotaStatus.monthlyLimit}
                 </strong>{' '}
                 requêtes Gemini
               </p>
             </div>
 
-            <div className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-1">
-              <p className="text-xs font-medium text-[#617282]">Appels économisés (0 crédit IA)</p>
-              <p className="text-2xl font-display font-bold font-mono tabular-nums text-[#218653]">
+            <div className="rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs space-y-1">
+              <p className="text-xs font-medium text-[#5A6B7C]">Appels économisés (0 crédit IA)</p>
+              <p className="text-2xl font-display font-bold font-mono tabular-nums text-[#16794B]">
                 {quotaStatus.savedCalls}
               </p>
-              <p className="text-xs text-[#617282]">
+              <p className="text-xs text-[#5A6B7C]">
                 Bilans, ruptures et requêtes structurées traités sans appeler Gemini
               </p>
             </div>
 
-            <div className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-1">
-              <p className="text-xs font-medium text-[#617282]">Consommation &amp; coût estimé (mois)</p>
-              <p className="text-2xl font-display font-bold font-mono tabular-nums text-[#17324D]">
+            <div className="rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs space-y-1">
+              <p className="text-xs font-medium text-[#5A6B7C]">Consommation &amp; coût estimé (mois)</p>
+              <p className="text-2xl font-display font-bold font-mono tabular-nums text-[#0B1F33]">
                 {monthlyTokenStats.totalCostFCFA.toFixed(1)} F CFA
               </p>
-              <p className="text-xs text-[#617282] font-mono tabular-nums">
+              <p className="text-xs text-[#5A6B7C] font-mono tabular-nums">
                 {monthlyTokenStats.totalTokens.toLocaleString('fr-FR')} jetons Gemini mesurés
               </p>
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#E1E8EF]">
-              <h3 className="text-base font-display font-bold text-[#17324D]">
+          <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#DCE4ED]">
+              <h3 className="text-base font-display font-bold text-[#0B1F33]">
                 Historique d’utilisation de l’IA ({boutique.name})
               </h3>
             </div>
 
             {usageLogs.length === 0 ? (
-              <p className="p-6 text-xs text-[#617282] text-center">
+              <p className="p-6 text-xs text-[#5A6B7C] text-center">
                 Aucune requête IA enregistrée pour le moment.
               </p>
             ) : (
               <>
-                <div className="sm:hidden divide-y divide-[#E1E8EF]">
+                <div className="sm:hidden divide-y divide-[#DCE4ED]">
                   {usageLogs.map((log) => (
                     <div key={log.id} className="p-4 space-y-1">
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-xs font-semibold text-[#172B3A] break-words">
+                        <p className="text-xs font-semibold text-[#0F2336] break-words">
                           {log.queryLabel}
                         </p>
                         <StatusBadge tone={log.creditsUsed > 0 ? 'info' : 'success'}>
                           {log.creditsUsed} cr.
                         </StatusBadge>
                       </div>
-                      <div className="flex items-center justify-between gap-2 text-xs text-[#617282]">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[#5A6B7C]">
                         <span>{log.mode}</span>
                         <span className="font-mono">{log.date}</span>
                       </div>
@@ -1469,7 +1469,7 @@ export const AssistantAiView: React.FC<Props> = ({
                 <div className="hidden sm:block overflow-x-auto">
                   <table className="w-full text-sm text-left">
                     <thead>
-                      <tr className="border-b border-[#E1E8EF] text-xs text-[#617282] bg-[#F4F7FA]">
+                      <tr className="border-b border-[#DCE4ED] text-xs text-[#5A6B7C] bg-[#F1F5F9]">
                         <th className="py-3 px-4 font-semibold">Date</th>
                         <th className="py-3 px-4 font-semibold">Requête</th>
                         <th className="py-3 px-4 font-semibold">Mode d’exécution</th>
@@ -1477,20 +1477,20 @@ export const AssistantAiView: React.FC<Props> = ({
                         <th className="py-3 px-4 text-right font-semibold">Crédits</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E1E8EF]">
+                    <tbody className="divide-y divide-[#DCE4ED]">
                       {usageLogs.map((log) => (
-                        <tr key={log.id} className="hover:bg-[#F4F7FA] transition-colors">
-                          <td className="py-3 px-4 font-mono text-xs text-[#617282] whitespace-nowrap">
+                        <tr key={log.id} className="hover:bg-[#F1F5F9] transition-colors">
+                          <td className="py-3 px-4 font-mono text-xs text-[#5A6B7C] whitespace-nowrap">
                             {log.date}
                           </td>
-                          <td className="py-3 px-4 text-sm text-[#172B3A]">{log.queryLabel}</td>
-                          <td className="py-3 px-4 text-xs text-[#617282]">{log.mode}</td>
-                          <td className="py-3 px-4 text-right font-mono text-xs text-[#617282] whitespace-nowrap">
+                          <td className="py-3 px-4 text-sm text-[#0F2336]">{log.queryLabel}</td>
+                          <td className="py-3 px-4 text-xs text-[#5A6B7C]">{log.mode}</td>
+                          <td className="py-3 px-4 text-right font-mono text-xs text-[#5A6B7C] whitespace-nowrap">
                             {typeof log.totalTokens === 'number' && log.totalTokens > 0
                               ? `${log.totalTokens} tok (${(log.estimatedCostFCFA ?? 0).toFixed(2)} F)`
                               : '—'}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums text-[#17324D]">
+                          <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums text-[#0B1F33]">
                             {log.creditsUsed}
                           </td>
                         </tr>

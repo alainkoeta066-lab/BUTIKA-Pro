@@ -92,14 +92,14 @@ export const OrdersView: React.FC<{
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleCreate}
-        className="order-2 lg:order-1 lg:col-span-4 rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-4"
+        className="order-2 lg:order-1 lg:col-span-4 rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 space-y-4"
       >
-        <h2 className="text-base font-display font-bold text-[#17324D]">
+        <h2 className="text-base font-display font-bold text-[#0B1F33]">
           Nouvelle commande client
         </h2>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+          <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
             Nom du client *
           </label>
           <input
@@ -108,26 +108,26 @@ export const OrdersView: React.FC<{
             value={clientName}
             onChange={(e) => setClientName(e.target.value)}
             placeholder="Ex : Awa Ouédraogo"
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Téléphone</label>
+          <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Téléphone</label>
           <input
             type="text"
             value={clientPhone}
             onChange={(e) => setClientPhone(e.target.value)}
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           />
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Produit</label>
+          <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Produit</label>
           <select
             value={productId}
             onChange={(e) => setProductId(e.target.value)}
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           >
             {products.map((p) => (
               <option key={p.id} value={p.id}>
@@ -139,21 +139,21 @@ export const OrdersView: React.FC<{
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Quantité</label>
+            <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Quantité</label>
             <input
               type="number"
               min={1}
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Paiement</label>
+            <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Paiement</label>
             <select
               value={paymentMethod}
               onChange={(e) => setPaymentMethod(e.target.value as PaymentMethodBF)}
-              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
             >
               {boutique.acceptedPayments.map((m) => (
                 <option key={m} value={m}>
@@ -167,7 +167,7 @@ export const OrdersView: React.FC<{
         <button
           type="submit"
           disabled={isPendingKey('create-order')}
-          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
+          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
         >
           {isPendingKey('create-order') ? (
             <>
@@ -184,7 +184,7 @@ export const OrdersView: React.FC<{
       </form>
 
       <section className="order-1 lg:order-2 lg:col-span-8 space-y-4">
-        <div className="flex items-center gap-1 p-1 bg-white border border-[#E1E8EF] rounded-xl overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-white border border-[#DCE4ED] rounded-xl overflow-x-auto">
           {(['Toutes', 'En attente', 'En préparation', 'Livrée', 'Annulée'] as const).map((st) => (
             <button
               key={st}
@@ -192,8 +192,8 @@ export const OrdersView: React.FC<{
               onClick={() => setFilterStatus(st)}
               className={`px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
                 filterStatus === st
-                  ? 'bg-[#17324D] text-white shadow-xs'
-                  : 'text-[#617282] hover:text-[#17324D] hover:bg-[#F4F7FA]'
+                  ? 'bg-[#0B1F33] text-white shadow-xs'
+                  : 'text-[#5A6B7C] hover:text-[#0B1F33] hover:bg-[#F1F5F9]'
               }`}
             >
               {st}
@@ -202,9 +202,9 @@ export const OrdersView: React.FC<{
         </div>
 
         {visible.length === 0 ? (
-          <div className="rounded-xl border border-[#E1E8EF] bg-white p-8 text-center">
-            <p className="text-sm font-semibold text-[#172B3A]">Aucune commande dans cette catégorie</p>
-            <p className="text-xs text-[#617282] mt-1">
+          <div className="rounded-xl border border-[#DCE4ED] bg-white p-8 text-center">
+            <p className="text-sm font-semibold text-[#0F2336]">Aucune commande dans cette catégorie</p>
+            <p className="text-xs text-[#5A6B7C] mt-1">
               Créez une nouvelle commande ou changez de filtre de statut.
             </p>
           </div>
@@ -215,35 +215,35 @@ export const OrdersView: React.FC<{
               return (
                 <div
                   key={order.id}
-                  className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                 >
                   <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#617282]">
-                      <span className="font-mono font-semibold text-[#17324D]">{order.id}</span>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#5A6B7C]">
+                      <span className="font-mono font-semibold text-[#0B1F33]">{order.id}</span>
                       <span>·</span>
                       <span>{order.createdAt}</span>
                       <span>·</span>
                       <span>{order.paymentMethod}</span>
                       <StatusBadge tone={meta.tone} label={order.status} icon={meta.icon} />
                     </div>
-                    <p className="text-base font-display font-bold text-[#172B3A]">
+                    <p className="text-base font-display font-bold text-[#0F2336]">
                       {order.clientName}{' '}
-                      <span className="text-xs font-mono font-normal text-[#617282]">
+                      <span className="text-xs font-mono font-normal text-[#5A6B7C]">
                         ({order.clientPhone})
                       </span>
                     </p>
-                    <p className="text-xs text-[#617282]">
+                    <p className="text-xs text-[#5A6B7C]">
                       {order.items.map((i) => `${i.quantity} × ${i.productName}`).join(' · ')}
                     </p>
                   </div>
 
                   <div className="flex flex-col sm:items-end gap-2 shrink-0">
-                    <span className="font-mono text-base font-bold text-[#2864A5] tabular-nums">
+                    <span className="font-mono text-base font-bold text-[#1D5CA4] tabular-nums">
                       {formatFCFA(order.total)}
                     </span>
                     <div className="inline-flex items-center gap-2">
                       {isPendingKey(`order-status-${order.id}`) && (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2864A5]">
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D5CA4]">
                           <ValidationSpinner size="xs" />
                           <span>Vérification…</span>
                         </span>
@@ -258,7 +258,7 @@ export const OrdersView: React.FC<{
                           );
                         }}
                         aria-label="Statut de commande"
-                        className="px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] text-[#172B3A] disabled:opacity-60 focus:outline-none focus:border-[#2864A5]"
+                        className="px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] text-[#0F2336] disabled:opacity-60 focus:outline-none focus:border-[#1D5CA4]"
                       >
                         <option value="En attente">En attente</option>
                         <option value="En préparation">En préparation</option>
@@ -344,43 +344,43 @@ export const ClientsView: React.FC<{
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleAdd}
-        className="lg:col-span-4 rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-4"
+        className="lg:col-span-4 rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 space-y-4"
       >
-        <h2 className="text-base font-display font-bold text-[#17324D]">Ajouter un client</h2>
+        <h2 className="text-base font-display font-bold text-[#0B1F33]">Ajouter un client</h2>
         <div>
-          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Nom complet *</label>
+          <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Nom complet *</label>
           <input
             type="text"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           />
         </div>
         <div>
-          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Téléphone</label>
+          <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Téléphone</label>
           <input
             type="text"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           />
         </div>
         <div>
-          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+          <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
             Ville / Quartier
           </label>
           <input
             type="text"
             value={city}
             onChange={(e) => setCity(e.target.value)}
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           />
         </div>
         <button
           type="submit"
           disabled={isPendingKey('add-client')}
-          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
+          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
         >
           {isPendingKey('add-client') ? (
             <>
@@ -402,30 +402,30 @@ export const ClientsView: React.FC<{
           className="rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3"
           style={
             debtsSummary.totalDebt > 0
-              ? { backgroundColor: '#FDF7EC', borderColor: '#EDD4A2', color: '#172B3A' }
-              : { backgroundColor: '#EDF8F2', borderColor: '#BCE3CE', color: '#172B3A' }
+              ? { backgroundColor: '#FCF6EA', borderColor: '#EAD3A1', color: '#0F2336' }
+              : { backgroundColor: '#ECF7F1', borderColor: '#B6DFCA', color: '#0F2336' }
           }
         >
           <div className="flex items-start gap-2.5">
             {debtsSummary.totalDebt > 0 ? (
-              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" style={{ color: '#B7791F' }} />
+              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" style={{ color: '#A67617' }} />
             ) : (
-              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" style={{ color: '#218653' }} />
+              <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" style={{ color: '#16794B' }} />
             )}
             <div>
               <p
                 className="text-xs font-semibold"
-                style={{ color: debtsSummary.totalDebt > 0 ? '#B7791F' : '#218653' }}
+                style={{ color: debtsSummary.totalDebt > 0 ? '#A67617' : '#16794B' }}
               >
                 Total crédits clients à encaisser
               </p>
-              <p className="text-xl font-display font-bold font-mono tabular-nums mt-0.5 text-[#172B3A]">
+              <p className="text-xl font-display font-bold font-mono tabular-nums mt-0.5 text-[#0F2336]">
                 {formatFCFA(debtsSummary.totalDebt)}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
-            <span className="text-xs font-semibold text-[#172B3A]">
+            <span className="text-xs font-semibold text-[#0F2336]">
               {debtsSummary.debtors.length} client(s) débiteur(s)
             </span>
             <button
@@ -434,8 +434,8 @@ export const ClientsView: React.FC<{
               className="px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg border transition-colors"
               style={
                 onlyDebtors
-                  ? { backgroundColor: '#17324D', color: '#FFFFFF', borderColor: '#17324D' }
-                  : { backgroundColor: '#FFFFFF', color: '#17324D', borderColor: '#E1E8EF' }
+                  ? { backgroundColor: '#0B1F33', color: '#FFFFFF', borderColor: '#0B1F33' }
+                  : { backgroundColor: '#FFFFFF', color: '#0B1F33', borderColor: '#DCE4ED' }
               }
             >
               {onlyDebtors ? 'Voir tous les clients' : 'Filtrer avec crédit dû'}
@@ -444,26 +444,26 @@ export const ClientsView: React.FC<{
         </div>
 
         <div className="relative max-w-md">
-          <Search className="w-4 h-4 text-[#617282] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#5A6B7C] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Rechercher un client par nom, téléphone ou ville…"
-            className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] placeholder:text-[#617282] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] placeholder:text-[#5A6B7C] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           />
         </div>
 
-        <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
+        <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden">
           {filtered.length === 0 ? (
-            <p className="p-6 text-center text-xs text-[#617282]">
+            <p className="p-6 text-center text-xs text-[#5A6B7C]">
               {onlyDebtors
                 ? 'Aucun client avec un crédit en cours.'
                 : 'Aucun client enregistré pour le moment.'}
             </p>
           ) : (
             <>
-              <div className="sm:hidden divide-y divide-[#E1E8EF]">
+              <div className="sm:hidden divide-y divide-[#DCE4ED]">
                 {filtered.map((c) => {
                   const debt = c.creditBalance ?? 0;
                   const isRepaying = repayingClientId === c.id;
@@ -471,17 +471,17 @@ export const ClientsView: React.FC<{
                     <div key={c.id} className="p-4 space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-[#172B3A] break-words">
+                          <p className="text-sm font-semibold text-[#0F2336] break-words">
                             {c.name}
                           </p>
-                          <p className="text-xs font-mono text-[#617282]">{c.phone}</p>
+                          <p className="text-xs font-mono text-[#5A6B7C]">{c.phone}</p>
                         </div>
-                        <span className="font-mono text-sm font-bold tabular-nums text-[#172B3A] shrink-0">
+                        <span className="font-mono text-sm font-bold tabular-nums text-[#0F2336] shrink-0">
                           {formatFCFA(c.totalSpent)}
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="text-[#617282]">
+                        <span className="text-[#5A6B7C]">
                           {c.city} · {c.ordersCount} achat{c.ordersCount > 1 ? 's' : ''}
                         </span>
                         {debt > 0 ? (
@@ -504,14 +504,14 @@ export const ClientsView: React.FC<{
                               max={debt}
                               value={repayAmount}
                               onChange={(e) => setRepayAmount(e.target.value)}
-                              className="flex-1 min-w-0 px-3 py-2 min-h-[44px] text-xs font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
+                              className="flex-1 min-w-0 px-3 py-2 min-h-[44px] text-xs font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336]"
                             />
                             <button
                               type="button"
                               disabled={isPending}
                               onClick={() => confirmRepayment(c.id)}
                               className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-lg disabled:opacity-75"
-                              style={{ backgroundColor: '#218653', color: '#FFFFFF' }}
+                              style={{ backgroundColor: '#16794B', color: '#FFFFFF' }}
                             >
                               {isPendingKey(`repay-${c.id}`) ? (
                                 <>
@@ -526,7 +526,7 @@ export const ClientsView: React.FC<{
                               type="button"
                               disabled={isPending}
                               onClick={() => setRepayingClientId(null)}
-                              className="px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg border border-[#E1E8EF] text-[#172B3A] bg-white disabled:opacity-40"
+                              className="px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg border border-[#DCE4ED] text-[#0F2336] bg-white disabled:opacity-40"
                             >
                               Annuler
                             </button>
@@ -537,9 +537,9 @@ export const ClientsView: React.FC<{
                             onClick={() => startRepayment(c)}
                             className="w-full py-2 min-h-[44px] text-xs font-semibold rounded-lg border"
                             style={{
-                              backgroundColor: '#EDF8F2',
-                              borderColor: '#BCE3CE',
-                              color: '#218653',
+                              backgroundColor: '#ECF7F1',
+                              borderColor: '#B6DFCA',
+                              color: '#16794B',
                             }}
                           >
                             Encaisser un remboursement
@@ -553,7 +553,7 @@ export const ClientsView: React.FC<{
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
-                    <tr className="border-b border-[#E1E8EF] text-xs font-semibold text-[#617282] bg-[#F4F7FA]">
+                    <tr className="border-b border-[#DCE4ED] text-xs font-semibold text-[#5A6B7C] bg-[#F1F5F9]">
                       <th className="py-3 px-4">Client</th>
                       <th className="py-3 px-4">Téléphone</th>
                       <th className="py-3 px-4">Localisation</th>
@@ -563,26 +563,26 @@ export const ClientsView: React.FC<{
                       <th className="py-3 px-4 text-right">Remboursement</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E1E8EF]">
+                  <tbody className="divide-y divide-[#DCE4ED]">
                     {filtered.map((c) => {
                       const debt = c.creditBalance ?? 0;
                       const isRepaying = repayingClientId === c.id;
                       return (
-                        <tr key={c.id} className="hover:bg-[#F4F7FA]">
-                          <td className="py-3 px-4 font-semibold text-[#172B3A]">{c.name}</td>
-                          <td className="py-3 px-4 font-mono text-xs text-[#617282] whitespace-nowrap">
+                        <tr key={c.id} className="hover:bg-[#F1F5F9]">
+                          <td className="py-3 px-4 font-semibold text-[#0F2336]">{c.name}</td>
+                          <td className="py-3 px-4 font-mono text-xs text-[#5A6B7C] whitespace-nowrap">
                             {c.phone}
                           </td>
-                          <td className="py-3 px-4 text-xs text-[#617282]">{c.city}</td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[#172B3A]">
+                          <td className="py-3 px-4 text-xs text-[#5A6B7C]">{c.city}</td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-[#0F2336]">
                             {c.ordersCount}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#172B3A] whitespace-nowrap">
+                          <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0F2336] whitespace-nowrap">
                             {formatFCFA(c.totalSpent)}
                           </td>
                           <td
                             className="py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap"
-                            style={{ color: debt > 0 ? '#C34242' : '#218653' }}
+                            style={{ color: debt > 0 ? '#B83737' : '#16794B' }}
                           >
                             {debt > 0 ? formatFCFA(debt) : '0 F CFA'}
                           </td>
@@ -596,7 +596,7 @@ export const ClientsView: React.FC<{
                                     max={debt}
                                     value={repayAmount}
                                     onChange={(e) => setRepayAmount(e.target.value)}
-                                    className="w-24 px-2.5 py-1.5 min-h-[36px] text-xs font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
+                                    className="w-24 px-2.5 py-1.5 min-h-[36px] text-xs font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336]"
                                   />
                                   <button
                                     type="button"
@@ -604,7 +604,7 @@ export const ClientsView: React.FC<{
                                     onClick={() => confirmRepayment(c.id)}
                                     aria-label="Confirmer l'encaissement"
                                     className="p-2 min-w-[36px] min-h-[36px] rounded-lg inline-flex items-center justify-center disabled:opacity-75"
-                                    style={{ backgroundColor: '#218653', color: '#FFFFFF' }}
+                                    style={{ backgroundColor: '#16794B', color: '#FFFFFF' }}
                                   >
                                     {isPendingKey(`repay-${c.id}`) ? (
                                       <ValidationSpinner size="xs" />
@@ -619,9 +619,9 @@ export const ClientsView: React.FC<{
                                   onClick={() => startRepayment(c)}
                                   className="px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg border"
                                   style={{
-                                    backgroundColor: '#EDF8F2',
-                                    borderColor: '#BCE3CE',
-                                    color: '#218653',
+                                    backgroundColor: '#ECF7F1',
+                                    borderColor: '#B6DFCA',
+                                    color: '#16794B',
                                   }}
                                 >
                                   Encaisser
@@ -676,28 +676,28 @@ export const ExpensesView: React.FC<{
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-4 rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-4"
+        className="lg:col-span-4 rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 space-y-4"
       >
-        <h2 className="text-base font-display font-bold text-[#17324D]">
+        <h2 className="text-base font-display font-bold text-[#0B1F33]">
           Enregistrer une dépense
         </h2>
         <div>
-          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Libellé *</label>
+          <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Libellé *</label>
           <input
             type="text"
             required
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Ex : Facture SONABEL, transport…"
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           />
         </div>
         <div>
-          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Catégorie</label>
+          <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Catégorie</label>
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           >
             <option value="Transport & Livraison">Transport &amp; Livraison</option>
             <option value="Loyer & Charges">Loyer &amp; Charges</option>
@@ -707,7 +707,7 @@ export const ExpensesView: React.FC<{
           </select>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+          <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
             Montant (F CFA)
           </label>
           <input
@@ -716,13 +716,13 @@ export const ExpensesView: React.FC<{
             step={500}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           />
         </div>
         <button
           type="submit"
           disabled={isPendingKey('add-expense')}
-          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
+          className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
         >
           {isPendingKey('add-expense') ? (
             <>
@@ -738,32 +738,32 @@ export const ExpensesView: React.FC<{
         </button>
       </form>
 
-      <section className="lg:col-span-8 rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E1E8EF] flex items-center justify-between gap-2">
-          <h2 className="text-base font-display font-bold text-[#17324D]">
+      <section className="lg:col-span-8 rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#DCE4ED] flex items-center justify-between gap-2">
+          <h2 className="text-base font-display font-bold text-[#0B1F33]">
             Journal des dépenses
           </h2>
-          <span className="font-mono text-sm font-bold text-[#C34242] tabular-nums">
+          <span className="font-mono text-sm font-bold text-[#B83737] tabular-nums">
             Total : {formatFCFA(totalExpenses)}
           </span>
         </div>
 
         {expenses.length === 0 ? (
-          <p className="p-6 text-center text-xs text-[#617282]">
+          <p className="p-6 text-center text-xs text-[#5A6B7C]">
             Aucune dépense enregistrée pour le moment.
           </p>
         ) : (
           <>
-            <div className="sm:hidden divide-y divide-[#E1E8EF]">
+            <div className="sm:hidden divide-y divide-[#DCE4ED]">
               {expenses.map((exp) => (
                 <div key={exp.id} className="p-4 flex items-start justify-between gap-3">
                   <div className="min-w-0 space-y-0.5">
-                    <p className="text-sm font-semibold text-[#172B3A] break-words">{exp.label}</p>
-                    <p className="text-xs text-[#617282]">
+                    <p className="text-sm font-semibold text-[#0F2336] break-words">{exp.label}</p>
+                    <p className="text-xs text-[#5A6B7C]">
                       {exp.date} · {exp.category}
                     </p>
                   </div>
-                  <span className="font-mono text-sm font-bold tabular-nums text-[#C34242] shrink-0">
+                  <span className="font-mono text-sm font-bold tabular-nums text-[#B83737] shrink-0">
                     -{formatFCFA(exp.amount)}
                   </span>
                 </div>
@@ -773,22 +773,22 @@ export const ExpensesView: React.FC<{
             <div className="hidden sm:block overflow-x-auto">
               <table className="w-full text-sm text-left">
                 <thead>
-                  <tr className="border-b border-[#E1E8EF] text-xs font-semibold text-[#617282] bg-[#F4F7FA]">
+                  <tr className="border-b border-[#DCE4ED] text-xs font-semibold text-[#5A6B7C] bg-[#F1F5F9]">
                     <th className="py-3 px-4">Date</th>
                     <th className="py-3 px-4">Libellé</th>
                     <th className="py-3 px-4">Catégorie</th>
                     <th className="py-3 px-4 text-right">Montant</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E1E8EF]">
+                <tbody className="divide-y divide-[#DCE4ED]">
                   {expenses.map((exp) => (
-                    <tr key={exp.id} className="hover:bg-[#F4F7FA]">
-                      <td className="py-3 px-4 font-mono text-xs text-[#617282] whitespace-nowrap">
+                    <tr key={exp.id} className="hover:bg-[#F1F5F9]">
+                      <td className="py-3 px-4 font-mono text-xs text-[#5A6B7C] whitespace-nowrap">
                         {exp.date}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-[#172B3A]">{exp.label}</td>
-                      <td className="py-3 px-4 text-xs text-[#617282]">{exp.category}</td>
-                      <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#C34242] whitespace-nowrap">
+                      <td className="py-3 px-4 font-semibold text-[#0F2336]">{exp.label}</td>
+                      <td className="py-3 px-4 text-xs text-[#5A6B7C]">{exp.category}</td>
+                      <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#B83737] whitespace-nowrap">
                         -{formatFCFA(exp.amount)}
                       </td>
                     </tr>

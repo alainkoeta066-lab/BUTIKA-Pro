@@ -17,34 +17,34 @@ const TONE_STYLES: Record<
   { backgroundColor: string; borderColor: string; color: string }
 > = {
   neutral: {
-    backgroundColor: '#F4F7FA',
-    borderColor: '#E1E8EF',
-    color: '#172B3A',
+    backgroundColor: '#F1F5F9',
+    borderColor: '#DCE4ED',
+    color: '#0F2336',
   },
   info: {
-    backgroundColor: '#EEF5FC',
-    borderColor: '#C4D9EE',
-    color: '#17324D',
+    backgroundColor: '#EDF4FC',
+    borderColor: '#C1D7EE',
+    color: '#0B1F33',
   },
   teal: {
-    backgroundColor: '#EBF7F7',
-    borderColor: '#B5E0E1',
-    color: '#087E83',
+    backgroundColor: '#EAF6F6',
+    borderColor: '#B2DBDC',
+    color: '#0C6F73',
   },
   success: {
-    backgroundColor: '#EDF8F2',
-    borderColor: '#BCE3CE',
-    color: '#218653',
+    backgroundColor: '#ECF7F1',
+    borderColor: '#B6DFCA',
+    color: '#16794B',
   },
   warning: {
-    backgroundColor: '#FDF7EC',
-    borderColor: '#EDD4A2',
-    color: '#B7791F',
+    backgroundColor: '#FCF6EA',
+    borderColor: '#EAD3A1',
+    color: '#A67617',
   },
   danger: {
     backgroundColor: '#FDF1F1',
-    borderColor: '#EFC2C2',
-    color: '#C34242',
+    borderColor: '#ECC0C0',
+    color: '#B83737',
   },
 };
 
@@ -262,15 +262,15 @@ export const TrustSyncBanner: React.FC<TrustSyncBannerProps> = ({
       className="rounded-xl border px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
       style={{
         backgroundColor: '#FFFFFF',
-        borderColor: '#E1E8EF',
-        color: '#172B3A',
+        borderColor: '#DCE4ED',
+        color: '#0F2336',
       }}
     >
       <div className="flex items-center gap-2 min-w-0">
-        <HardDrive className="w-4 h-4 shrink-0" style={{ color: '#087E83' }} />
+        <HardDrive className="w-4 h-4 shrink-0" style={{ color: '#16794B' }} />
         <span>
-          <strong style={{ color: '#17324D' }}>Enregistrement local actif :</strong> vos saisies
-          sont conservées sur ce téléphone, même sans connexion.
+          <strong style={{ color: '#0B1F33' }}>Coffre local sécurisé :</strong> vos opérations sont
+          enregistrées hors ligne sur cet appareil.
         </span>
       </div>
       {onOpenSettings && (
@@ -278,9 +278,9 @@ export const TrustSyncBanner: React.FC<TrustSyncBannerProps> = ({
           type="button"
           onClick={onOpenSettings}
           className="text-xs font-semibold hover:underline shrink-0"
-          style={{ color: '#2864A5' }}
+          style={{ color: '#1D5CA4' }}
         >
-          Sauvegarde Cloud
+          Sauvegarde (.boutika)
         </button>
       )}
     </div>

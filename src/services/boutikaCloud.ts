@@ -72,8 +72,11 @@ import type {
   BoutiqueMemoryEntry,
   BoutiqueProfile,
   PaymentMethodBF,
+  PaymentSettingsHistoryEntry,
+  PaymentSettingsRecord,
   PlanId,
   PlatformPaymentRecord,
+  PublicPaymentConfig,
   SaleLineItem,
   StockMovement,
   SubscriptionPayment,
@@ -86,6 +89,12 @@ import type {
   SupportThreadSummary,
   UnsupportedQuestionEntry,
 } from '../types/boutika';
+import {
+  areBothOperatorsConfigured,
+  createEmptyPaymentSettings,
+  extractPublicPaymentConfig,
+  validateBfMobileMoneyNumber,
+} from '../utils/billingStateMachine';
 
 export function isSuperAdminEmail(email?: string | null): boolean {
   return typeof email === 'string' && email.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
@@ -929,6 +938,7 @@ export async function findExistingMerchantBoutiqueId(ownerUid: string): Promise<
 
 export interface AdminCloudState {
   loading: boolean;
+  error?: string | null;
   merchants: AdminMerchantRecord[];
   platformPayments: PlatformPaymentRecord[];
   unsupportedQuestions: UnsupportedQuestionEntry[];
@@ -1208,30 +1218,59 @@ export function subscribeMerchantCloudData(
 export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => void): Unsubscribe {
   const current: AdminCloudState = {
     loading: true,
+    error: null,
     merchants: [],
     platformPayments: [],
     unsupportedQuestions: [],
     plans: null,
     platformSettings: null,
   };
+  const errorsBySource: Record<string, string> = {};
 
   const emit = () => {
+    const messages = Object.values(errorsBySource);
+    current.error = messages.length > 0 ? messages.join(' · ') : null;
     onUpdate({ ...current });
+  };
+
+  const clearListenerError = (sourceKey: string) => {
+    if (sourceKey in errorsBySource) {
+      delete errorsBySource[sourceKey];
+    }
+  };
+
+  const reportListenerError = (
+    sourceKey: string,
+    label: string,
+    err: unknown,
+    operationType: OperationType,
+    path: string,
+  ) => {
+    try {
+      handleFirestoreError(err, operationType, path);
+    } catch {
+      // Journalisé de manière structurée sans exception non interceptée dans onSnapshot
+    }
+    errorsBySource[sourceKey] = `${label} : ${formatAuthErrorFr(err)}`;
+    current.loading = false;
+    emit();
   };
 
   const unsubBoutiques = onSnapshot(
     query(collection(db, 'boutiques'), orderBy('updatedAt', 'desc')),
     (snap) => {
+      clearListenerError('boutiques');
       current.merchants = snap.docs.map((d) => mapDocToBoutique(d.data()).merchantRecord);
       current.loading = false;
       emit();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'boutiques'),
+    (err) => reportListenerError('boutiques', 'Boutiques', err, OperationType.LIST, 'boutiques'),
   );
 
   const unsubPayments = onSnapshot(
     query(collection(db, 'adminPayments'), orderBy('createdAt', 'desc')),
     (snap) => {
+      clearListenerError('adminPayments');
       current.platformPayments = snap.docs.map((d) => {
         const data = d.data();
         const providerRaw = asString(data.provider, 'Orange Money');
@@ -1270,12 +1309,14 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
       });
       emit();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'adminPayments'),
+    (err) =>
+      reportListenerError('adminPayments', 'Paiements', err, OperationType.LIST, 'adminPayments'),
   );
 
   const unsubUnsupported = onSnapshot(
     query(collection(db, 'unsupportedQuestions'), orderBy('createdAt', 'desc'), limit(50)),
     (snap) => {
+      clearListenerError('unsupportedQuestions');
       current.unsupportedQuestions = snap.docs.map((d) => {
         const data = d.data();
         const bName = asString(data.boutiqueName, 'Boutique');
@@ -1292,12 +1333,20 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
       });
       emit();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'unsupportedQuestions'),
+    (err) =>
+      reportListenerError(
+        'unsupportedQuestions',
+        'Questions non reconnues',
+        err,
+        OperationType.LIST,
+        'unsupportedQuestions',
+      ),
   );
 
   const unsubConfig = onSnapshot(
     doc(db, 'platformConfig', 'settings'),
     (snap) => {
+      clearListenerError('platformConfig');
       if (snap.exists()) {
         const data = snap.data();
         if (Array.isArray(data.plans)) {
@@ -1306,10 +1355,17 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
         if (typeof data.platformSettings === 'object' && data.platformSettings !== null) {
           current.platformSettings = data.platformSettings as AiPlatformSettings;
         }
-        emit();
       }
+      emit();
     },
-    (err) => handleFirestoreError(err, OperationType.GET, 'platformConfig/settings'),
+    (err) =>
+      reportListenerError(
+        'platformConfig',
+        'Configuration plateforme',
+        err,
+        OperationType.GET,
+        'platformConfig/settings',
+      ),
   );
 
   return () => {
@@ -1616,6 +1672,7 @@ export function subscribePublicPlatformConfig(
     plans: SubscriptionPlan[] | null;
     platformSettings: AiPlatformSettings | null;
     release?: AppReleaseInfo | null;
+    paymentOperators?: PublicPaymentConfig | null;
   }) => void,
 ): Unsubscribe {
   let publicLoaded = false;
@@ -1647,9 +1704,11 @@ export function subscribePublicPlatformConfig(
       const latestAppVersion = asString(data.latestAppVersion).trim();
       const apkDownloadUrl = asString(data.apkDownloadUrl).trim();
       const releaseNotes = asString(data.releaseNotes).trim();
+      const parsedOperators = parsePublicPaymentOperators(data.paymentOperators);
       onUpdate({
         plans: Array.isArray(data.plans) ? (data.plans as SubscriptionPlan[]) : null,
         platformSettings: null,
+        ...(parsedOperators ? { paymentOperators: parsedOperators } : {}),
         ...(latestAppVersion
           ? {
               release: {
@@ -1715,6 +1774,16 @@ export async function saveCloudPlatformConfig(
     }
   }
 
+  let existingPaymentOperators: PublicPaymentConfig | null = null;
+  try {
+    const publicSnap = await getDoc(doc(db, 'platformConfig', 'public'));
+    if (publicSnap.exists()) {
+      existingPaymentOperators = parsePublicPaymentOperators(publicSnap.data().paymentOperators);
+    }
+  } catch {
+    // Non bloquant : la sauvegarde principale continue
+  }
+
   const batch = writeBatch(db);
   batch.set(doc(db, 'platformConfig', 'settings'), {
     plans: sanitizedPlans,
@@ -1727,6 +1796,7 @@ export async function saveCloudPlatformConfig(
     latestAppVersion,
     apkDownloadUrl: safeApkUrl,
     ...(releaseNotes ? { releaseNotes } : {}),
+    ...(existingPaymentOperators ? { paymentOperators: existingPaymentOperators } : {}),
     updatedByUid: userUid,
     updatedAt: serverTimestamp(),
   });
@@ -2840,14 +2910,16 @@ function mapDocToSupportMessage(data: DocumentData): SupportMessage {
 
 export function subscribeAdminSupportThreads(
   onUpdate: (threads: SupportThreadSummary[]) => void,
+  onError?: (err: unknown) => void,
 ): Unsubscribe {
   return onSnapshot(
     query(collection(db, 'supportThreads'), orderBy('updatedAt', 'desc'), limit(120)),
     (snap) => {
       onUpdate(snap.docs.map((d) => mapDocToSupportThread(d.data())));
     },
-    () => {
-      // Ne bloque pas la console si la collection est vide ou en cours d'initialisation
+    (err) => {
+      console.warn('[supportThreads] Erreur listener Admin:', err);
+      onError?.(err);
     },
   );
 }
@@ -3038,4 +3110,316 @@ export async function markSupportThreadRead(params: {
     // Le fil n'existe pas encore ou l'appareil est hors ligne : sans incidence
   }
 }
+
+function maskAdminEmailForHistory(email?: string | null): string {
+  const clean = typeof email === 'string' ? email.trim() : '';
+  const at = clean.indexOf('@');
+  if (at <= 0) return 'admin';
+  const prefix = clean.slice(0, Math.min(2, at));
+  return `${prefix}***${clean.slice(at)}`;
+}
+
+function parseOperatorMap(raw: unknown): {
+  number: string;
+  beneficiaryName: string;
+  active: boolean;
+} {
+  if (!raw || typeof raw !== 'object') {
+    return { number: '', beneficiaryName: '', active: false };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    number: asString(obj.number).trim().slice(0, 32),
+    beneficiaryName: asString(obj.beneficiaryName).trim().slice(0, 120),
+    active: Boolean(obj.active),
+  };
+}
+
+function parsePublicPaymentOperators(raw: unknown): PublicPaymentConfig | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.orangeMoney !== 'object' || typeof obj.moovMoney !== 'object') return null;
+  return {
+    orangeMoney: parseOperatorMap(obj.orangeMoney),
+    moovMoney: parseOperatorMap(obj.moovMoney),
+    paymentSystemActive: Boolean(obj.paymentSystemActive),
+    instructions: asString(obj.instructions).trim().slice(0, 500),
+  };
+}
+
+function formatPaymentSettingsTimestamp(raw: unknown): string {
+  if (!raw) return '';
+  if (typeof raw === 'string') return raw;
+  if (
+    typeof raw === 'object' &&
+    raw !== null &&
+    'toDate' in raw &&
+    typeof (raw as { toDate?: unknown }).toDate === 'function'
+  ) {
+    try {
+      return (raw as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function parsePaymentSettingsDoc(raw: DocumentData): PaymentSettingsRecord {
+  const empty = createEmptyPaymentSettings();
+  return {
+    id: 'current',
+    orangeMoney: parseOperatorMap(raw.orangeMoney),
+    moovMoney: parseOperatorMap(raw.moovMoney),
+    instructions: asString(raw.instructions).trim().slice(0, 500),
+    paymentSystemEnabled: Boolean(raw.paymentSystemEnabled),
+    updatedByUid: asString(raw.updatedByUid).trim(),
+    updatedAt: formatPaymentSettingsTimestamp(raw.updatedAt) || empty.updatedAt,
+  };
+}
+
+/**
+ * Public-safe listener for active Orange Money BF / Moov Money BF reception numbers.
+ * Never returns admin UIDs, history, or unconfigured/inactive numbers.
+ */
+export function subscribePublicPaymentConfig(
+  onUpdate: (config: PublicPaymentConfig | null) => void,
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'paymentSettings', 'public'),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate(null);
+        return;
+      }
+      const data = snap.data();
+      onUpdate({
+        orangeMoney: parseOperatorMap(data.orangeMoney),
+        moovMoney: parseOperatorMap(data.moovMoney),
+        paymentSystemActive: Boolean(data.paymentSystemEnabled),
+        instructions: asString(data.instructions).trim().slice(0, 500),
+      });
+    },
+    () => {
+      // Hors ligne ou non configuré : aucune fuite ni valeur fictive
+    },
+  );
+}
+
+/**
+ * Admin-only real-time listener for full payment reception config and immutable history.
+ */
+export function subscribeAdminPaymentSettings(params: {
+  onSettings: (settings: PaymentSettingsRecord) => void;
+  onHistory: (entries: PaymentSettingsHistoryEntry[]) => void;
+  onError?: (err: unknown) => void;
+}): Unsubscribe {
+  const unsubCurrent = onSnapshot(
+    doc(db, 'paymentSettings', 'current'),
+    (snap) => {
+      if (!snap.exists()) {
+        params.onSettings(createEmptyPaymentSettings());
+        return;
+      }
+      params.onSettings(parsePaymentSettingsDoc(snap.data()));
+    },
+    (err) => {
+      params.onError?.(err);
+    },
+  );
+
+  const historyQuery = query(
+    collection(db, 'paymentSettings', 'current', 'history'),
+    orderBy('createdAt', 'desc'),
+    limit(25),
+  );
+  const unsubHistory = onSnapshot(
+    historyQuery,
+    (snap) => {
+      const items: PaymentSettingsHistoryEntry[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: asString(data.id) || d.id,
+          orangeMoney: parseOperatorMap(data.orangeMoney),
+          moovMoney: parseOperatorMap(data.moovMoney),
+          paymentSystemEnabled: Boolean(data.paymentSystemEnabled),
+          changeSummary: asString(data.changeSummary).trim(),
+          changedByUid: asString(data.changedByUid).trim(),
+          changedByEmailMasked: asString(data.changedByEmailMasked).trim() || 'admin',
+          createdAt: formatPaymentSettingsTimestamp(data.createdAt),
+        };
+      });
+      params.onHistory(items);
+    },
+    (err) => {
+      params.onError?.(err);
+    },
+  );
+
+  return () => {
+    unsubCurrent();
+    unsubHistory();
+  };
+}
+
+/**
+ * Saves Orange Money BF & Moov Money BF reception numbers, publishes only active verified
+ * operators to public config, and appends an immutable history record atomically.
+ * Never allows enabling the payment system until BOTH operators are validly configured.
+ */
+export async function saveCloudPaymentSettings(params: {
+  adminUid: string;
+  adminEmail?: string | null;
+  orangeMoney: { number: string; beneficiaryName: string; active: boolean };
+  moovMoney: { number: string; beneficiaryName: string; active: boolean };
+  instructions: string;
+  paymentSystemEnabled: boolean;
+  previous?: PaymentSettingsRecord | null;
+}): Promise<{ saved: PaymentSettingsRecord; publicConfig: PublicPaymentConfig }> {
+  const { adminUid, adminEmail, instructions, previous } = params;
+
+  const normalizeOp = (
+    label: 'Orange Money BF' | 'Moov Money BF',
+    op: { number: string; beneficiaryName: string; active: boolean },
+  ) => {
+    const rawNum = op.number.trim();
+    let formattedNumber = '';
+    if (rawNum) {
+      const check = validateBfMobileMoneyNumber(rawNum);
+      if (!check.ok) {
+        throw new Error(`${label} : ${check.error}`);
+      }
+      formattedNumber = check.display;
+    }
+    return {
+      number: formattedNumber,
+      beneficiaryName: op.beneficiaryName.trim().slice(0, 120),
+      active: Boolean(formattedNumber) && Boolean(op.active),
+    };
+  };
+
+  const orangeClean = normalizeOp('Orange Money BF', params.orangeMoney);
+  const moovClean = normalizeOp('Moov Money BF', params.moovMoney);
+  const instructionsClean = instructions.trim().slice(0, 500);
+
+  const readiness = areBothOperatorsConfigured({
+    orangeMoney: orangeClean,
+    moovMoney: moovClean,
+  });
+
+  if (params.paymentSystemEnabled && !readiness.ready) {
+    throw new Error(
+      `Configuration incomplète : les deux opérateurs (Orange Money BF et Moov Money BF) doivent être renseignés avant d’activer le système de paiement (manquant : ${readiness.missingOperators.join(', ')}).`,
+    );
+  }
+  if (params.paymentSystemEnabled && !orangeClean.active && !moovClean.active) {
+    throw new Error(
+      'Activez au moins un des deux opérateurs (Orange Money BF ou Moov Money BF) pour ouvrir les paiements.',
+    );
+  }
+
+  const effectiveEnabled = Boolean(
+    params.paymentSystemEnabled && readiness.ready && (orangeClean.active || moovClean.active),
+  );
+
+  const draftRecord: PaymentSettingsRecord = {
+    id: 'current',
+    orangeMoney: orangeClean,
+    moovMoney: moovClean,
+    instructions: instructionsClean,
+    paymentSystemEnabled: effectiveEnabled,
+    updatedByUid: adminUid,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const publicConfig = extractPublicPaymentConfig(draftRecord);
+
+  const changes: string[] = [];
+  if (
+    previous?.orangeMoney.number !== orangeClean.number ||
+    previous?.orangeMoney.active !== orangeClean.active ||
+    previous?.orangeMoney.beneficiaryName !== orangeClean.beneficiaryName
+  ) {
+    changes.push(
+      `Orange Money BF : ${orangeClean.number || 'vide'} (${orangeClean.active ? 'actif' : 'inactif'})`,
+    );
+  }
+  if (
+    previous?.moovMoney.number !== moovClean.number ||
+    previous?.moovMoney.active !== moovClean.active ||
+    previous?.moovMoney.beneficiaryName !== moovClean.beneficiaryName
+  ) {
+    changes.push(
+      `Moov Money BF : ${moovClean.number || 'vide'} (${moovClean.active ? 'actif' : 'inactif'})`,
+    );
+  }
+  if (previous?.paymentSystemEnabled !== effectiveEnabled) {
+    changes.push(effectiveEnabled ? 'Système de paiement activé' : 'Système de paiement désactivé');
+  }
+  if (previous?.instructions !== instructionsClean) {
+    changes.push('Instructions de paiement mises à jour');
+  }
+  const changeSummary = (changes.join(' · ') || 'Configuration de paiement enregistrée').slice(
+    0,
+    300,
+  );
+
+  const historyId = sanitizeId(`PSET-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, `PSET-${Date.now()}`);
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'paymentSettings', 'current'), {
+    id: 'current',
+    orangeMoney: orangeClean,
+    moovMoney: moovClean,
+    instructions: instructionsClean,
+    paymentSystemEnabled: effectiveEnabled,
+    updatedByUid: adminUid,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'paymentSettings', 'public'), {
+    id: 'public',
+    orangeMoney: publicConfig.orangeMoney,
+    moovMoney: publicConfig.moovMoney,
+    instructions: publicConfig.instructions ?? '',
+    paymentSystemEnabled: publicConfig.paymentSystemActive,
+    updatedByUid: adminUid,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'paymentSettings', 'current', 'history', historyId), {
+    id: historyId,
+    orangeMoney: orangeClean,
+    moovMoney: moovClean,
+    paymentSystemEnabled: effectiveEnabled,
+    changeSummary,
+    changedByUid: adminUid,
+    changedByEmailMasked: maskAdminEmailForHistory(adminEmail),
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    const publicPlatformSnap = await getDoc(doc(db, 'platformConfig', 'public'));
+    if (publicPlatformSnap.exists()) {
+      batch.update(doc(db, 'platformConfig', 'public'), {
+        paymentOperators: {
+          orangeMoney: publicConfig.orangeMoney,
+          moovMoney: publicConfig.moovMoney,
+          paymentSystemActive: publicConfig.paymentSystemActive,
+          instructions: publicConfig.instructions ?? '',
+        },
+        updatedByUid: adminUid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // Non bloquant : paymentSettings/public reste la source active
+  }
+
+  try {
+    await batch.commit();
+    return { saved: draftRecord, publicConfig };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'paymentSettings/current');
+  }
+}
+
 

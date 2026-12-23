@@ -34,52 +34,55 @@
 
 :root {
   color-scheme: light only;
-  /* Palette officielle BOUTIKA-GESTION — Confiance claire */
-  --btk-navy: #17324D;
-  --btk-navy-hover: #10253A;
-  --btk-navy-soft: #1E3F61;
-  --btk-blue: #2864A5;
-  --btk-blue-hover: #205288;
-  --btk-teal: #087E83;
-  --btk-teal-hover: #06666A;
+  /* Palette FinTech BOUTIKA-GESTION — Banque & Confiance */
+  --btk-navy: #0B1F33;
+  --btk-navy-hover: #081726;
+  --btk-navy-soft: #132E4A;
+  --btk-blue: #1D5CA4;
+  --btk-blue-hover: #164984;
+  --btk-teal: #0C6F73;
+  --btk-teal-hover: #09585B;
+  --btk-gold: #B98E2F;
+  --btk-gold-soft: #FBF6E9;
+  --btk-gold-border: #E8D5A7;
 
-  --btk-bg: #F4F7FA;
+  --btk-bg: #F1F5F9;
   --btk-surface: #FFFFFF;
-  --btk-surface-subtle: #F8FAFC;
-  --btk-text: #172B3A;
-  --btk-text-muted: #617282;
-  --btk-border: #E1E8EF;
+  --btk-surface-subtle: #F7F9FC;
+  --btk-text: #0F2336;
+  --btk-text-muted: #5A6B7C;
+  --btk-border: #DCE4ED;
 
-  --btk-success: #218653;
-  --btk-success-bg: #EDF8F2;
-  --btk-success-border: #BCE3CE;
+  --btk-success: #16794B;
+  --btk-success-bg: #ECF7F1;
+  --btk-success-border: #B6DFCA;
 
-  --btk-warning: #B7791F;
-  --btk-warning-bg: #FDF7EC;
-  --btk-warning-border: #EDD4A2;
+  --btk-warning: #A67617;
+  --btk-warning-bg: #FCF6EA;
+  --btk-warning-border: #EAD3A1;
 
-  --btk-danger: #C34242;
+  --btk-danger: #B83737;
   --btk-danger-bg: #FDF1F1;
-  --btk-danger-border: #EFC2C2;
+  --btk-danger-border: #ECC0C0;
 
-  --btk-info-bg: #EEF5FC;
-  --btk-info-border: #C4D9EE;
+  --btk-info-bg: #EDF4FC;
+  --btk-info-border: #C1D7EE;
 
-  --btk-teal-bg: #EBF7F7;
-  --btk-teal-border: #B5E0E1;
+  --btk-teal-bg: #EAF6F6;
+  --btk-teal-border: #B2DBDC;
 
   --btk-radius-card: 12px;
   --btk-radius-control: 10px;
-  --btk-shadow-card: 0 1px 2px rgba(23, 50, 77, 0.05);
-  --btk-shadow-pop: 0 8px 24px rgba(23, 50, 77, 0.12);
+  --btk-shadow-card: 0 1px 2px rgba(11, 31, 51, 0.04), 0 4px 12px rgba(11, 31, 51, 0.025);
+  --btk-shadow-pop: 0 10px 28px rgba(11, 31, 51, 0.14);
 
   /* Compatibilité tokens historiques */
-  --boutika-navy: #17324D;
-  --boutika-navy-soft: #1E3F61;
-  --boutika-electric: #2864A5;
-  --boutika-electric-hover: #205288;
-  --boutika-gold: #B7791F;
-  --boutika-green: #218653;
+  --boutika-navy: #0B1F33;
+  --boutika-navy-soft: #132E4A;
+  --boutika-electric: #1D5CA4;
+  --boutika-electric-hover: #164984;
+  --boutika-gold: #B98E2F;
+  --boutika-green: #16794B;
 
   --font-display: "Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, Roboto, sans-serif;
   --font-editorial: "Plus Jakarta Sans", Georgia, "Times New Roman", serif;

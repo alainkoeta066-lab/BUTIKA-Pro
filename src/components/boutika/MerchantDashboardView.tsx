@@ -198,8 +198,8 @@ export const MerchantDashboardView: React.FC<Props> = ({
           aria-label="Compte à rebours essai gratuit"
           className="rounded-xl border p-5 sm:p-6 space-y-4 shadow-xs"
           style={{
-            backgroundColor: '#17324D',
-            borderColor: '#2864A5',
+            backgroundColor: '#0B1F33',
+            borderColor: '#1D5CA4',
             color: '#FFFFFF',
           }}
         >
@@ -207,12 +207,12 @@ export const MerchantDashboardView: React.FC<Props> = ({
             <div className="flex items-start gap-3.5 min-w-0">
               <div
                 className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: '#2864A5', color: '#FFFFFF' }}
+                style={{ backgroundColor: '#1D5CA4', color: '#FFFFFF' }}
               >
                 <Clock className="w-5 h-5" />
               </div>
               <div className="space-y-2 min-w-0">
-                <p className="text-xs font-semibold" style={{ color: '#A5D6E8' }}>
+                <p className="text-xs font-semibold" style={{ color: '#DFBE6D' }}>
                   Essai gratuit (48h max) · Fin le{' '}
                   <span className="font-mono tabular-nums">
                     {formatSubscriptionDateTime(trialExpirationDate)}
@@ -237,7 +237,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                         <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
                           {padTime(trialCountdown.days)}
                         </span>
-                        <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                        <span className="text-xs font-sans font-medium" style={{ color: '#B8CBE0' }}>
                           j
                         </span>
                       </div>
@@ -246,7 +246,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                       <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
                         {padTime(trialCountdown.hours)}
                       </span>
-                      <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                      <span className="text-xs font-sans font-medium" style={{ color: '#B8CBE0' }}>
                         h
                       </span>
                     </div>
@@ -254,22 +254,22 @@ export const MerchantDashboardView: React.FC<Props> = ({
                       <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
                         {padTime(trialCountdown.minutes)}
                       </span>
-                      <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                      <span className="text-xs font-sans font-medium" style={{ color: '#B8CBE0' }}>
                         min
                       </span>
                     </div>
                     <div className="flex items-baseline gap-1">
-                      <span className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: '#5EC9CD' }}>
+                      <span className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: '#DFBE6D' }}>
                         {padTime(trialCountdown.seconds)}
                       </span>
-                      <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                      <span className="text-xs font-sans font-medium" style={{ color: '#B8CBE0' }}>
                         s
                       </span>
                     </div>
                   </div>
                 )}
 
-                <p className="text-xs leading-relaxed" style={{ color: '#E1E8EF' }}>
+                <p className="text-xs leading-relaxed" style={{ color: '#DCE4ED' }}>
                   {trialStatus.salesLimitReached
                     ? 'Plafond de 100 ventes atteint pour aujourd’hui. Passez à une formule payante pour encaisser sans limite.'
                     : 'Toutes vos données restent sauvegardées lors du passage vers un abonnement mensuel.'}
@@ -281,7 +281,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
               type="button"
               onClick={() => onNavigate('subscription')}
               className="px-5 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold rounded-xl shrink-0 self-start lg:self-center whitespace-nowrap transition-colors"
-              style={{ backgroundColor: '#087E83', color: '#FFFFFF' }}
+              style={{ backgroundColor: '#1D5CA4', color: '#FFFFFF' }}
             >
               Choisir un abonnement
             </button>
@@ -295,8 +295,8 @@ export const MerchantDashboardView: React.FC<Props> = ({
           aria-label="Compte à rebours de renouvellement"
           className="rounded-xl border p-5 sm:p-6 space-y-4 shadow-xs"
           style={{
-            backgroundColor: '#17324D',
-            borderColor: '#B7791F',
+            backgroundColor: '#0B1F33',
+            borderColor: '#B98E2F',
             color: '#FFFFFF',
           }}
         >
@@ -304,12 +304,12 @@ export const MerchantDashboardView: React.FC<Props> = ({
             <div className="flex items-start gap-3.5 min-w-0">
               <div
                 className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: '#B7791F', color: '#FFFFFF' }}
+                style={{ backgroundColor: '#B98E2F', color: '#FFFFFF' }}
               >
                 <Clock className="w-5 h-5" />
               </div>
               <div className="space-y-2 min-w-0">
-                <p className="text-xs font-semibold" style={{ color: '#F5C77E' }}>
+                <p className="text-xs font-semibold" style={{ color: '#E7C675' }}>
                   Échéance proche ·{' '}
                   {subDaysRemaining === 0 ? "Expire aujourd'hui" : `J-${subDaysRemaining}`} · Fin le{' '}
                   <span className="font-mono tabular-nums">
@@ -326,7 +326,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                       <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
                         {padTime(renewalCountdown.days)}
                       </span>
-                      <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                      <span className="text-xs font-sans font-medium" style={{ color: '#B8CBE0' }}>
                         j
                       </span>
                     </div>
@@ -335,7 +335,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                     <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
                       {padTime(renewalCountdown.hours)}
                     </span>
-                    <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                    <span className="text-xs font-sans font-medium" style={{ color: '#B8CBE0' }}>
                       h
                     </span>
                   </div>
@@ -343,21 +343,21 @@ export const MerchantDashboardView: React.FC<Props> = ({
                     <span className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
                       {padTime(renewalCountdown.minutes)}
                     </span>
-                    <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                    <span className="text-xs font-sans font-medium" style={{ color: '#B8CBE0' }}>
                       min
                     </span>
                   </div>
                   <div className="flex items-baseline gap-1">
-                    <span className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: '#F5C77E' }}>
+                    <span className="text-2xl sm:text-3xl font-bold tracking-tight" style={{ color: '#E7C675' }}>
                       {padTime(renewalCountdown.seconds)}
                     </span>
-                    <span className="text-xs font-sans font-medium" style={{ color: '#C6D6E6' }}>
+                    <span className="text-xs font-sans font-medium" style={{ color: '#B8CBE0' }}>
                       s
                     </span>
                   </div>
                 </div>
 
-                <p className="text-xs leading-relaxed" style={{ color: '#E1E8EF' }}>
+                <p className="text-xs leading-relaxed" style={{ color: '#DCE4ED' }}>
                   Renouvelez dès maintenant : vos{' '}
                   <strong className="text-white tabular-nums">
                     {Math.max(1, subDaysRemaining ?? 0)} jour(s) restant(s)
@@ -372,7 +372,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 type="button"
                 onClick={() => onNavigate('subscription')}
                 className="px-5 py-2.5 min-h-[44px] text-xs sm:text-sm font-bold rounded-xl whitespace-nowrap shrink-0 transition-colors"
-                style={{ backgroundColor: '#087E83', color: '#FFFFFF' }}
+                style={{ backgroundColor: '#1D5CA4', color: '#FFFFFF' }}
               >
                 Se réabonner (+ jours restants)
               </button>
@@ -381,7 +381,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   type="button"
                   onClick={onOptOutReminders}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 transition-colors"
-                  style={{ backgroundColor: '#1E3F61', borderColor: '#2864A5', color: '#E1E8EF' }}
+                  style={{ backgroundColor: '#16314E', borderColor: '#1D5CA4', color: '#DCE4ED' }}
                 >
                   <BellOff className="w-3.5 h-3.5 shrink-0" />
                   <span>Refuser les rappels</span>
@@ -392,7 +392,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   type="button"
                   onClick={onEnableReminders}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border whitespace-nowrap shrink-0 transition-colors"
-                  style={{ backgroundColor: '#1E3F61', borderColor: '#2864A5', color: '#E1E8EF' }}
+                  style={{ backgroundColor: '#16314E', borderColor: '#1D5CA4', color: '#DCE4ED' }}
                 >
                   <BellRing className="w-3.5 h-3.5 shrink-0" />
                   <span>Réactiver rappels (5h)</span>
@@ -404,7 +404,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
           {!reminderOptedOut && (
             <div
               className="pt-3 border-t flex flex-wrap items-center justify-between gap-2 text-xs"
-              style={{ borderColor: '#1E3F61', color: '#C6D6E6' }}
+              style={{ borderColor: '#16314E', color: '#B8CBE0' }}
             >
               <span>
                 {notificationPermission === 'granted'
@@ -418,7 +418,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   type="button"
                   onClick={onRequestNotificationPermission}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0"
-                  style={{ backgroundColor: '#2864A5', color: '#FFFFFF' }}
+                  style={{ backgroundColor: '#1D5CA4', color: '#FFFFFF' }}
                 >
                   <BellRing className="w-3.5 h-3.5 shrink-0" />
                   <span>Autoriser les alertes</span>
@@ -430,9 +430,9 @@ export const MerchantDashboardView: React.FC<Props> = ({
           {inAppReminderVisible && !reminderOptedOut && (
             <div
               className="pt-3 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-              style={{ borderColor: '#1E3F61', color: '#E1E8EF' }}
+              style={{ borderColor: '#16314E', color: '#DCE4ED' }}
             >
-              <span className="font-semibold" style={{ color: '#F5C77E' }}>
+              <span className="font-semibold" style={{ color: '#E7C675' }}>
                 Rappel (5h) : pensez à renouveler votre abonnement pour cumuler vos jours restants.
               </span>
               <div className="flex items-center gap-2 shrink-0">
@@ -441,7 +441,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                     type="button"
                     onClick={onDismissInAppReminder}
                     className="px-3 py-1.5 min-h-[38px] text-xs font-medium rounded-lg border whitespace-nowrap"
-                    style={{ borderColor: '#2864A5', color: '#E1E8EF', backgroundColor: '#1E3F61' }}
+                    style={{ borderColor: '#1D5CA4', color: '#DCE4ED', backgroundColor: '#16314E' }}
                   >
                     Compris
                   </button>
@@ -451,7 +451,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                     type="button"
                     onClick={onOptOutReminders}
                     className="px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-lg border whitespace-nowrap"
-                    style={{ borderColor: '#EFC2C2', color: '#FDF1F1', backgroundColor: '#C34242' }}
+                    style={{ borderColor: '#EFC2C2', color: '#FDF1F1', backgroundColor: '#B83737' }}
                   >
                     Ne plus rappeler
                   </button>
@@ -462,64 +462,106 @@ export const MerchantDashboardView: React.FC<Props> = ({
         </section>
       )}
 
+      {/* Carte financière principale (style application bancaire / FinTech) */}
+      <section
+        aria-label="Synthèse financière principale"
+        className="rounded-xl bg-[#0B1F33] text-white p-5 sm:p-6 border border-[#1B3A5A] shadow-sm space-y-5"
+      >
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-5">
+          <div className="space-y-2 min-w-0">
+            <p className="text-xs font-medium text-[#DFBE6D]">
+              {boutique.name} · {boutique.city} · {boutique.category}
+            </p>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-[#9EB8D4]">
+                Solde de caisse cumulé (ventes encaissées − dépenses)
+              </p>
+              <p className="text-3xl sm:text-4xl font-display font-bold font-mono tabular-nums tracking-tight text-white">
+                {formatFCFA(financials.totalRevenue - financials.totalExpenses)}
+              </p>
+            </div>
+            <p className="text-[11px] text-[#9EB8D4] font-mono tabular-nums">
+              Compte boutique {boutique.id} · {boutique.openingHours}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('sales')}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg transition-colors whitespace-nowrap"
+            >
+              <ShoppingCart className="w-4 h-4 shrink-0" />
+              <span>Nouvelle vente</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('assistant')}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#0B1F33] bg-white hover:bg-[#EDF2F7] rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Bot className="w-4 h-4 text-[#1D5CA4] shrink-0" />
+              <span>Parler à BOUTIKA AI</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="pt-4 border-t border-[#1D3B5B] grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="space-y-0.5">
+            <p className="text-[11px] font-medium text-[#9EB8D4]">Total des ventes</p>
+            <p className="text-sm sm:text-base font-mono font-bold tabular-nums text-white">
+              {formatFCFA(financials.totalRevenue)}
+            </p>
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-[11px] font-medium text-[#9EB8D4]">Recettes du jour</p>
+            <p className="text-sm sm:text-base font-mono font-bold tabular-nums text-[#6FE3B2]">
+              +{formatFCFA(financials.revenueToday)}
+            </p>
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-[11px] font-medium text-[#9EB8D4]">Dépenses</p>
+            <p className="text-sm sm:text-base font-mono font-bold tabular-nums text-[#F29C9C]">
+              -{formatFCFA(financials.totalExpenses)}
+            </p>
+          </div>
+          <div className="space-y-0.5">
+            <p className="text-[11px] font-medium text-[#9EB8D4]">Bénéfice net</p>
+            <p
+              className={`text-sm sm:text-base font-mono font-bold tabular-nums ${
+                financials.netProfit >= 0 ? 'text-[#6FE3B2]' : 'text-[#F29C9C]'
+              }`}
+            >
+              {financials.netProfit >= 0 ? '+' : ''}
+              {formatFCFA(financials.netProfit)}
+            </p>
+          </div>
+        </div>
+      </section>
+
       {statsSlot}
-
-      {/* Bandeau de bienvenue personnalisé */}
-      <div className="rounded-xl bg-[#17324D] text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-[#1E3F61] shadow-xs">
-        <div className="space-y-1.5 min-w-0">
-          <p className="text-xs font-semibold text-[#5EC9CD] break-words">
-            {boutique.city} · {boutique.category} · ID {boutique.id}
-          </p>
-          <h1 className="text-xl sm:text-2xl font-display font-bold [text-wrap:balance]">
-            Bienvenue chez {boutique.name}
-          </h1>
-          <p className="text-xs text-[#C6D6E6]">
-            {boutique.openingHours} · Espace commerçant sécurisé propulsé par BOUTIKA-GESTION
-          </p>
-        </div>
-
-        <div className="flex flex-col xs:flex-row sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => onNavigate('assistant')}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#17324D] bg-white hover:bg-[#F4F7FA] rounded-lg transition-colors whitespace-nowrap"
-          >
-            <Bot className="w-4 h-4 text-[#087E83] shrink-0" />
-            <span>Parler à BOUTIKA-GESTION</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('sales')}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#087E83] hover:bg-[#06666A] rounded-lg transition-colors whitespace-nowrap"
-          >
-            <ShoppingCart className="w-4 h-4 shrink-0" />
-            <span>Nouvelle vente</span>
-          </button>
-        </div>
-      </div>
 
       {/* Résumé de la formule active (synchronisé en direct avec la Console Admin) */}
       {currentPlan && (
         <section
           aria-label="Formule et tarif actif"
-          className="rounded-xl border border-[#E1E8EF] bg-white px-4 sm:px-5 py-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="rounded-xl border border-[#DCE4ED] bg-white px-4 sm:px-5 py-3.5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[#EFF5FB] border border-[#C6DAEE] text-[#2864A5] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-[#EFF5FB] border border-[#C6DAEE] text-[#1D5CA4] flex items-center justify-center shrink-0">
               <CreditCard className="w-4 h-4" />
             </div>
             <div className="min-w-0 space-y-0.5">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <p className="text-xs sm:text-sm font-display font-bold text-[#17324D]">
+                <p className="text-xs sm:text-sm font-display font-bold text-[#0B1F33]">
                   {currentPlan.name}
                 </p>
-                <span className="text-xs sm:text-sm font-mono font-bold text-[#087E83] tabular-nums">
+                <span className="text-xs sm:text-sm font-mono font-bold text-[#1D5CA4] tabular-nums">
                   {currentPlan.priceFCFA === 0
                     ? `Gratuit (${currentPlan.durationDays} j)`
                     : `${formatFCFA(currentPlan.priceFCFA)} / ${currentPlan.durationDays} j`}
                 </span>
               </div>
-              <p className="text-xs text-[#617282]">
+              <p className="text-xs text-[#5A6B7C]">
                 {currentPlan.maxBoutiques} btq · {currentPlan.maxProducts} prod · IA{' '}
                 {currentPlan.aiDailyQuota ?? 15}/j
                 {subscription ? ` · Statut : ${subscription.status}` : ''}
@@ -533,10 +575,10 @@ export const MerchantDashboardView: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => onNavigate('subscription')}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold text-[#17324D] bg-[#F4F7FA] hover:bg-[#E1E8EF] border border-[#E1E8EF] rounded-lg whitespace-nowrap shrink-0 self-start sm:self-center transition-colors"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 min-h-[38px] text-xs font-semibold text-[#0B1F33] bg-[#F1F5F9] hover:bg-[#DCE4ED] border border-[#DCE4ED] rounded-lg whitespace-nowrap shrink-0 self-start sm:self-center transition-colors"
           >
             <span>Voir les tarifs</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-[#2864A5] shrink-0" />
+            <ArrowUpRight className="w-3.5 h-3.5 text-[#1D5CA4] shrink-0" />
           </button>
         </section>
       )}
@@ -548,7 +590,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
           className={`rounded-xl border px-4 sm:px-5 py-4 shadow-xs space-y-3 ${
             celebrationActive
               ? 'border-[#E6B33E] bg-[#FFFDF7]'
-              : 'border-[#E1E8EF] bg-white'
+              : 'border-[#DCE4ED] bg-white'
           }`}
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -556,8 +598,8 @@ export const MerchantDashboardView: React.FC<Props> = ({
               <div
                 className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
                   celebrationActive || investmentGoal?.achieved
-                    ? 'bg-[#EDF8F2] border-[#BCE3CE] text-[#218653]'
-                    : 'bg-[#FDF7EC] border-[#EDD4A2] text-[#B7791F]'
+                    ? 'bg-[#EDF8F2] border-[#BCE3CE] text-[#16794B]'
+                    : 'bg-[#FDF7EC] border-[#EDD4A2] text-[#B98E2F]'
                 }`}
               >
                 {celebrationActive || investmentGoal?.achieved ? (
@@ -567,12 +609,12 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 )}
               </div>
               <div className="min-w-0 space-y-0.5">
-                <p className="text-xs sm:text-sm font-display font-bold text-[#17324D]">
+                <p className="text-xs sm:text-sm font-display font-bold text-[#0B1F33]">
                   {investmentGoal?.targetAmountFCFA
                     ? `Somme investie en marchandises : ${formatFCFA(investmentGoal.targetAmountFCFA)}`
                     : 'Suivi de votre somme investie en marchandises'}
                 </p>
-                <p className="text-xs text-[#617282] leading-relaxed">
+                <p className="text-xs text-[#5A6B7C] leading-relaxed">
                   {celebrationActive && investmentGoal?.celebrationEndsAtMs
                     ? `Objectif atteint ! Célébration fleurie active encore ${formatCelebrationRemaining(
                         investmentGoal.celebrationEndsAtMs,
@@ -600,7 +642,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={onReopenCelebration}
-                  className="px-3 py-2 min-h-[38px] rounded-lg bg-[#218653] hover:bg-[#1B6E44] text-white text-xs font-semibold whitespace-nowrap"
+                  className="px-3 py-2 min-h-[38px] rounded-lg bg-[#16794B] hover:bg-[#12623D] text-white text-xs font-semibold whitespace-nowrap"
                 >
                   Voir les félicitations
                 </button>
@@ -615,7 +657,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   );
                   setEditingGoal((prev) => !prev);
                 }}
-                className="px-3 py-2 min-h-[38px] rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] hover:bg-[#E1E8EF] text-xs font-semibold text-[#17324D] whitespace-nowrap"
+                className="px-3 py-2 min-h-[38px] rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] hover:bg-[#DCE4ED] text-xs font-semibold text-[#0B1F33] whitespace-nowrap"
               >
                 {investmentGoal?.targetAmountFCFA ? 'Modifier le montant' : 'Définir ma somme'}
               </button>
@@ -636,12 +678,12 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 <div className="w-full h-2.5 rounded-full bg-[#EBF1F6] overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      pct >= 100 ? 'bg-[#218653]' : 'bg-[#087E83]'
+                      pct >= 100 ? 'bg-[#16794B]' : 'bg-[#1D5CA4]'
                     }`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <div className="flex items-center justify-between text-[11px] font-mono text-[#617282] tabular-nums">
+                <div className="flex items-center justify-between text-[11px] font-mono text-[#5A6B7C] tabular-nums">
                   <span>{pct} % atteint</span>
                   <span>{formatFCFA(progressed)} / {formatFCFA(investmentGoal.targetAmountFCFA)}</span>
                 </div>
@@ -662,7 +704,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 }
                 setEditingGoal(false);
               }}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-[#E1E8EF]"
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-[#DCE4ED]"
             >
               <input
                 type="text"
@@ -670,18 +712,18 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 value={goalInput}
                 onChange={(e) => setGoalInput(e.target.value.replace(/[^0-9\s]/g, ''))}
                 placeholder={`Somme approximative (${boutique.currency || 'F CFA'})`}
-                className="flex-1 px-3 py-2 min-h-[40px] text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
+                className="flex-1 px-3 py-2 min-h-[40px] text-sm font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336]"
               />
               <button
                 type="submit"
-                className="px-4 py-2 min-h-[40px] rounded-lg bg-[#087E83] hover:bg-[#06666A] text-white text-xs font-bold shrink-0"
+                className="px-4 py-2 min-h-[40px] rounded-lg bg-[#1D5CA4] hover:bg-[#174B87] text-white text-xs font-bold shrink-0"
               >
                 Enregistrer
               </button>
               <button
                 type="button"
                 onClick={() => setEditingGoal(false)}
-                className="px-3 py-2 min-h-[40px] rounded-lg border border-[#E1E8EF] bg-white text-xs font-semibold text-[#617282] shrink-0"
+                className="px-3 py-2 min-h-[40px] rounded-lg border border-[#DCE4ED] bg-white text-xs font-semibold text-[#5A6B7C] shrink-0"
               >
                 Annuler
               </button>
@@ -692,66 +734,66 @@ export const MerchantDashboardView: React.FC<Props> = ({
 
       {/* 4 cartes de pilotage harmonisées */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
-          <p className="text-xs font-semibold text-[#617282]">
+        <div className="h-full rounded-xl border border-[#DCE4ED] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-semibold text-[#5A6B7C]">
             Commandes actives
           </p>
-          <p className="text-xl font-display font-bold text-[#17324D] font-mono tabular-nums">
+          <p className="text-xl sm:text-2xl font-display font-bold text-[#0B1F33] font-mono tabular-nums">
             {activeOrders.length}
           </p>
-          <p className="text-xs text-[#617282] tabular-nums pt-2 border-t border-[#E1E8EF]">
+          <p className="text-xs text-[#5A6B7C] tabular-nums pt-2 border-t border-[#E6ECF2]">
             {orders.length} commande{orders.length > 1 ? 's' : ''} au total
           </p>
         </div>
 
-        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
-          <p className="text-xs font-semibold text-[#617282]">
+        <div className="h-full rounded-xl border border-[#DCE4ED] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-semibold text-[#5A6B7C]">
             Produits enregistrés
           </p>
-          <p className="text-xl font-display font-bold text-[#17324D] font-mono tabular-nums">
+          <p className="text-xl sm:text-2xl font-display font-bold text-[#0B1F33] font-mono tabular-nums">
             {products.length}
           </p>
-          <p className="text-xs text-[#617282] tabular-nums pt-2 border-t border-[#E1E8EF]">
+          <p className="text-xs text-[#5A6B7C] tabular-nums pt-2 border-t border-[#E6ECF2]">
             {totalUnitsInStock} unité{totalUnitsInStock > 1 ? 's' : ''} en rayon
           </p>
         </div>
 
-        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
-          <p className="text-xs font-semibold text-[#617282]">
+        <div className="h-full rounded-xl border border-[#DCE4ED] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-semibold text-[#5A6B7C]">
             Autres dépenses
           </p>
-          <p className="text-xl font-display font-bold text-[#17324D] font-mono tabular-nums">
+          <p className="text-xl sm:text-2xl font-display font-bold text-[#B83737] font-mono tabular-nums">
             {formatFCFA(financials.totalExpenses)}
           </p>
-          <p className="text-xs text-[#617282] tabular-nums pt-2 border-t border-[#E1E8EF]">
-            {expenses.length} opération{expenses.length > 1 ? 's' : ''} · Coût d’achat articles{' '}
+          <p className="text-xs text-[#5A6B7C] tabular-nums pt-2 border-t border-[#E6ECF2]">
+            {expenses.length} opération{expenses.length > 1 ? 's' : ''} · Coût articles{' '}
             {formatFCFA(financials.costOfGoodsSold)}
           </p>
         </div>
 
-        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
+        <div className="h-full rounded-xl border border-[#DCE4ED] bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-[#617282]">
+            <p className="text-xs font-semibold text-[#5A6B7C]">
               Bénéfice net
             </p>
             <button
               type="button"
               onClick={() => onNavigate('reports')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#2864A5] hover:underline shrink-0"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#1D5CA4] hover:underline shrink-0"
             >
               <span>Rapports</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
           <p
-            className={`text-xl font-display font-bold font-mono tabular-nums ${
-              financials.netProfit >= 0 ? 'text-[#218653]' : 'text-[#C34242]'
+            className={`text-xl sm:text-2xl font-display font-bold font-mono tabular-nums ${
+              financials.netProfit >= 0 ? 'text-[#16794B]' : 'text-[#B83737]'
             }`}
           >
             {financials.netProfit >= 0 ? '+' : ''}
             {formatFCFA(financials.netProfit)}
           </p>
-          <p className="text-xs text-[#617282] font-mono tabular-nums pt-2 border-t border-[#E1E8EF]">
+          <p className="text-xs text-[#5A6B7C] font-mono tabular-nums pt-2 border-t border-[#E6ECF2]">
             Ventes − Coût d’achat − Dépenses
           </p>
         </div>
@@ -767,15 +809,15 @@ export const MerchantDashboardView: React.FC<Props> = ({
 
       {/* Graphique des ventes réelles (7 jours) + Alertes de stock complètes */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <section className="lg:col-span-7 rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs flex flex-col justify-between gap-5">
+        <section className="lg:col-span-7 rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs flex flex-col justify-between gap-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-display font-bold text-[#17324D]">
+              <h2 className="text-base font-display font-bold text-[#0B1F33]">
                 Tendance des ventes (7 derniers jours)
               </h2>
-              <p className="text-xs text-[#617282]">
+              <p className="text-xs text-[#5A6B7C]">
                 Encaissements validés réels en F CFA · Total :{' '}
-                <span className="font-mono font-semibold text-[#17324D] tabular-nums">
+                <span className="font-mono font-semibold text-[#0B1F33] tabular-nums">
                   {formatFCFA(financials.totalRevenue)}
                 </span>
               </p>
@@ -783,7 +825,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onNavigate('sales')}
-              className="text-xs font-semibold text-[#2864A5] hover:underline whitespace-nowrap"
+              className="text-xs font-semibold text-[#1D5CA4] hover:underline whitespace-nowrap"
             >
               Ouvrir les ventes
             </button>
@@ -803,7 +845,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   key={d.dateIso}
                   className="flex-1 min-w-0 flex flex-col items-center gap-1.5 h-full justify-end"
                 >
-                  <span className="text-xs font-mono tabular-nums text-[#617282] text-center">
+                  <span className="text-[11px] font-mono tabular-nums text-[#5A6B7C] text-center">
                     <span className="sm:hidden">{compactLabel}</span>
                     <span className="hidden sm:inline">
                       {new Intl.NumberFormat('fr-FR').format(d.total)}
@@ -811,17 +853,17 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   </span>
                   <div className="w-full max-w-[44px] flex-1 flex items-end">
                     <div
-                      className="w-full rounded-t-lg transition-all"
+                      className="w-full rounded-t-md transition-all"
                       style={{
                         height: `${h}%`,
                         backgroundColor:
-                          d.total === 0 ? '#E1E8EF' : d.isToday ? '#17324D' : '#2864A5',
+                          d.total === 0 ? '#E4EBF3' : d.isToday ? '#0B1F33' : '#1D5CA4',
                       }}
                     />
                   </div>
                   <span
                     className={`text-xs font-medium ${
-                      d.isToday ? 'text-[#17324D] font-bold' : 'text-[#617282]'
+                      d.isToday ? 'text-[#0B1F33] font-bold' : 'text-[#5A6B7C]'
                     }`}
                   >
                     {d.label}
@@ -833,11 +875,11 @@ export const MerchantDashboardView: React.FC<Props> = ({
         </section>
 
         {/* Alertes de stock : affichage complet des noms de produits */}
-        <section className="lg:col-span-5 rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs flex flex-col justify-between gap-4">
+        <section className="lg:col-span-5 rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-base font-display font-bold text-[#17324D]">Alertes de stock</h2>
-              <p className="text-xs text-[#617282]">
+              <h2 className="text-base font-display font-bold text-[#0B1F33]">Alertes de stock</h2>
+              <p className="text-xs text-[#5A6B7C]">
                 {lowStock.length} article{lowStock.length > 1 ? 's' : ''} proche
                 {lowStock.length > 1 ? 's' : ''} de la rupture
               </p>
@@ -845,30 +887,30 @@ export const MerchantDashboardView: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onNavigate('stock')}
-              className="text-xs font-semibold text-[#2864A5] hover:underline whitespace-nowrap shrink-0"
+              className="text-xs font-semibold text-[#1D5CA4] hover:underline whitespace-nowrap shrink-0"
             >
               Gérer le stock
             </button>
           </div>
 
           {lowStock.length === 0 ? (
-            <div className="py-10 text-center text-sm text-[#617282] flex-1 flex items-center justify-center">
+            <div className="py-10 text-center text-sm text-[#5A6B7C] flex-1 flex items-center justify-center">
               Tous les produits sont au-dessus de leur seuil d’alerte.
             </div>
           ) : (
-            <div className="divide-y divide-[#E1E8EF] flex-1">
+            <div className="divide-y divide-[#DCE4ED] flex-1">
               {lowStock.map((p) => (
                 <div
                   key={p.id}
                   className="py-3 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                 >
                   <div className="flex items-start gap-2.5 min-w-0">
-                    <Package className="w-4 h-4 text-[#B7791F] shrink-0 mt-0.5" />
+                    <Package className="w-4 h-4 text-[#B98E2F] shrink-0 mt-0.5" />
                     <div className="min-w-0 space-y-0.5">
-                      <p className="text-sm font-semibold text-[#172B3A] break-words leading-snug">
+                      <p className="text-sm font-semibold text-[#0F2336] break-words leading-snug">
                         {p.name}
                       </p>
-                      <p className="text-xs text-[#B7791F] font-mono font-semibold tabular-nums">
+                      <p className="text-xs text-[#B98E2F] font-mono font-semibold tabular-nums">
                         {p.quantity} restant{p.quantity > 1 ? 's' : ''} · Seuil {p.alertThreshold}
                       </p>
                     </div>
@@ -876,7 +918,7 @@ export const MerchantDashboardView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('stock')}
-                    className="self-start sm:self-center px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#17324D] bg-white border border-[#E1E8EF] rounded-lg hover:bg-[#F4F7FA] shrink-0 whitespace-nowrap"
+                    className="self-start sm:self-center px-3 py-1.5 min-h-[38px] text-xs font-semibold text-[#0B1F33] bg-white border border-[#DCE4ED] rounded-lg hover:bg-[#F1F5F9] shrink-0 whitespace-nowrap"
                   >
                     Réassort
                   </button>
@@ -887,18 +929,18 @@ export const MerchantDashboardView: React.FC<Props> = ({
         </section>
       </div>
 
-      {/* Activités récentes */}
-      <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-4">
+      {/* Activités récentes (présentation journal bancaire) */}
+      <section className="rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-display font-bold text-[#17324D]">Activités récentes</h2>
-          <span className="text-xs text-[#617282] tabular-nums">
+          <h2 className="text-base font-display font-bold text-[#0B1F33]">Transactions et mouvements récents</h2>
+          <span className="text-xs text-[#5A6B7C] tabular-nums">
             {recentActivities.length} dernières opérations
           </span>
         </div>
-        <div className="divide-y divide-[#E1E8EF]">
+        <div className="divide-y divide-[#E6ECF2]">
           {recentActivities.length === 0 ? (
-            <p className="py-6 text-center text-sm text-[#617282]">
-              Aucune activité enregistrée pour le moment. Commencez par ajouter vos produits ou enregistrer une première vente.
+            <p className="py-8 text-center text-sm text-[#5A6B7C]">
+              Aucune opération enregistrée pour le moment. Commencez par ajouter vos produits ou enregistrer une première vente.
             </p>
           ) : (
             recentActivities.map((act) => (
@@ -907,12 +949,12 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 text-sm"
               >
                 <div className="min-w-0">
-                  <p className="font-medium text-[#172B3A] break-words">{act.title}</p>
-                  <p className="text-xs text-[#617282] break-words">{act.meta}</p>
+                  <p className="font-semibold text-[#0F2336] break-words">{act.title}</p>
+                  <p className="text-xs text-[#5A6B7C] break-words">{act.meta}</p>
                 </div>
                 <span
-                  className={`font-mono font-semibold tabular-nums whitespace-nowrap self-start sm:self-center ${
-                    act.positive ? 'text-[#218653]' : 'text-[#617282]'
+                  className={`font-mono font-bold tabular-nums whitespace-nowrap self-start sm:self-center ${
+                    act.positive ? 'text-[#16794B]' : 'text-[#B83737]'
                   }`}
                 >
                   {act.amount}

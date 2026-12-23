@@ -466,7 +466,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
   return (
     <div className="space-y-5">
       {/* Barre de mode épurée : Carnet (par défaut) | Catalogue | Commandes */}
-      <div className="rounded-xl border border-[#E1E8EF] bg-white p-2 sm:p-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+      <div className="rounded-xl border border-[#DCE4ED] bg-white p-2 sm:p-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
         <div
           className="flex flex-wrap items-center gap-1.5 sm:gap-2"
           role="tablist"
@@ -481,20 +481,20 @@ export const BoutikaSalesView: React.FC<Props> = ({
             style={
               activeTab === 'notebook'
                 ? {
-                    backgroundColor: '#17324D',
-                    borderColor: '#17324D',
+                    backgroundColor: '#0B1F33',
+                    borderColor: '#0B1F33',
                     color: '#FFFFFF',
                   }
                 : {
-                    backgroundColor: '#F4F7FA',
-                    borderColor: '#E1E8EF',
-                    color: '#172B3A',
+                    backgroundColor: '#F1F5F9',
+                    borderColor: '#DCE4ED',
+                    color: '#0F2336',
                   }
             }
           >
             <BookOpen
               className="w-4 h-4 shrink-0"
-              style={{ color: activeTab === 'notebook' ? '#5EC9CD' : '#087E83' }}
+              style={{ color: activeTab === 'notebook' ? '#5EC9CD' : '#1D5CA4' }}
             />
             <span>Carnet</span>
             {notebookLines.length > 0 && (
@@ -502,8 +502,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
                 className="px-1.5 py-0.5 rounded-md text-xs font-mono font-bold tabular-nums"
                 style={
                   activeTab === 'notebook'
-                    ? { backgroundColor: '#087E83', color: '#FFFFFF' }
-                    : { backgroundColor: '#EBF7F7', color: '#087E83' }
+                    ? { backgroundColor: '#1D5CA4', color: '#FFFFFF' }
+                    : { backgroundColor: '#EBF7F7', color: '#1D5CA4' }
                 }
               >
                 {notebookLines.length}
@@ -520,14 +520,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
             style={
               activeTab === 'catalog'
                 ? {
-                    backgroundColor: '#2864A5',
-                    borderColor: '#2864A5',
+                    backgroundColor: '#1D5CA4',
+                    borderColor: '#1D5CA4',
                     color: '#FFFFFF',
                   }
                 : {
-                    backgroundColor: '#F4F7FA',
-                    borderColor: '#E1E8EF',
-                    color: '#172B3A',
+                    backgroundColor: '#F1F5F9',
+                    borderColor: '#DCE4ED',
+                    color: '#0F2336',
                   }
             }
           >
@@ -538,8 +538,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
                 className="px-1.5 py-0.5 rounded-md text-xs font-mono font-bold tabular-nums"
                 style={
                   activeTab === 'catalog'
-                    ? { backgroundColor: '#FFFFFF', color: '#2864A5' }
-                    : { backgroundColor: '#2864A5', color: '#FFFFFF' }
+                    ? { backgroundColor: '#FFFFFF', color: '#1D5CA4' }
+                    : { backgroundColor: '#1D5CA4', color: '#FFFFFF' }
                 }
               >
                 {catalogCartLines.length}
@@ -556,14 +556,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
             style={
               activeTab === 'orders'
                 ? {
-                    backgroundColor: '#17324D',
-                    borderColor: '#17324D',
+                    backgroundColor: '#0B1F33',
+                    borderColor: '#0B1F33',
                     color: '#FFFFFF',
                   }
                 : {
-                    backgroundColor: '#F4F7FA',
-                    borderColor: '#E1E8EF',
-                    color: '#172B3A',
+                    backgroundColor: '#F1F5F9',
+                    borderColor: '#DCE4ED',
+                    color: '#0F2336',
                   }
             }
           >
@@ -576,7 +576,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => onNavigate('orders')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-[#2864A5] hover:bg-[#EEF5FC] rounded-lg whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-[#1D5CA4] hover:bg-[#EDF4FC] rounded-lg whitespace-nowrap shrink-0"
           >
             <span>Toutes les commandes</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -589,9 +589,9 @@ export const BoutikaSalesView: React.FC<Props> = ({
         <div
           className="lg:hidden sticky top-14 sm:top-16 z-20 rounded-xl border px-3.5 py-2.5 shadow-sm flex items-center justify-between gap-2"
           style={{
-            backgroundColor: cartLines.length > 0 ? '#17324D' : '#EDF8F2',
-            borderColor: cartLines.length > 0 ? '#1E3F61' : '#BCE3CE',
-            color: cartLines.length > 0 ? '#FFFFFF' : '#218653',
+            backgroundColor: cartLines.length > 0 ? '#0B1F33' : '#ECF7F1',
+            borderColor: cartLines.length > 0 ? '#132E4A' : '#B6DFCA',
+            color: cartLines.length > 0 ? '#FFFFFF' : '#16794B',
           }}
         >
           {cartLines.length > 0 ? (
@@ -613,7 +613,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                   type="button"
                   disabled={isValidatingSale}
                   onClick={scrollToCheckout}
-                  className="px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg border border-[#2864A5] text-white bg-[#1E3F61] disabled:opacity-50"
+                  className="px-3 py-2 min-h-[44px] text-xs font-semibold rounded-lg border border-[#1D5CA4] text-white bg-[#132E4A] disabled:opacity-50"
                 >
                   Ticket
                 </button>
@@ -622,7 +622,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                   disabled={dailySalesBlocked || isValidatingSale}
                   onClick={() => handleSubmit('sticky')}
                   className="px-3.5 py-2 min-h-[44px] text-xs font-bold rounded-lg inline-flex items-center gap-1.5 disabled:opacity-75"
-                  style={{ backgroundColor: '#087E83', color: '#FFFFFF' }}
+                  style={{ backgroundColor: '#1D5CA4', color: '#FFFFFF' }}
                 >
                   {isValidatingSale && validatingOrigin === 'sticky' ? (
                     <>
@@ -654,16 +654,16 @@ export const BoutikaSalesView: React.FC<Props> = ({
             <div className="space-y-4">
               <section
                 aria-label="Carnet de vente rapide"
-                className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden"
+                className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden"
               >
                 <div
-                  className="px-4 sm:px-5 py-3.5 border-b border-[#1E3F61] flex items-center justify-between gap-3"
-                  style={{ backgroundColor: '#17324D', color: '#FFFFFF' }}
+                  className="px-4 sm:px-5 py-3.5 border-b border-[#132E4A] flex items-center justify-between gap-3"
+                  style={{ backgroundColor: '#0B1F33', color: '#FFFFFF' }}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
                       className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                      style={{ backgroundColor: '#1E3F61', color: '#5EC9CD' }}
+                      style={{ backgroundColor: '#132E4A', color: '#5EC9CD' }}
                     >
                       <BookOpen className="w-4 h-4" />
                     </div>
@@ -682,7 +682,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     {notebookSubtotal > 0 && (
                       <span
                         className="px-2.5 py-1 rounded-lg text-xs font-mono font-bold tabular-nums"
-                        style={{ backgroundColor: '#087E83', color: '#FFFFFF' }}
+                        style={{ backgroundColor: '#1D5CA4', color: '#FFFFFF' }}
                       >
                         {formatFCFA(notebookSubtotal)}
                       </span>
@@ -692,7 +692,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                         type="button"
                         disabled={isValidatingSale}
                         onClick={clearNotebook}
-                        className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#2864A5] text-[#E1E8EF] hover:text-white hover:bg-[#1E3F61] disabled:opacity-50"
+                        className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#1D5CA4] text-[#DCE4ED] hover:text-white hover:bg-[#132E4A] disabled:opacity-50"
                       >
                         Effacer
                       </button>
@@ -700,7 +700,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="p-3.5 sm:p-4 space-y-3" style={{ backgroundColor: '#F4F7FA' }}>
+                <div className="p-3.5 sm:p-4 space-y-3" style={{ backgroundColor: '#F1F5F9' }}>
                   {recentNotebookPresets.length > 0 && (
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                       {recentNotebookPresets.map((preset) => (
@@ -709,10 +709,10 @@ export const BoutikaSalesView: React.FC<Props> = ({
                           type="button"
                           disabled={isValidatingSale}
                           onClick={() => addPresetToNotebook(preset)}
-                          className="px-3 py-1.5 min-h-[38px] rounded-lg border border-[#E1E8EF] bg-white text-xs font-semibold text-[#17324D] hover:border-[#2864A5] shrink-0 whitespace-nowrap disabled:opacity-50"
+                          className="px-3 py-1.5 min-h-[38px] rounded-lg border border-[#DCE4ED] bg-white text-xs font-semibold text-[#0B1F33] hover:border-[#1D5CA4] shrink-0 whitespace-nowrap disabled:opacity-50"
                         >
                           + {preset.name}{' '}
-                          <span className="font-mono font-bold text-[#087E83] tabular-nums">
+                          <span className="font-mono font-bold text-[#1D5CA4] tabular-nums">
                             {formatFCFA(preset.unitPrice)}
                           </span>
                         </button>
@@ -720,15 +720,15 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     </div>
                   )}
 
-                  <div className="rounded-xl border border-[#E1E8EF] bg-white overflow-hidden">
-                    <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-3.5 py-2.5 text-xs font-semibold border-b border-[#E1E8EF] bg-[#F4F7FA] text-[#617282]">
+                  <div className="rounded-xl border border-[#DCE4ED] bg-white overflow-hidden">
+                    <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-3.5 py-2.5 text-xs font-semibold border-b border-[#DCE4ED] bg-[#F1F5F9] text-[#5A6B7C]">
                       <div className="col-span-5">Article</div>
                       <div className="col-span-2 text-center">Qté</div>
                       <div className="col-span-3 text-right">Prix unitaire (F)</div>
                       <div className="col-span-2 text-right">Total</div>
                     </div>
 
-                    <div className="divide-y divide-[#E1E8EF]">
+                    <div className="divide-y divide-[#DCE4ED]">
                       {notebookRows.map((row, idx) => {
                         const qty = Math.max(0, Math.floor(Number(row.quantity) || 0));
                         const price = Math.max(0, Math.round(Number(row.unitPrice) || 0));
@@ -739,7 +739,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                             key={row.id}
                             className="p-2.5 sm:px-3.5 sm:py-2.5 grid grid-cols-12 gap-2 items-center transition-colors"
                             style={{
-                              backgroundColor: rowTotal > 0 ? '#EDF8F2' : '#FFFFFF',
+                              backgroundColor: rowTotal > 0 ? '#ECF7F1' : '#FFFFFF',
                             }}
                           >
                             <div className="col-span-12 sm:col-span-5">
@@ -752,7 +752,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                 }
                                 placeholder={`Article ${idx + 1} (ex. Sucre, piles…)`}
                                 aria-label={`Article carnet ligne ${idx + 1}`}
-                                className="w-full px-3 py-2 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] disabled:opacity-60"
+                                className="w-full px-3 py-2 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] disabled:opacity-60"
                               />
                             </div>
 
@@ -768,7 +768,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                 }
                                 placeholder="Qté"
                                 aria-label={`Quantité carnet ligne ${idx + 1}`}
-                                className="w-full px-2 py-2 min-h-[44px] text-center text-sm font-mono font-bold rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] disabled:opacity-60 tabular-nums"
+                                className="w-full px-2 py-2 min-h-[44px] text-center text-sm font-mono font-bold rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] disabled:opacity-60 tabular-nums"
                               />
                             </div>
 
@@ -791,14 +791,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                 }}
                                 placeholder="Prix (F)"
                                 aria-label={`Prix unitaire carnet ligne ${idx + 1}`}
-                                className="w-full px-2.5 py-2 min-h-[44px] text-right text-sm font-mono font-bold rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] disabled:opacity-60 tabular-nums"
+                                className="w-full px-2.5 py-2 min-h-[44px] text-right text-sm font-mono font-bold rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] disabled:opacity-60 tabular-nums"
                               />
                             </div>
 
                             <div className="col-span-3 sm:col-span-2 flex items-center justify-end gap-1">
                               <span
                                 className="text-xs font-mono font-bold tabular-nums truncate"
-                                style={{ color: rowTotal > 0 ? '#218653' : '#617282' }}
+                                style={{ color: rowTotal > 0 ? '#16794B' : '#5A6B7C' }}
                               >
                                 {rowTotal > 0
                                   ? formatFCFA(rowTotal).replace(' F CFA', '')
@@ -809,7 +809,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                 disabled={isValidatingSale}
                                 onClick={() => removeNotebookRow(row.id)}
                                 aria-label={`Supprimer ligne ${idx + 1} du carnet`}
-                                className="w-9 h-9 rounded-md flex items-center justify-center text-[#617282] hover:text-[#C34242] hover:bg-[#FDF1F1] shrink-0 disabled:opacity-40"
+                                className="w-9 h-9 rounded-md flex items-center justify-center text-[#5A6B7C] hover:text-[#B83737] hover:bg-[#FDF1F1] shrink-0 disabled:opacity-40"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -824,32 +824,32 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     type="button"
                     disabled={isValidatingSale}
                     onClick={() => addNotebookRow()}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#E1E8EF] bg-white text-[#17324D] hover:bg-[#EEF5FC] hover:border-[#2864A5] disabled:opacity-50"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#DCE4ED] bg-white text-[#0B1F33] hover:bg-[#EDF4FC] hover:border-[#1D5CA4] disabled:opacity-50"
                   >
-                    <Plus className="w-4 h-4 text-[#087E83]" />
+                    <Plus className="w-4 h-4 text-[#1D5CA4]" />
                     <span>Ajouter une ligne</span>
                   </button>
                 </div>
               </section>
 
               {/* Validation immédiate juste après le Carnet (sans défiler) */}
-              <div className="rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 shadow-xs space-y-3.5">
+              <div className="rounded-xl border border-[#DCE4ED] bg-white p-4 sm:p-5 shadow-xs space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-semibold text-[#617282]">
+                    <p className="text-xs font-semibold text-[#5A6B7C]">
                       Encaissement direct
                       {catalogCartLines.length > 0
                         ? ` · ${notebookLines.length} carnet + ${catalogCartLines.length} catalogue`
                         : ''}
                     </p>
-                    <p className="text-2xl font-mono font-bold text-[#17324D] tabular-nums mt-0.5">
+                    <p className="text-2xl font-mono font-bold text-[#0B1F33] tabular-nums mt-0.5">
                       {formatFCFA(total)}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={scrollToCheckout}
-                    className="px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] hover:bg-[#EEF5FC] text-[#17324D]"
+                    className="px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] hover:bg-[#EDF4FC] text-[#0B1F33]"
                   >
                     Client / Réduction
                   </button>
@@ -871,14 +871,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                         style={
                           active
                             ? {
-                                backgroundColor: m === 'Crédit client' ? '#B7791F' : '#17324D',
+                                backgroundColor: m === 'Crédit client' ? '#A67617' : '#0B1F33',
                                 color: '#FFFFFF',
-                                borderColor: m === 'Crédit client' ? '#B7791F' : '#17324D',
+                                borderColor: m === 'Crédit client' ? '#A67617' : '#0B1F33',
                               }
                             : {
-                                backgroundColor: '#F4F7FA',
-                                color: '#172B3A',
-                                borderColor: '#E1E8EF',
+                                backgroundColor: '#F1F5F9',
+                                color: '#0F2336',
+                                borderColor: '#DCE4ED',
                               }
                         }
                       >
@@ -895,7 +895,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     style={{
                       backgroundColor: '#FDF1F1',
                       borderColor: '#EFC2C2',
-                      color: '#C34242',
+                      color: '#B83737',
                     }}
                   >
                     <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -904,7 +904,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                 )}
 
                 {notice && (
-                  <div className="rounded-lg bg-[#EDF8F2] border border-[#BCE3CE] px-3 py-2.5 text-xs font-semibold text-[#218653] inline-flex items-center gap-2 w-full">
+                  <div className="rounded-lg bg-[#ECF7F1] border border-[#B6DFCA] px-3 py-2.5 text-xs font-semibold text-[#16794B] inline-flex items-center gap-2 w-full">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>{notice}</span>
                   </div>
@@ -914,7 +914,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                   type="button"
                   disabled={cartLines.length === 0 || dailySalesBlocked || isValidatingSale}
                   onClick={() => handleSubmit('carnet')}
-                  className="w-full py-3.5 min-h-[50px] text-sm font-bold text-white bg-[#17324D] hover:bg-[#10253A] disabled:bg-[#C6D2DF] disabled:text-[#617282] rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+                  className="w-full py-3.5 min-h-[50px] text-sm font-bold text-white bg-[#0B1F33] hover:bg-[#10253A] disabled:bg-[#C6D2DF] disabled:text-[#5A6B7C] rounded-xl inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
                 >
                   {isValidatingSale && validatingOrigin === 'carnet' ? (
                     <>
@@ -948,10 +948,10 @@ export const BoutikaSalesView: React.FC<Props> = ({
 
           {/* ── ONGLET 2 : CATALOGUE (visible uniquement au clic) ── */}
           {activeTab === 'catalog' && (
-            <section className="rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 space-y-4 shadow-xs">
+            <section className="rounded-xl border border-[#DCE4ED] bg-white p-4 sm:p-5 space-y-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-display font-bold text-[#17324D]">
+                  <h2 className="text-base font-display font-bold text-[#0B1F33]">
                     Catalogue ({filteredProducts.length}/{products.length})
                   </h2>
                 </div>
@@ -959,7 +959,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <div
                     className="inline-flex items-center rounded-lg border p-0.5 text-xs"
-                    style={{ borderColor: '#E1E8EF', backgroundColor: '#F4F7FA' }}
+                    style={{ borderColor: '#DCE4ED', backgroundColor: '#F1F5F9' }}
                     role="group"
                     aria-label="Affichage des produits"
                   >
@@ -969,8 +969,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
                       className="px-2.5 py-1.5 font-semibold rounded-md inline-flex items-center gap-1 transition-colors"
                       style={
                         viewMode === 'table'
-                          ? { backgroundColor: '#2864A5', color: '#FFFFFF' }
-                          : { backgroundColor: 'transparent', color: '#172B3A' }
+                          ? { backgroundColor: '#1D5CA4', color: '#FFFFFF' }
+                          : { backgroundColor: 'transparent', color: '#0F2336' }
                       }
                     >
                       <Table2 className="w-3.5 h-3.5" />
@@ -982,8 +982,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
                       className="px-2.5 py-1.5 font-semibold rounded-md inline-flex items-center gap-1 transition-colors"
                       style={
                         viewMode === 'cards'
-                          ? { backgroundColor: '#2864A5', color: '#FFFFFF' }
-                          : { backgroundColor: 'transparent', color: '#172B3A' }
+                          ? { backgroundColor: '#1D5CA4', color: '#FFFFFF' }
+                          : { backgroundColor: 'transparent', color: '#0F2336' }
                       }
                     >
                       <LayoutGrid className="w-3.5 h-3.5" />
@@ -993,7 +993,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
 
                   <div
                     className="inline-flex items-center rounded-lg border p-0.5 text-xs"
-                    style={{ borderColor: '#E1E8EF', backgroundColor: '#F4F7FA' }}
+                    style={{ borderColor: '#DCE4ED', backgroundColor: '#F1F5F9' }}
                     role="group"
                     aria-label="Mode tarifaire de la caisse"
                   >
@@ -1013,8 +1013,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
                           className="px-2.5 py-1.5 font-semibold rounded-md transition-colors"
                           style={
                             active
-                              ? { backgroundColor: '#17324D', color: '#FFFFFF' }
-                              : { backgroundColor: 'transparent', color: '#172B3A' }
+                              ? { backgroundColor: '#0B1F33', color: '#FFFFFF' }
+                              : { backgroundColor: 'transparent', color: '#0F2336' }
                           }
                         >
                           {mode.label}
@@ -1026,9 +1026,9 @@ export const BoutikaSalesView: React.FC<Props> = ({
               </div>
 
               {quickRushProducts.length > 0 && (
-                <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-2.5 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#17324D]">
-                    <Zap className="w-3.5 h-3.5 text-[#087E83]" />
+                <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-2.5 space-y-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0B1F33]">
+                    <Zap className="w-3.5 h-3.5 text-[#1D5CA4]" />
                     <span>Ventes rapides (+1)</span>
                   </div>
                   <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
@@ -1046,14 +1046,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                           style={
                             inCart > 0
                               ? {
-                                  backgroundColor: '#EDF8F2',
-                                  borderColor: '#218653',
-                                  color: '#172B3A',
+                                  backgroundColor: '#ECF7F1',
+                                  borderColor: '#16794B',
+                                  color: '#0F2336',
                                 }
                               : {
                                   backgroundColor: '#FFFFFF',
-                                  borderColor: '#E1E8EF',
-                                  color: '#172B3A',
+                                  borderColor: '#DCE4ED',
+                                  color: '#0F2336',
                                 }
                           }
                         >
@@ -1065,14 +1065,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                               className="px-1.5 py-0.5 rounded text-xs font-mono font-bold"
                               style={
                                 inCart > 0
-                                  ? { backgroundColor: '#218653', color: '#FFFFFF' }
-                                  : { backgroundColor: '#E1E8EF', color: '#17324D' }
+                                  ? { backgroundColor: '#16794B', color: '#FFFFFF' }
+                                  : { backgroundColor: '#DCE4ED', color: '#0B1F33' }
                               }
                             >
                               {inCart > 0 ? `×${inCart}` : '+1'}
                             </span>
                           </div>
-                          <p className="text-xs font-mono text-[#617282] tabular-nums mt-0.5">
+                          <p className="text-xs font-mono text-[#5A6B7C] tabular-nums mt-0.5">
                             {formatFCFA(price.unitPrice)}
                           </p>
                         </button>
@@ -1083,7 +1083,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
               )}
 
               <div className="relative">
-                <Search className="w-4 h-4 text-[#617282] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={productSearch}
@@ -1092,14 +1092,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     setShowAllFiltered(false);
                   }}
                   placeholder="Rechercher un produit, une catégorie ou un prix…"
-                  className="w-full pl-9 pr-9 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5]"
+                  className="w-full pl-9 pr-9 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4]"
                 />
                 {productSearch.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setProductSearch('')}
                     aria-label="Effacer la recherche"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#617282] hover:text-[#17324D]"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#5A6B7C] hover:text-[#0B1F33]"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1121,8 +1121,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
                         className="px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-lg border whitespace-nowrap shrink-0"
                         style={
                           active
-                            ? { backgroundColor: '#17324D', color: '#FFFFFF', borderColor: '#17324D' }
-                            : { backgroundColor: '#F4F7FA', color: '#172B3A', borderColor: '#E1E8EF' }
+                            ? { backgroundColor: '#0B1F33', color: '#FFFFFF', borderColor: '#0B1F33' }
+                            : { backgroundColor: '#F1F5F9', color: '#0F2336', borderColor: '#DCE4ED' }
                         }
                       >
                         {cat}
@@ -1133,26 +1133,26 @@ export const BoutikaSalesView: React.FC<Props> = ({
               )}
 
               {products.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#617282] border border-dashed border-[#E1E8EF] rounded-xl">
+                <p className="py-6 text-center text-xs text-[#5A6B7C] border border-dashed border-[#DCE4ED] rounded-xl">
                   Catalogue vide — utilisez le <strong>Carnet</strong> pour encaisser immédiatement.
                 </p>
               ) : filteredProducts.length === 0 ? (
-                <p className="py-6 text-center text-xs text-[#617282]">
+                <p className="py-6 text-center text-xs text-[#5A6B7C]">
                   Aucun résultat pour « {productSearch} ».
                 </p>
               ) : viewMode === 'table' ? (
                 <div className="space-y-3">
-                  <div className="overflow-x-auto rounded-xl border border-[#E1E8EF]">
+                  <div className="overflow-x-auto rounded-xl border border-[#DCE4ED]">
                     <table className="w-full border-collapse text-left text-xs sm:text-sm">
                       <thead>
-                        <tr className="bg-[#F4F7FA] text-[#617282] border-b border-[#E1E8EF] text-xs font-semibold">
-                          <th className="py-2.5 px-2.5 sm:px-3 border-r border-[#E1E8EF]">
+                        <tr className="bg-[#F1F5F9] text-[#5A6B7C] border-b border-[#DCE4ED] text-xs font-semibold">
+                          <th className="py-2.5 px-2.5 sm:px-3 border-r border-[#DCE4ED]">
                             Article
                           </th>
-                          <th className="py-2.5 px-2 sm:px-3 border-r border-[#E1E8EF] text-right whitespace-nowrap">
+                          <th className="py-2.5 px-2 sm:px-3 border-r border-[#DCE4ED] text-right whitespace-nowrap">
                             Prix unitaire
                           </th>
-                          <th className="py-2.5 px-2 sm:px-3 border-r border-[#E1E8EF] text-center whitespace-nowrap">
+                          <th className="py-2.5 px-2 sm:px-3 border-r border-[#DCE4ED] text-center whitespace-nowrap">
                             Qté
                           </th>
                           <th className="py-2.5 px-2.5 sm:px-3 text-right whitespace-nowrap">
@@ -1173,25 +1173,25 @@ export const BoutikaSalesView: React.FC<Props> = ({
                           return (
                             <tr
                               key={p.id}
-                              className="border-b border-[#E1E8EF] transition-colors"
+                              className="border-b border-[#DCE4ED] transition-colors"
                               style={{
                                 backgroundColor:
                                   inCart > 0
-                                    ? '#EDF8F2'
+                                    ? '#ECF7F1'
                                     : idx % 2 === 1
                                       ? '#F8FAFC'
                                       : '#FFFFFF',
                                 opacity: outOfStock ? 0.55 : 1,
                               }}
                             >
-                              <td className="py-2 px-2.5 sm:px-3 border-r border-[#E1E8EF] align-middle">
+                              <td className="py-2 px-2.5 sm:px-3 border-r border-[#DCE4ED] align-middle">
                                 <button
                                   type="button"
                                   disabled={outOfStock || inCart >= p.quantity}
                                   onClick={() => adjustCart(p, 1)}
                                   className="text-left w-full group disabled:cursor-not-allowed"
                                 >
-                                  <p className="font-semibold text-[#172B3A] leading-snug break-words">
+                                  <p className="font-semibold text-[#0F2336] leading-snug break-words">
                                     {p.name}
                                   </p>
                                   <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-xs">
@@ -1199,13 +1199,13 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                       className="font-mono tabular-nums"
                                       style={{
                                         color:
-                                          p.quantity <= p.alertThreshold ? '#B7791F' : '#617282',
+                                          p.quantity <= p.alertThreshold ? '#A67617' : '#5A6B7C',
                                       }}
                                     >
                                       Stock : {p.quantity}
                                     </span>
                                     {hasWholesale && (
-                                      <span className="font-mono text-[#087E83] tabular-nums">
+                                      <span className="font-mono text-[#1D5CA4] tabular-nums">
                                         Gros {formatFCFA(p.wholesalePrice ?? p.sellingPrice)}
                                         {typeof p.wholesaleMinQty === 'number' &&
                                         p.wholesaleMinQty > 0
@@ -1217,8 +1217,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                 </button>
                               </td>
 
-                              <td className="py-2 px-2 sm:px-3 border-r border-[#E1E8EF] align-middle text-right whitespace-nowrap">
-                                <div className="font-mono font-bold text-[#2864A5] tabular-nums">
+                              <td className="py-2 px-2 sm:px-3 border-r border-[#DCE4ED] align-middle text-right whitespace-nowrap">
+                                <div className="font-mono font-bold text-[#1D5CA4] tabular-nums">
                                   {formatFCFA(resolved.unitPrice)}
                                 </div>
                                 {hasWholesale && (
@@ -1236,12 +1236,12 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                         ? {
                                             backgroundColor: '#EBF7F7',
                                             borderColor: '#B5E0E1',
-                                            color: '#087E83',
+                                            color: '#1D5CA4',
                                           }
                                         : {
-                                            backgroundColor: '#F4F7FA',
-                                            borderColor: '#E1E8EF',
-                                            color: '#172B3A',
+                                            backgroundColor: '#F1F5F9',
+                                            borderColor: '#DCE4ED',
+                                            color: '#0F2336',
                                           }
                                     }
                                   >
@@ -1250,17 +1250,17 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                 )}
                               </td>
 
-                              <td className="py-2 px-1.5 sm:px-2.5 border-r border-[#E1E8EF] align-middle">
+                              <td className="py-2 px-1.5 sm:px-2.5 border-r border-[#DCE4ED] align-middle">
                                 <div className="flex items-center justify-center gap-1">
                                   <button
                                     type="button"
                                     disabled={inCart <= 0}
                                     onClick={() => adjustCart(p, -1)}
                                     aria-label={`Retirer 1 ${p.name}`}
-                                    className="w-8 h-9 sm:w-9 rounded-md border border-[#E1E8EF] bg-white flex items-center justify-center text-[#17324D] disabled:opacity-35"
+                                    className="w-8 h-9 sm:w-9 rounded-md border border-[#DCE4ED] bg-white flex items-center justify-center text-[#0B1F33] disabled:opacity-35"
                                   >
                                     {inCart === 1 ? (
-                                      <Trash2 className="w-3.5 h-3.5 text-[#C34242]" />
+                                      <Trash2 className="w-3.5 h-3.5 text-[#B83737]" />
                                     ) : (
                                       <Minus className="w-3.5 h-3.5" />
                                     )}
@@ -1280,14 +1280,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                       )
                                     }
                                     aria-label={`Quantité tableau ${p.name}`}
-                                    className="w-11 sm:w-12 h-9 text-center font-mono text-xs sm:text-sm font-bold border border-[#E1E8EF] rounded-md bg-white text-[#172B3A] tabular-nums"
+                                    className="w-11 sm:w-12 h-9 text-center font-mono text-xs sm:text-sm font-bold border border-[#DCE4ED] rounded-md bg-white text-[#0F2336] tabular-nums"
                                   />
                                   <button
                                     type="button"
                                     disabled={outOfStock || inCart >= p.quantity}
                                     onClick={() => adjustCart(p, 1)}
                                     aria-label={`Ajouter 1 ${p.name}`}
-                                    className="w-8 h-9 sm:w-9 rounded-md border border-[#E1E8EF] bg-white flex items-center justify-center text-[#17324D] disabled:opacity-35"
+                                    className="w-8 h-9 sm:w-9 rounded-md border border-[#DCE4ED] bg-white flex items-center justify-center text-[#0B1F33] disabled:opacity-35"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
                                   </button>
@@ -1296,9 +1296,9 @@ export const BoutikaSalesView: React.FC<Props> = ({
 
                               <td className="py-2 px-2.5 sm:px-3 align-middle text-right font-mono font-bold tabular-nums whitespace-nowrap">
                                 {rowSubtotal > 0 ? (
-                                  <span className="text-[#218653]">{formatFCFA(rowSubtotal)}</span>
+                                  <span className="text-[#16794B]">{formatFCFA(rowSubtotal)}</span>
                                 ) : (
-                                  <span className="text-[#617282]">—</span>
+                                  <span className="text-[#5A6B7C]">—</span>
                                 )}
                               </td>
                             </tr>
@@ -1306,14 +1306,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                         })}
                       </tbody>
                       <tfoot>
-                        <tr className="bg-[#F4F7FA] border-t-2 border-[#E1E8EF] text-xs font-bold text-[#17324D]">
-                          <td colSpan={2} className="py-2.5 px-3 border-r border-[#E1E8EF]">
+                        <tr className="bg-[#F1F5F9] border-t-2 border-[#DCE4ED] text-xs font-bold text-[#0B1F33]">
+                          <td colSpan={2} className="py-2.5 px-3 border-r border-[#DCE4ED]">
                             Total ticket ({cartLines.length} ligne{cartLines.length > 1 ? 's' : ''})
                           </td>
-                          <td className="py-2.5 px-2 border-r border-[#E1E8EF] text-center font-mono tabular-nums">
+                          <td className="py-2.5 px-2 border-r border-[#DCE4ED] text-center font-mono tabular-nums">
                             {totalUnits} u.
                           </td>
-                          <td className="py-2.5 px-3 text-right font-mono text-sm text-[#2864A5] tabular-nums whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-right font-mono text-sm text-[#1D5CA4] tabular-nums whitespace-nowrap">
                             {formatFCFA(subtotal)}
                           </td>
                         </tr>
@@ -1325,7 +1325,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setShowAllFiltered(true)}
-                      className="w-full py-2.5 min-h-[44px] text-xs font-semibold rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] hover:bg-[#EEF5FC] text-[#17324D]"
+                      className="w-full py-2.5 min-h-[44px] text-xs font-semibold rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] hover:bg-[#EDF4FC] text-[#0B1F33]"
                     >
                       Afficher tous les {filteredProducts.length} résultats
                     </button>
@@ -1348,8 +1348,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
                           className="p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-colors"
                           style={
                             inCart > 0
-                              ? { borderColor: '#218653', backgroundColor: '#EDF8F2' }
-                              : { borderColor: '#E1E8EF', backgroundColor: '#FFFFFF' }
+                              ? { borderColor: '#16794B', backgroundColor: '#ECF7F1' }
+                              : { borderColor: '#DCE4ED', backgroundColor: '#FFFFFF' }
                           }
                         >
                           <button
@@ -1358,17 +1358,17 @@ export const BoutikaSalesView: React.FC<Props> = ({
                             onClick={() => adjustCart(p, 1)}
                             className="text-left min-w-0 flex-1 disabled:opacity-50"
                           >
-                            <p className="text-sm font-semibold text-[#172B3A] truncate">{p.name}</p>
-                            <p className="text-xs text-[#617282] tabular-nums">
+                            <p className="text-sm font-semibold text-[#0F2336] truncate">{p.name}</p>
+                            <p className="text-xs text-[#5A6B7C] tabular-nums">
                               Stock : {p.quantity}
                               {inCart > 0 ? ` · ${inCart} choisi(s)` : ''}
                             </p>
                             <div className="flex flex-wrap items-baseline gap-x-2 mt-1">
-                              <span className="text-sm font-mono font-bold text-[#2864A5] tabular-nums">
+                              <span className="text-sm font-mono font-bold text-[#1D5CA4] tabular-nums">
                                 {formatFCFA(previewPrice.unitPrice)}
                               </span>
                               {hasWholesale && (
-                                <span className="text-xs font-mono text-[#087E83] tabular-nums">
+                                <span className="text-xs font-mono text-[#1D5CA4] tabular-nums">
                                   Gros : {formatFCFA(p.wholesalePrice ?? p.sellingPrice)}
                                   {typeof p.wholesaleMinQty === 'number' && p.wholesaleMinQty > 0
                                     ? ` (≥${p.wholesaleMinQty})`
@@ -1383,18 +1383,18 @@ export const BoutikaSalesView: React.FC<Props> = ({
                               <button
                                 type="button"
                                 onClick={() => adjustCart(p, -1)}
-                                className="w-9 h-9 rounded-lg border border-[#E1E8EF] bg-white text-[#17324D] flex items-center justify-center"
+                                className="w-9 h-9 rounded-lg border border-[#DCE4ED] bg-white text-[#0B1F33] flex items-center justify-center"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
-                              <span className="w-7 text-center font-mono text-xs font-bold tabular-nums text-[#172B3A]">
+                              <span className="w-7 text-center font-mono text-xs font-bold tabular-nums text-[#0F2336]">
                                 {inCart}
                               </span>
                               <button
                                 type="button"
                                 disabled={inCart >= p.quantity}
                                 onClick={() => adjustCart(p, 1)}
-                                className="w-9 h-9 rounded-lg border border-[#E1E8EF] bg-white text-[#17324D] flex items-center justify-center disabled:opacity-40"
+                                className="w-9 h-9 rounded-lg border border-[#DCE4ED] bg-white text-[#0B1F33] flex items-center justify-center disabled:opacity-40"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -1405,9 +1405,9 @@ export const BoutikaSalesView: React.FC<Props> = ({
                               disabled={p.quantity <= 0}
                               onClick={() => adjustCart(p, 1)}
                               aria-label={`Ajouter ${p.name}`}
-                              className="w-10 h-10 rounded-lg bg-[#F4F7FA] border border-[#E1E8EF] flex items-center justify-center shrink-0 disabled:opacity-40"
+                              className="w-10 h-10 rounded-lg bg-[#F1F5F9] border border-[#DCE4ED] flex items-center justify-center shrink-0 disabled:opacity-40"
                             >
-                              <Plus className="w-4 h-4 text-[#17324D]" />
+                              <Plus className="w-4 h-4 text-[#0B1F33]" />
                             </button>
                           )}
                         </div>
@@ -1419,7 +1419,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setShowAllFiltered(true)}
-                      className="w-full py-2.5 min-h-[44px] text-xs font-semibold rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] hover:bg-[#EEF5FC] text-[#17324D]"
+                      className="w-full py-2.5 min-h-[44px] text-xs font-semibold rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] hover:bg-[#EDF4FC] text-[#0B1F33]"
                     >
                       Afficher tous les {filteredProducts.length} résultats
                     </button>
@@ -1433,17 +1433,17 @@ export const BoutikaSalesView: React.FC<Props> = ({
           {activeTab === 'orders' && (
             <section
               aria-label="Commandes en cours"
-              className="rounded-xl border border-[#E1E8EF] bg-white p-4 sm:p-5 space-y-4 shadow-xs"
+              className="rounded-xl border border-[#DCE4ED] bg-white p-4 sm:p-5 space-y-4 shadow-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-base font-display font-bold text-[#17324D]">
+                <h2 className="text-base font-display font-bold text-[#0B1F33]">
                   Commandes à encaisser ({activeOrders.length})
                 </h2>
                 {onNavigate && (
                   <button
                     type="button"
                     onClick={() => onNavigate('orders')}
-                    className="px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-lg bg-[#17324D] hover:bg-[#10253A] text-white"
+                    className="px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-lg bg-[#0B1F33] hover:bg-[#10253A] text-white"
                   >
                     Toutes les commandes
                   </button>
@@ -1451,13 +1451,13 @@ export const BoutikaSalesView: React.FC<Props> = ({
               </div>
 
               {activeOrders.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#E1E8EF] bg-[#F4F7FA] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#617282]">
+                <div className="rounded-xl border border-dashed border-[#DCE4ED] bg-[#F1F5F9] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#5A6B7C]">
                   <span>Aucune commande en attente pour le moment.</span>
                   {onNavigate && (
                     <button
                       type="button"
                       onClick={() => onNavigate('orders')}
-                      className="px-3 py-2 min-h-[40px] font-semibold rounded-lg bg-[#17324D] text-white self-start sm:self-auto"
+                      className="px-3 py-2 min-h-[40px] font-semibold rounded-lg bg-[#0B1F33] text-white self-start sm:self-auto"
                     >
                       Créer une commande
                     </button>
@@ -1468,31 +1468,31 @@ export const BoutikaSalesView: React.FC<Props> = ({
                   {activeOrders.map((order) => (
                     <div
                       key={order.id}
-                      className="rounded-xl border border-[#E1E8EF] bg-white p-3.5 flex flex-col justify-between gap-3"
+                      className="rounded-xl border border-[#DCE4ED] bg-white p-3.5 flex flex-col justify-between gap-3"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-sm font-bold text-[#17324D] truncate">
+                          <p className="text-sm font-bold text-[#0B1F33] truncate">
                             {order.clientName}
                           </p>
-                          <p className="text-xs font-mono text-[#617282]">
+                          <p className="text-xs font-mono text-[#5A6B7C]">
                             {order.id} · {order.status} · {order.paymentMethod}
                           </p>
-                          <p className="text-xs text-[#172B3A] mt-1 break-words">
+                          <p className="text-xs text-[#0F2336] mt-1 break-words">
                             {formatSaleItemsCompact(order.items, 3)}
                           </p>
                         </div>
-                        <span className="font-mono text-sm font-bold text-[#2864A5] tabular-nums shrink-0">
+                        <span className="font-mono text-sm font-bold text-[#1D5CA4] tabular-nums shrink-0">
                           {formatFCFA(order.total)}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E1E8EF]">
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#DCE4ED]">
                         <button
                           type="button"
                           disabled={isValidatingSale}
                           onClick={() => handleLoadOrderIntoSale(order)}
-                          className="flex-1 px-3 py-2 min-h-[42px] text-xs font-semibold rounded-lg bg-[#2864A5] hover:bg-[#205288] text-white disabled:opacity-50"
+                          className="flex-1 px-3 py-2 min-h-[42px] text-xs font-semibold rounded-lg bg-[#1D5CA4] hover:bg-[#164984] text-white disabled:opacity-50"
                         >
                           Charger au ticket
                         </button>
@@ -1506,7 +1506,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                 showTimedNotice(`Commande #${order.id} marquée livrée.`);
                               })
                             }
-                            className="px-3 py-2 min-h-[42px] text-xs font-semibold rounded-lg border border-[#BCE3CE] bg-[#EDF8F2] hover:bg-[#DFF3E8] text-[#218653] inline-flex items-center gap-1.5 disabled:opacity-60"
+                            className="px-3 py-2 min-h-[42px] text-xs font-semibold rounded-lg border border-[#B6DFCA] bg-[#ECF7F1] hover:bg-[#DFF3E8] text-[#16794B] inline-flex items-center gap-1.5 disabled:opacity-60"
                           >
                             {isRowActionPendingKey(`deliver-${order.id}`) ? (
                               <>
@@ -1530,16 +1530,16 @@ export const BoutikaSalesView: React.FC<Props> = ({
         {/* Panneau Ticket de vente exécutif */}
         <aside
           id="boutika-checkout-panel"
-          className="lg:col-span-5 lg:sticky lg:top-20 rounded-xl border border-[#E1E8EF] bg-white overflow-hidden shadow-xs"
+          className="lg:col-span-5 lg:sticky lg:top-20 rounded-xl border border-[#DCE4ED] bg-white overflow-hidden shadow-xs"
         >
           <div
-            className="px-4 sm:px-5 py-3.5 border-b border-[#1E3F61] flex items-center justify-between gap-2"
-            style={{ backgroundColor: '#17324D', color: '#FFFFFF' }}
+            className="px-4 sm:px-5 py-3.5 border-b border-[#132E4A] flex items-center justify-between gap-2"
+            style={{ backgroundColor: '#0B1F33', color: '#FFFFFF' }}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div
                 className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                style={{ backgroundColor: '#1E3F61', color: '#5EC9CD' }}
+                style={{ backgroundColor: '#132E4A', color: '#5EC9CD' }}
               >
                 <Receipt className="w-4 h-4" />
               </div>
@@ -1558,7 +1558,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={clearCart}
-                className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#2864A5] text-[#E1E8EF] hover:bg-[#1E3F61] hover:text-white inline-flex items-center gap-1 shrink-0"
+                className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#1D5CA4] text-[#DCE4ED] hover:bg-[#132E4A] hover:text-white inline-flex items-center gap-1 shrink-0"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Vider</span>
@@ -1568,7 +1568,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
 
           <div className="p-4 sm:p-5 space-y-4">
             {notice && (
-              <div className="rounded-lg bg-[#EDF8F2] border border-[#BCE3CE] px-3 py-2.5 text-xs font-semibold text-[#218653] inline-flex items-center gap-2 w-full">
+              <div className="rounded-lg bg-[#ECF7F1] border border-[#B6DFCA] px-3 py-2.5 text-xs font-semibold text-[#16794B] inline-flex items-center gap-2 w-full">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{notice}</span>
               </div>
@@ -1578,7 +1578,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
               <div
                 role="alert"
                 className="rounded-lg border px-3 py-2.5 text-xs font-semibold inline-flex items-start gap-2 w-full"
-                style={{ backgroundColor: '#FDF1F1', borderColor: '#EFC2C2', color: '#C34242' }}
+                style={{ backgroundColor: '#FDF1F1', borderColor: '#EFC2C2', color: '#B83737' }}
               >
                 <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{creditError}</span>
@@ -1586,12 +1586,12 @@ export const BoutikaSalesView: React.FC<Props> = ({
             )}
 
             {cartLines.length === 0 ? (
-              <p className="py-5 text-center text-xs text-[#617282] border border-dashed border-[#E1E8EF] rounded-xl">
+              <p className="py-5 text-center text-xs text-[#5A6B7C] border border-dashed border-[#DCE4ED] rounded-xl">
                 Saisissez vos articles dans le <strong>Carnet</strong> ou sélectionnez-les dans le{' '}
                 <strong>Catalogue</strong>.
               </p>
             ) : (
-              <div className="divide-y divide-[#E1E8EF] max-h-[260px] overflow-y-auto pr-1">
+              <div className="divide-y divide-[#DCE4ED] max-h-[260px] overflow-y-auto pr-1">
                 {cartLines.map((line) => {
                   const isNotebookLine = line.productId.startsWith('LIBRE-');
                   const prod = isNotebookLine
@@ -1606,29 +1606,29 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     >
                       <div className="min-w-0 flex-1 basis-full sm:basis-auto">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <p className="font-semibold text-[#172B3A] break-words">
+                          <p className="font-semibold text-[#0F2336] break-words">
                             {line.productName}
                           </p>
                           {isNotebookLine && (
                             <span
                               className="px-2 py-0.5 rounded text-xs font-semibold"
-                              style={{ backgroundColor: '#EBF7F7', color: '#087E83' }}
+                              style={{ backgroundColor: '#EBF7F7', color: '#1D5CA4' }}
                             >
                               Carnet
                             </span>
                           )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                          <p className="text-xs font-mono text-[#617282] tabular-nums">
+                          <p className="text-xs font-mono text-[#5A6B7C] tabular-nums">
                             {formatFCFA(line.unitPrice)} / u ·{' '}
                             <span
                               className="font-semibold"
                               style={{
                                 color: isNotebookLine
-                                  ? '#087E83'
+                                  ? '#1D5CA4'
                                   : line.priceTier === 'gros'
-                                    ? '#218653'
-                                    : '#2864A5',
+                                    ? '#16794B'
+                                    : '#1D5CA4',
                               }}
                             >
                               {isNotebookLine
@@ -1647,7 +1647,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                   [prod.id]: line.priceTier === 'gros' ? 'detail' : 'gros',
                                 }))
                               }
-                              className="px-2 py-0.5 text-xs font-semibold rounded border border-[#E1E8EF] bg-[#F4F7FA] text-[#17324D]"
+                              className="px-2 py-0.5 text-xs font-semibold rounded border border-[#DCE4ED] bg-[#F1F5F9] text-[#0B1F33]"
                             >
                               {line.priceTier === 'gros' ? 'Passer Détail' : 'Passer Gros'}
                             </button>
@@ -1660,10 +1660,10 @@ export const BoutikaSalesView: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => adjustCart(prod, -1)}
-                            className="w-8 h-8 rounded border border-[#E1E8EF] flex items-center justify-center text-[#17324D]"
+                            className="w-8 h-8 rounded border border-[#DCE4ED] flex items-center justify-center text-[#0B1F33]"
                           >
                             {line.quantity === 1 ? (
-                              <Trash2 className="w-3.5 h-3.5 text-[#C34242]" />
+                              <Trash2 className="w-3.5 h-3.5 text-[#B83737]" />
                             ) : (
                               <Minus className="w-3.5 h-3.5" />
                             )}
@@ -1675,20 +1675,20 @@ export const BoutikaSalesView: React.FC<Props> = ({
                             value={line.quantity}
                             onChange={(e) => setCartQty(prod, Number(e.target.value))}
                             aria-label={`Quantité ${line.productName}`}
-                            className="w-12 h-8 text-center font-mono text-xs font-bold border border-[#E1E8EF] rounded bg-white text-[#172B3A] tabular-nums"
+                            className="w-12 h-8 text-center font-mono text-xs font-bold border border-[#DCE4ED] rounded bg-white text-[#0F2336] tabular-nums"
                           />
                           <button
                             type="button"
                             onClick={() => adjustCart(prod, 1)}
                             disabled={line.quantity >= prod.quantity}
-                            className="w-8 h-8 rounded border border-[#E1E8EF] flex items-center justify-center text-[#17324D] disabled:opacity-40"
+                            className="w-8 h-8 rounded border border-[#DCE4ED] flex items-center justify-center text-[#0B1F33] disabled:opacity-40"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       ) : (
                         <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-xs text-[#617282] tabular-nums">
+                          <span className="font-mono text-xs text-[#5A6B7C] tabular-nums">
                             ×{line.quantity}
                           </span>
                           <button
@@ -1697,14 +1697,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                               removeNotebookRow(line.productId.replace(/^LIBRE-/, ''))
                             }
                             aria-label={`Retirer ${line.productName}`}
-                            className="w-8 h-8 rounded border border-[#E1E8EF] flex items-center justify-center text-[#617282] hover:text-[#C34242]"
+                            className="w-8 h-8 rounded border border-[#DCE4ED] flex items-center justify-center text-[#5A6B7C] hover:text-[#B83737]"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       )}
 
-                      <span className="font-mono text-xs font-bold tabular-nums sm:w-24 text-right ml-auto text-[#17324D]">
+                      <span className="font-mono text-xs font-bold tabular-nums sm:w-24 text-right ml-auto text-[#0B1F33]">
                         {formatFCFA(line.lineTotal)}
                       </span>
                     </div>
@@ -1713,10 +1713,10 @@ export const BoutikaSalesView: React.FC<Props> = ({
               </div>
             )}
 
-            <div className="space-y-3 pt-3 border-t border-[#E1E8EF]">
+            <div className="space-y-3 pt-3 border-t border-[#DCE4ED]">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#617282] mb-1">
+                  <label className="block text-xs font-semibold text-[#5A6B7C] mb-1">
                     Client {paymentMethod === 'Crédit client' ? '*' : ''}
                   </label>
                   <input
@@ -1730,7 +1730,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     placeholder={
                       paymentMethod === 'Crédit client' ? 'Nom obligatoire…' : 'Client comptoir'
                     }
-                    className="w-full px-3 py-2 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
+                    className="w-full px-3 py-2 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336]"
                   />
                   {clients.length > 0 && (
                     <datalist id="boutika-sales-clients">
@@ -1741,7 +1741,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                   )}
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#617282] mb-1">
+                  <label className="block text-xs font-semibold text-[#5A6B7C] mb-1">
                     Réduction (F CFA)
                   </label>
                   <input
@@ -1751,7 +1751,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     step={500}
                     value={discount}
                     onChange={(e) => setDiscount(e.target.value)}
-                    className="w-full px-3 py-2 min-h-[44px] text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] tabular-nums"
+                    className="w-full px-3 py-2 min-h-[44px] text-sm font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] tabular-nums"
                   />
                 </div>
               </div>
@@ -1762,7 +1762,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setClientName('')}
-                      className="px-2.5 py-1 text-xs font-medium rounded-md border border-[#E1E8EF] bg-[#F4F7FA] text-[#172B3A] shrink-0"
+                      className="px-2.5 py-1 text-xs font-medium rounded-md border border-[#DCE4ED] bg-[#F1F5F9] text-[#0F2336] shrink-0"
                     >
                       Client comptoir
                     </button>
@@ -1782,14 +1782,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                         style={
                           selected
                             ? {
-                                backgroundColor: '#17324D',
+                                backgroundColor: '#0B1F33',
                                 color: '#FFFFFF',
-                                borderColor: '#17324D',
+                                borderColor: '#0B1F33',
                               }
                             : {
-                                backgroundColor: '#F4F7FA',
-                                color: '#172B3A',
-                                borderColor: '#E1E8EF',
+                                backgroundColor: '#F1F5F9',
+                                color: '#0F2336',
+                                borderColor: '#DCE4ED',
                               }
                         }
                       >
@@ -1804,7 +1804,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-[#617282] mb-1.5">
+                <label className="block text-xs font-semibold text-[#5A6B7C] mb-1.5">
                   Moyen de paiement
                 </label>
                 <div className="flex flex-wrap gap-1.5">
@@ -1822,14 +1822,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
                         style={
                           active
                             ? {
-                                backgroundColor: m === 'Crédit client' ? '#B7791F' : '#17324D',
+                                backgroundColor: m === 'Crédit client' ? '#A67617' : '#0B1F33',
                                 color: '#FFFFFF',
-                                borderColor: m === 'Crédit client' ? '#B7791F' : '#17324D',
+                                borderColor: m === 'Crédit client' ? '#A67617' : '#0B1F33',
                               }
                             : {
                                 backgroundColor: '#FFFFFF',
-                                color: '#172B3A',
-                                borderColor: '#E1E8EF',
+                                color: '#0F2336',
+                                borderColor: '#DCE4ED',
                               }
                         }
                       >
@@ -1843,14 +1843,14 @@ export const BoutikaSalesView: React.FC<Props> = ({
               {paymentMethod === 'Crédit client' && (
                 <div
                   className="rounded-xl border p-3.5 space-y-2.5 text-xs"
-                  style={{ backgroundColor: '#FDF7EC', borderColor: '#EDD4A2', color: '#172B3A' }}
+                  style={{ backgroundColor: '#FCF6EA', borderColor: '#EAD3A1', color: '#0F2336' }}
                 >
-                  <div className="inline-flex items-center gap-1.5 font-semibold" style={{ color: '#B7791F' }}>
+                  <div className="inline-flex items-center gap-1.5 font-semibold" style={{ color: '#A67617' }}>
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     <span>Vente à crédit · Le nom du client est obligatoire</span>
                   </div>
                   <div>
-                    <label className="block font-semibold mb-1 text-[#172B3A]">
+                    <label className="block font-semibold mb-1 text-[#0F2336]">
                       Avance versée aujourd&apos;hui (F CFA)
                     </label>
                     <input
@@ -1863,25 +1863,25 @@ export const BoutikaSalesView: React.FC<Props> = ({
                       className="w-full px-3 py-2 min-h-[42px] text-sm font-mono rounded-lg border tabular-nums"
                       style={{
                         backgroundColor: '#FFFFFF',
-                        borderColor: '#EDD4A2',
-                        color: '#172B3A',
+                        borderColor: '#EAD3A1',
+                        color: '#0F2336',
                       }}
                     />
                   </div>
                   <div className="flex items-center justify-between font-mono font-bold tabular-nums">
-                    <span style={{ color: '#218653' }}>
+                    <span style={{ color: '#16794B' }}>
                       Encaissé : {formatFCFA(creditBreakdown.paidAmount)}
                     </span>
-                    <span style={{ color: '#B7791F' }}>
+                    <span style={{ color: '#A67617' }}>
                       Crédit dû : {formatFCFA(creditBreakdown.creditRemaining)}
                     </span>
                   </div>
                 </div>
               )}
 
-              <div className="flex items-center justify-between pt-2.5 border-t border-[#E1E8EF] text-base font-display font-bold text-[#17324D]">
+              <div className="flex items-center justify-between pt-2.5 border-t border-[#DCE4ED] text-base font-display font-bold text-[#0B1F33]">
                 <span>Total net</span>
-                <span className="font-mono text-lg text-[#2864A5] tabular-nums">
+                <span className="font-mono text-lg text-[#1D5CA4] tabular-nums">
                   {formatFCFA(total)}
                 </span>
               </div>
@@ -1890,7 +1890,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                 type="button"
                 disabled={cartLines.length === 0 || dailySalesBlocked || isValidatingSale}
                 onClick={() => handleSubmit('checkout')}
-                className="w-full py-3.5 min-h-[50px] text-sm font-bold text-white bg-[#17324D] hover:bg-[#10253A] disabled:bg-[#C6D2DF] disabled:text-[#617282] rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+                className="w-full py-3.5 min-h-[50px] text-sm font-bold text-white bg-[#0B1F33] hover:bg-[#10253A] disabled:bg-[#C6D2DF] disabled:text-[#5A6B7C] rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
               >
                 {isValidatingSale && validatingOrigin === 'checkout' ? (
                   <>
@@ -1924,20 +1924,20 @@ export const BoutikaSalesView: React.FC<Props> = ({
       </div>
 
       {/* Cahier des ventes & traçabilité */}
-      <section className="rounded-xl border border-[#E1E8EF] bg-white overflow-hidden shadow-xs">
-        <div className="px-4 sm:px-5 py-4 border-b border-[#E1E8EF] flex flex-wrap items-center justify-between gap-3">
+      <section className="rounded-xl border border-[#DCE4ED] bg-white overflow-hidden shadow-xs">
+        <div className="px-4 sm:px-5 py-4 border-b border-[#DCE4ED] flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-display font-bold text-[#17324D]">
+            <h2 className="text-base font-display font-bold text-[#0B1F33]">
               Cahier des ventes
             </h2>
-            <p className="text-xs text-[#617282]">
+            <p className="text-xs text-[#5A6B7C]">
               {ledgerFilter === 'today' ? `Aujourd'hui · ${activeToday}` : 'Historique complet'}
             </p>
           </div>
 
           <div
             className="inline-flex items-center rounded-lg border p-0.5 text-xs"
-            style={{ borderColor: '#E1E8EF', backgroundColor: '#F4F7FA' }}
+            style={{ borderColor: '#DCE4ED', backgroundColor: '#F1F5F9' }}
             role="group"
             aria-label="Filtre du cahier des ventes"
           >
@@ -1947,8 +1947,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
               className="px-3 py-1.5 min-h-[36px] font-semibold rounded-md transition-colors"
               style={
                 ledgerFilter === 'today'
-                  ? { backgroundColor: '#17324D', color: '#FFFFFF' }
-                  : { backgroundColor: 'transparent', color: '#172B3A' }
+                  ? { backgroundColor: '#0B1F33', color: '#FFFFFF' }
+                  : { backgroundColor: 'transparent', color: '#0F2336' }
               }
             >
               Aujourd&apos;hui ({todaySummary.count})
@@ -1959,8 +1959,8 @@ export const BoutikaSalesView: React.FC<Props> = ({
               className="px-3 py-1.5 min-h-[36px] font-semibold rounded-md transition-colors"
               style={
                 ledgerFilter === 'all'
-                  ? { backgroundColor: '#17324D', color: '#FFFFFF' }
-                  : { backgroundColor: 'transparent', color: '#172B3A' }
+                  ? { backgroundColor: '#0B1F33', color: '#FFFFFF' }
+                  : { backgroundColor: 'transparent', color: '#0F2336' }
               }
             >
               Toutes ({sales.length})
@@ -1968,30 +1968,30 @@ export const BoutikaSalesView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 border-b border-[#E1E8EF] bg-[#F4F7FA] divide-y sm:divide-y-0 divide-x divide-[#E1E8EF]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 border-b border-[#DCE4ED] bg-[#F1F5F9] divide-y sm:divide-y-0 divide-x divide-[#DCE4ED]">
           <div className="p-3 sm:px-4">
-            <p className="text-xs font-medium text-[#617282]">Ventes validées</p>
-            <p className="text-base font-mono font-bold text-[#17324D] tabular-nums mt-0.5">
+            <p className="text-xs font-medium text-[#5A6B7C]">Ventes validées</p>
+            <p className="text-base font-mono font-bold text-[#0B1F33] tabular-nums mt-0.5">
               {displayedCashbookSummary.count}
             </p>
           </div>
           <div className="p-3 sm:px-4">
-            <p className="text-xs font-medium text-[#617282]">Total vendu</p>
-            <p className="text-base font-mono font-bold text-[#2864A5] tabular-nums mt-0.5">
+            <p className="text-xs font-medium text-[#5A6B7C]">Total vendu</p>
+            <p className="text-base font-mono font-bold text-[#1D5CA4] tabular-nums mt-0.5">
               {formatFCFA(displayedCashbookSummary.totalAmount)}
             </p>
           </div>
           <div className="p-3 sm:px-4">
-            <p className="text-xs font-medium text-[#617282]">Encaissé</p>
-            <p className="text-base font-mono font-bold text-[#218653] tabular-nums mt-0.5">
+            <p className="text-xs font-medium text-[#5A6B7C]">Encaissé</p>
+            <p className="text-base font-mono font-bold text-[#16794B] tabular-nums mt-0.5">
               {formatFCFA(displayedCashbookSummary.collectedAmount)}
             </p>
           </div>
           <div className="p-3 sm:px-4">
-            <p className="text-xs font-medium text-[#617282]">Crédits accordés</p>
+            <p className="text-xs font-medium text-[#5A6B7C]">Crédits accordés</p>
             <p
               className="text-base font-mono font-bold tabular-nums mt-0.5"
-              style={{ color: '#B7791F' }}
+              style={{ color: '#A67617' }}
             >
               {formatFCFA(displayedCashbookSummary.creditAmount)}
             </p>
@@ -1999,37 +1999,37 @@ export const BoutikaSalesView: React.FC<Props> = ({
         </div>
 
         {displayedSales.length === 0 ? (
-          <p className="py-8 px-4 text-center text-xs text-[#617282]">
+          <p className="py-8 px-4 text-center text-xs text-[#5A6B7C]">
             {ledgerFilter === 'today'
               ? "Aucune vente enregistrée aujourd'hui pour le moment."
               : 'Aucune vente enregistrée.'}
           </p>
         ) : (
           <>
-            <div className="sm:hidden divide-y divide-[#E1E8EF]">
+            <div className="sm:hidden divide-y divide-[#DCE4ED]">
               {displayedSales.map((s) => (
                 <div key={s.id} className="p-4 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#17324D] break-words">
+                      <p className="text-sm font-semibold text-[#0B1F33] break-words">
                         {s.clientName}
                       </p>
-                      <p className="text-xs text-[#172B3A] break-words mt-0.5">
+                      <p className="text-xs text-[#0F2336] break-words mt-0.5">
                         {formatSaleItemsCompact(s.items)}
                       </p>
-                      <p className="text-xs font-mono text-[#617282] mt-0.5">
+                      <p className="text-xs font-mono text-[#5A6B7C] mt-0.5">
                         {s.id} · {s.createdAt}
                       </p>
                     </div>
-                    <span className="font-mono text-sm font-bold tabular-nums text-[#17324D] shrink-0">
+                    <span className="font-mono text-sm font-bold tabular-nums text-[#0B1F33] shrink-0">
                       {formatFCFA(s.total)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[#617282]">{s.paymentMethod}</span>
+                      <span className="text-[#5A6B7C]">{s.paymentMethod}</span>
                       {s.paymentMethod === 'Crédit client' && s.status === 'Validée' && (
-                        <span className="font-mono font-semibold text-[#B7791F]">
+                        <span className="font-mono font-semibold text-[#A67617]">
                           (Dû : {formatFCFA(s.creditRemaining ?? s.total)})
                         </span>
                       )}
@@ -2047,7 +2047,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                             onCancelSale(s.id, 'Annulation commerçant avec retour stock'),
                           )
                         }
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs font-semibold text-[#C34242] border border-[#EFC2C2] bg-[#FDF1F1] hover:bg-[#FBE2E2] rounded-lg disabled:opacity-65"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[36px] text-xs font-semibold text-[#B83737] border border-[#EFC2C2] bg-[#FDF1F1] hover:bg-[#FBE2E2] rounded-lg disabled:opacity-65"
                       >
                         {isRowActionPendingKey(`cancel-${s.id}`) ? (
                           <>
@@ -2062,7 +2062,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                         )}
                       </button>
                     ) : (
-                      <span className="text-xs text-[#617282]">Tracée</span>
+                      <span className="text-xs text-[#5A6B7C]">Tracée</span>
                     )}
                   </div>
                 </div>
@@ -2072,55 +2072,55 @@ export const BoutikaSalesView: React.FC<Props> = ({
             <div className="hidden sm:block overflow-x-auto">
               <table className="w-full border-collapse text-sm text-left">
                 <thead>
-                  <tr className="border-b border-[#E1E8EF] text-xs text-[#617282] bg-[#F4F7FA]">
-                    <th className="py-2.5 px-4 font-semibold border-r border-[#E1E8EF]">
+                  <tr className="border-b border-[#DCE4ED] text-xs text-[#5A6B7C] bg-[#F1F5F9]">
+                    <th className="py-2.5 px-4 font-semibold border-r border-[#DCE4ED]">
                       Référence
                     </th>
-                    <th className="py-2.5 px-4 font-semibold border-r border-[#E1E8EF]">Date</th>
-                    <th className="py-2.5 px-4 font-semibold border-r border-[#E1E8EF]">
+                    <th className="py-2.5 px-4 font-semibold border-r border-[#DCE4ED]">Date</th>
+                    <th className="py-2.5 px-4 font-semibold border-r border-[#DCE4ED]">
                       Articles
                     </th>
-                    <th className="py-2.5 px-4 font-semibold border-r border-[#E1E8EF]">Client</th>
-                    <th className="py-2.5 px-4 font-semibold border-r border-[#E1E8EF]">
+                    <th className="py-2.5 px-4 font-semibold border-r border-[#DCE4ED]">Client</th>
+                    <th className="py-2.5 px-4 font-semibold border-r border-[#DCE4ED]">
                       Paiement
                     </th>
-                    <th className="py-2.5 px-4 font-semibold border-r border-[#E1E8EF]">Statut</th>
-                    <th className="py-2.5 px-4 text-right font-semibold border-r border-[#E1E8EF]">
+                    <th className="py-2.5 px-4 font-semibold border-r border-[#DCE4ED]">Statut</th>
+                    <th className="py-2.5 px-4 text-right font-semibold border-r border-[#DCE4ED]">
                       Montant
                     </th>
                     <th className="py-2.5 px-4 text-right font-semibold">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E1E8EF]">
+                <tbody className="divide-y divide-[#DCE4ED]">
                   {displayedSales.map((s) => (
-                    <tr key={s.id} className="hover:bg-[#F4F7FA]">
-                      <td className="py-2.5 px-4 font-mono text-xs text-[#617282] border-r border-[#E1E8EF]">
+                    <tr key={s.id} className="hover:bg-[#F1F5F9]">
+                      <td className="py-2.5 px-4 font-mono text-xs text-[#5A6B7C] border-r border-[#DCE4ED]">
                         {s.id}
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-xs text-[#617282] whitespace-nowrap border-r border-[#E1E8EF]">
+                      <td className="py-2.5 px-4 font-mono text-xs text-[#5A6B7C] whitespace-nowrap border-r border-[#DCE4ED]">
                         {s.createdAt}
                       </td>
-                      <td className="py-2.5 px-4 text-xs text-[#172B3A] border-r border-[#E1E8EF] max-w-[220px] truncate">
+                      <td className="py-2.5 px-4 text-xs text-[#0F2336] border-r border-[#DCE4ED] max-w-[220px] truncate">
                         {formatSaleItemsCompact(s.items)}
                       </td>
-                      <td className="py-2.5 px-4 font-medium text-[#17324D] border-r border-[#E1E8EF]">
+                      <td className="py-2.5 px-4 font-medium text-[#0B1F33] border-r border-[#DCE4ED]">
                         {s.clientName}
                       </td>
-                      <td className="py-2.5 px-4 text-xs text-[#617282] border-r border-[#E1E8EF]">
+                      <td className="py-2.5 px-4 text-xs text-[#5A6B7C] border-r border-[#DCE4ED]">
                         <span>{s.paymentMethod}</span>
                         {s.paymentMethod === 'Crédit client' && s.status === 'Validée' && (
-                          <span className="block font-mono font-semibold text-[#B7791F]">
+                          <span className="block font-mono font-semibold text-[#A67617]">
                             Crédit dû : {formatFCFA(s.creditRemaining ?? s.total)}
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 px-4 border-r border-[#E1E8EF]">
+                      <td className="py-2.5 px-4 border-r border-[#DCE4ED]">
                         <StatusBadge
                           tone={s.status === 'Validée' ? 'success' : 'danger'}
                           label={s.status}
                         />
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono font-bold tabular-nums text-[#17324D] whitespace-nowrap border-r border-[#E1E8EF]">
+                      <td className="py-2.5 px-4 text-right font-mono font-bold tabular-nums text-[#0B1F33] whitespace-nowrap border-r border-[#DCE4ED]">
                         {formatFCFA(s.total)}
                       </td>
                       <td className="py-2.5 px-4 text-right">
@@ -2133,7 +2133,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                                 onCancelSale(s.id, 'Annulation commerçant avec retour stock'),
                               )
                             }
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#C34242] hover:bg-[#FDF1F1] rounded-lg disabled:opacity-65"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-[#B83737] hover:bg-[#FDF1F1] rounded-lg disabled:opacity-65"
                           >
                             {isRowActionPendingKey(`cancel-${s.id}`) ? (
                               <>
@@ -2148,7 +2148,7 @@ export const BoutikaSalesView: React.FC<Props> = ({
                             )}
                           </button>
                         ) : (
-                          <span className="text-xs text-[#617282]">Tracée</span>
+                          <span className="text-xs text-[#5A6B7C]">Tracée</span>
                         )}
                       </td>
                     </tr>

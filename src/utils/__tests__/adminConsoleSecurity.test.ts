@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createAdminSecurityManager, DEFAULT_NO_IAM_CAPABILITIES } from '../adminSecurityServer';
 import {
   createAdminPlatformService,
+  createFirestoreRestAdapter,
   sanitizeTextForAdminLog,
   stripCustomerPiiFromPayload,
   type AdminFirestoreAdapter,
@@ -96,10 +97,15 @@ function createInMemoryAdapter(seedShops: Record<string, Record<string, unknown>
       upsertedCalls.push({ collectionPath, docId, data });
       return { ok: true, status: 200 };
     },
-    async patchDocument(collectionPath, docId, data, updateMaskPaths) {
+    async patchDocument(collectionPath, docId, data, updateMaskPaths, _idToken, serverTimestampFields) {
       const prev = store.get(`${collectionPath}/${docId}`) ?? {};
       store.set(`${collectionPath}/${docId}`, { ...prev, ...data });
-      patchedCalls.push({ collectionPath, docId, mask: updateMaskPaths, data });
+      patchedCalls.push({
+        collectionPath,
+        docId,
+        mask: updateMaskPaths,
+        data: serverTimestampFields ? { ...data, __serverTimestampFields: serverTimestampFields } : data,
+      });
       return { ok: true, status: 200 };
     },
   };
@@ -503,7 +509,8 @@ describe('BOUTIKA-GESTION — Suite des 12 tests de sécurité de la Console Adm
     expect(okRes.statusCode).toBe(200);
     expect(okRes.body.dataPreserved).toBe(true);
     expect(patchedCalls).toHaveLength(1);
-    expect(patchedCalls[0].mask).toEqual(['subscriptionStatus', 'updatedAt']);
+    expect(patchedCalls[0].mask).toEqual(['subscriptionStatus']);
+    expect(patchedCalls[0].data.__serverTimestampFields).toEqual(['updatedAt']);
   });
 
   it('Test 9 : applique l’isolation inter-boutiques sur les événements plateforme', async () => {
@@ -862,5 +869,151 @@ describe('BOUTIKA-GESTION — Suite des 12 tests de sécurité de la Console Adm
     );
     expect(secondAdminRes.statusCode).toBe(403);
     expect(secondAdminRes.body.authorized).toBe(false);
+  });
+
+  it('Test 15 : patchDocument utilise Firestore :commit avec REQUEST_TIME pour updatedAt', async () => {
+    const calls: Array<{ url: string; method: string; body: string }> = [];
+    const adapter = createFirestoreRestAdapter({
+      projectId: 'proj-test',
+      firestoreDatabaseId: 'db-test',
+      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({
+          url: String(input),
+          method: init?.method ?? 'GET',
+          body: String(init?.body ?? ''),
+        });
+        return new Response(JSON.stringify({ writeResults: [{}] }), { status: 200 });
+      }) as typeof fetch,
+    });
+
+    const res = await adapter.patchDocument(
+      'boutiques',
+      'btk-shop-a',
+      { subscriptionStatus: 'Suspendu', updatedAt: new Date('2026-01-01T00:00:00Z') },
+      ['subscriptionStatus', 'updatedAt'],
+      'owner-id-token',
+      ['updatedAt'],
+    );
+    expect(res.ok).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe(
+      'https://firestore.googleapis.com/v1/projects/proj-test/databases/db-test/documents:commit',
+    );
+    expect(calls[0].method).toBe('POST');
+    const parsed = JSON.parse(calls[0].body) as {
+      writes: Array<{
+        update: { name: string; fields: Record<string, unknown> };
+        updateMask: { fieldPaths: string[] };
+        updateTransforms: Array<{ fieldPath: string; setToServerValue: string }>;
+        currentDocument: { exists: boolean };
+      }>;
+    };
+    const write = parsed.writes[0];
+    expect(write.update.name).toBe(
+      'projects/proj-test/databases/db-test/documents/boutiques/btk-shop-a',
+    );
+    expect(write.update.fields).toEqual({
+      subscriptionStatus: { stringValue: 'Suspendu' },
+    });
+    expect(write.updateMask.fieldPaths).toEqual(['subscriptionStatus']);
+    expect(write.updateTransforms).toEqual([
+      { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+    ]);
+    expect(write.currentDocument).toEqual({ exists: true });
+  });
+
+  it('Test 16 : handleChangeShopStatus passe updatedAt en REQUEST_TIME et les notes/alertes remontent les erreurs Firestore', async () => {
+    const serverTimestampArgs: Array<string[] | undefined> = [];
+    const failingAdapter: AdminFirestoreAdapter = {
+      mode: 'caller-id-token-rest',
+      async getDocument(collectionPath, docId) {
+        if (collectionPath === 'boutiques' && docId === 'btk-shop-a') {
+          return {
+            ok: true,
+            status: 200,
+            data: { name: 'Boutique Faso A', ownerUid: 'uid-merchant-a' },
+          };
+        }
+        return { ok: false, status: 404, error: 'HTTP 404' };
+      },
+      async listDocuments() {
+        return { ok: true, status: 200, data: [] };
+      },
+      async upsertDocument() {
+        return { ok: false, status: 403, error: 'HTTP 403' };
+      },
+      async patchDocument(_collectionPath, _docId, _data, _mask, _token, serverTimestampFields) {
+        serverTimestampArgs.push(serverTimestampFields);
+        return { ok: true, status: 200 };
+      },
+    };
+
+    const securityManager = createAdminSecurityManager({
+      verifyIdToken: async () => ({
+        uid: 'uid-owner-001',
+        email: 'alainkoeta066@gmail.com',
+        emailVerified: true,
+      }),
+      ownerEmail: 'alainkoeta066@gmail.com',
+      envPasscode: 'AdminBoutika#2026',
+      sessionSecret: 'admin-error-propagation-secret',
+      stateFilePath: createTempStateFile(),
+    });
+    const platformService = createAdminPlatformService({
+      authenticateSignedInUser: securityManager.authenticateSignedInUser,
+      authenticateOwnerSession: securityManager.authenticateOwnerSession,
+      resolveUserOwnerStatus: securityManager.resolveUserOwnerStatus,
+      getSecurityEvents: securityManager.getSecurityEvents,
+      firestoreAdapter: failingAdapter,
+    });
+
+    const verifyRes = createMockRes();
+    await securityManager.handleVerify(
+      { headers: { authorization: 'Bearer owner-token' }, body: { passcode: 'AdminBoutika#2026' } },
+      verifyRes,
+    );
+    const sessionToken = String(verifyRes.body.token);
+
+    const statusRes = createMockRes();
+    await platformService.handleChangeShopStatus(
+      {
+        headers: { authorization: 'Bearer owner-token', 'x-admin-session': sessionToken },
+        params: { boutiqueId: 'btk-shop-a' },
+        body: { nextStatus: 'Suspendu', confirmed: true, reason: 'Vérification conformité' },
+      },
+      statusRes,
+    );
+    expect(statusRes.statusCode).toBe(200);
+    expect(serverTimestampArgs).toEqual([['updatedAt']]);
+
+    const noteRes = createMockRes();
+    await platformService.handleSaveShopNote(
+      {
+        headers: { authorization: 'Bearer owner-token', 'x-admin-session': sessionToken },
+        params: { boutiqueId: 'btk-shop-a' },
+        body: { internalNote: 'Note de suivi importante' },
+      },
+      noteRes,
+    );
+    expect(noteRes.statusCode).toBe(403);
+    expect(noteRes.body.ok).toBe(false);
+    expect(noteRes.body.code).toBe('FIRESTORE_UPDATE_FAILED');
+
+    const alertRes = createMockRes();
+    await platformService.handleAlertDecision(
+      {
+        headers: { authorization: 'Bearer owner-token', 'x-admin-session': sessionToken },
+        body: {
+          alertId: 'btk-shop-a_SUB_EXP',
+          boutiqueId: 'btk-shop-a',
+          status: 'en_examen',
+          internalNote: 'Analyse en cours',
+        },
+      },
+      alertRes,
+    );
+    expect(alertRes.statusCode).toBe(403);
+    expect(alertRes.body.ok).toBe(false);
+    expect(alertRes.body.code).toBe('FIRESTORE_UPDATE_FAILED');
   });
 });

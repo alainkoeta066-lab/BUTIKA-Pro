@@ -39,16 +39,19 @@ import {
   rejectCloudAdminPayment,
   renewCloudSubscription,
   resetPendingGoogleRedirect,
+  saveCloudPaymentSettings,
   saveCloudPlatformConfig,
   sendSupportMessage,
   signInAdminOwnerWithGoogle,
   signOutCloud,
   subscribeAdminCloudData,
+  subscribeAdminPaymentSettings,
   subscribeAdminSupportThreads,
   subscribeAppRelease,
   subscribeBoutiqueSupportMessages,
   subscribeMerchantCloudData,
   subscribeMerchantSupportThread,
+  subscribePublicPaymentConfig,
   subscribePublicPlatformConfig,
   toggleCloudMerchantStatus,
   updateCloudBoutiqueProfile,
@@ -218,11 +221,15 @@ import {
   DigestLogStatus,
   LocalMerchantAccount,
   MerchantSection,
+  MobileMoneyOperatorConfig,
   OwnerProfileRecord,
   PaymentMethodBF,
+  PaymentSettingsHistoryEntry,
+  PaymentSettingsRecord,
   PlanId,
   PlatformPaymentRecord,
   PlatformUserRole,
+  PublicPaymentConfig,
   SaleLineItem,
   SessionRecord,
   StockMovement,
@@ -454,6 +461,7 @@ function emptyMerchantCloudState(): MerchantCloudState {
 function emptyAdminCloudState(): AdminCloudState {
   return {
     loading: false,
+    error: null,
     merchants: [],
     platformPayments: [],
     unsupportedQuestions: [],
@@ -823,6 +831,10 @@ export default function App() {
   const [cloudConversations, setCloudConversations] = useState<AiConversationThread[]>([]);
   const [cloudUsageLogs, setCloudUsageLogs] = useState<AiUsageLogEntry[]>([]);
   const [appRelease, setAppRelease] = useState<AppReleaseInfo | null>(null);
+  const [publicPaymentConfig, setPublicPaymentConfig] = useState<PublicPaymentConfig | null>(null);
+  const [adminPaymentSettings, setAdminPaymentSettings] = useState<PaymentSettingsRecord | null>(null);
+  const [adminPaymentSettingsHistory, setAdminPaymentSettingsHistory] = useState<PaymentSettingsHistoryEntry[]>([]);
+  const [adminPaymentSettingsError, setAdminPaymentSettingsError] = useState<string | null>(null);
   const [merchantSupportThread, setMerchantSupportThread] = useState<SupportThreadSummary | null>(null);
   const [merchantSupportMessages, setMerchantSupportMessages] = useState<SupportMessage[]>([]);
   const [merchantSupportLoading, setMerchantSupportLoading] = useState(false);
@@ -1037,6 +1049,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    return subscribePublicPaymentConfig((cfg) => {
+      if (cfg) {
+        setPublicPaymentConfig(cfg);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     return subscribePublicPlatformConfig((cfg) => {
       if (cfg.plans && isValidPlansList(cfg.plans)) {
         setPlans(cfg.plans);
@@ -1044,6 +1064,9 @@ export default function App() {
       }
       if (cfg.platformSettings) {
         setPlatformSettings(cfg.platformSettings);
+      }
+      if (cfg.paymentOperators) {
+        setPublicPaymentConfig(cfg.paymentOperators);
       }
       if (cfg.release) {
         setAppRelease((prev) => {
@@ -1254,19 +1277,32 @@ export default function App() {
     ) {
       setAdminCloud(emptyAdminCloudState());
       setAdminSupportThreads([]);
+      setAdminPaymentSettings(null);
+      setAdminPaymentSettingsHistory([]);
+      setAdminPaymentSettingsError(null);
       return;
     }
 
-    setAdminCloud((prev) => ({ ...prev, loading: true }));
+    setAdminCloud((prev) => ({ ...prev, loading: true, error: null }));
+    setAdminPaymentSettingsError(null);
     const unsubAdmin = subscribeAdminCloudData((next) => {
       setAdminCloud(next);
     });
     const unsubSupportThreads = subscribeAdminSupportThreads((threads) => {
       setAdminSupportThreads(threads);
     });
+    const unsubPaymentSettings = subscribeAdminPaymentSettings({
+      onSettings: (settings) => {
+        setAdminPaymentSettingsError(null);
+        setAdminPaymentSettings(settings);
+      },
+      onHistory: (entries) => setAdminPaymentSettingsHistory(entries),
+      onError: (err) => setAdminPaymentSettingsError(formatAuthErrorFr(err)),
+    });
     return () => {
       unsubAdmin();
       unsubSupportThreads();
+      unsubPaymentSettings();
     };
   }, [firebaseUser, isCloudAdmin, surface, adminSession, adminRefreshNonce]);
 
@@ -4088,6 +4124,35 @@ export default function App() {
     });
   };
 
+  const handleSavePaymentSettings = async (draft: {
+    orangeMoney: MobileMoneyOperatorConfig;
+    moovMoney: MobileMoneyOperatorConfig;
+    instructions: string;
+    paymentSystemEnabled: boolean;
+  }) => {
+    if (!firebaseUser || !isCloudAdmin || !adminSession?.token) {
+      throw new Error(
+        'Connectez-vous avec votre session propriétaire vérifiée et déverrouillez la Console Admin.',
+      );
+    }
+    const { saved, publicConfig } = await saveCloudPaymentSettings({
+      adminUid: firebaseUser.uid,
+      adminEmail: firebaseUser.email,
+      orangeMoney: draft.orangeMoney,
+      moovMoney: draft.moovMoney,
+      instructions: draft.instructions,
+      paymentSystemEnabled: draft.paymentSystemEnabled,
+      previous: adminPaymentSettings,
+    });
+    setAdminPaymentSettings(saved);
+    setPublicPaymentConfig(publicConfig);
+    void recordAdminAuditLog({
+      adminSessionToken: adminSession.token,
+      action: 'admin_payment_settings_updated',
+      detail: `Numéros de réception mis à jour (OM BF: ${saved.orangeMoney.active ? 'actif' : 'inactif'}, Moov BF: ${saved.moovMoney.active ? 'actif' : 'inactif'}, système: ${saved.paymentSystemEnabled ? 'activé' : 'désactivé'}).`,
+    });
+  };
+
   const requestExit = useCallback(
     (target: 'public' | 'apk_exit') => {
       if (shouldPromptLockOnExit(shopLock)) {
@@ -4684,6 +4749,7 @@ export default function App() {
               cloudUserEmail={firebaseUser?.email ?? null}
               isCloudAdmin={isCloudAdmin}
               cloudLoading={adminCloud.loading}
+              cloudError={adminCloud.error ?? null}
               adminSessionToken={adminSession.token}
               adminSessionExpiresAt={adminSession.expiresAt}
               iamCapabilities={serverAdminAuth.iamCapabilities}
@@ -4698,6 +4764,10 @@ export default function App() {
               onToggleMerchantStatus={handleToggleMerchantStatus}
               onApprovePayment={handleApproveAdminPayment}
               onRejectPayment={handleRejectAdminPayment}
+              paymentSettings={adminPaymentSettings}
+              paymentSettingsHistory={adminPaymentSettingsHistory}
+              paymentSettingsError={adminPaymentSettingsError}
+              onSavePaymentSettings={handleSavePaymentSettings}
               onBackToPublic={exitToPublicSurface}
               adminUid={firebaseUser?.uid ?? null}
               supportThreads={adminSupportThreads}

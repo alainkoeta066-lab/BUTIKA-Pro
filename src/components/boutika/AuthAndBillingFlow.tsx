@@ -524,19 +524,19 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F7FA] text-[#172B3A] flex flex-col">
-      <header className="bg-white border-b border-[#E1E8EF] sticky top-0 z-20">
+    <div className="min-h-screen bg-[#F1F5F9] text-[#0F2336] flex flex-col">
+      <header className="bg-white border-b border-[#DCE4ED] sticky top-0 z-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBackToPublic}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#617282] hover:text-[#17324D] min-h-[44px]"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[#5A6B7C] hover:text-[#0B1F33] min-h-[44px]"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
             <span>Accueil</span>
           </button>
           <BoutikaLogo />
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#087E83]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1D5CA4]">
             <HardDrive className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">Mode local sécurisé</span>
           </div>
@@ -547,23 +547,23 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
         <div className="max-w-lg mx-auto space-y-5">
           {/* CONNEXION À MA BOUTIQUE */}
           {viewMode === 'login' && (
-            <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 sm:p-7 space-y-5">
+            <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 sm:p-7 space-y-5">
               <div className="text-center space-y-2">
                 <div className="flex justify-center">
                   <BoutiqueEmblem preset="midnight-seal" size="md" />
                 </div>
-                <h1 className="text-xl font-display font-bold text-[#17324D]">
+                <h1 className="text-xl font-display font-bold text-[#0B1F33]">
                   Connexion à ma boutique
                 </h1>
-                <p className="text-xs text-[#617282] leading-relaxed">
+                <p className="text-xs text-[#5A6B7C] leading-relaxed">
                   Entrez votre numéro de téléphone et votre code PIN personnel. Fonctionne hors
                   ligne, sans compte Google et sans navigateur externe.
                 </p>
               </div>
 
               {existingLocalAccounts.length > 0 && (
-                <div className="rounded-xl border border-[#E1E8EF] bg-[#F8FAFC] p-3 space-y-2">
-                  <p className="text-[11px] font-semibold text-[#17324D]">
+                <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3 space-y-2">
+                  <p className="text-[11px] font-semibold text-[#0B1F33]">
                     Boutiques enregistrées sur cet appareil :
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -572,10 +572,10 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                         key={acc.accountId}
                         type="button"
                         onClick={() => handlePrefillAccount(acc)}
-                        className="text-left px-3 py-1.5 rounded-lg border border-[#D4DFE9] bg-white hover:border-[#087E83] text-xs transition-colors"
+                        className="text-left px-3 py-1.5 rounded-lg border border-[#D4DFE9] bg-white hover:border-[#1D5CA4] text-xs transition-colors"
                       >
-                        <span className="block font-semibold text-[#17324D]">{acc.boutiqueName}</span>
-                        <span className="block font-mono text-[11px] text-[#617282]">
+                        <span className="block font-semibold text-[#0B1F33]">{acc.boutiqueName}</span>
+                        <span className="block font-mono text-[11px] text-[#5A6B7C]">
                           {acc.phoneDisplay}
                         </span>
                       </button>
@@ -586,7 +586,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
               <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Numéro de téléphone *
                   </label>
                   <div className="flex gap-2">
@@ -594,7 +594,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       aria-label="Indicatif du pays"
                       value={countryDialCode}
                       onChange={(e) => setCountryDialCode(e.target.value)}
-                      className="w-28 shrink-0 px-2.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                      className="w-28 shrink-0 px-2.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                     >
                       {PHONE_COUNTRY_OPTIONS.map((opt) => (
                         <option key={opt.code} value={opt.dialCode}>
@@ -603,7 +603,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       ))}
                     </select>
                     <div className="relative flex-1 min-w-0">
-                      <Phone className="w-4 h-4 text-[#617282] absolute left-3 top-3.5" />
+                      <Phone className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
                       <input
                         type="tel"
                         inputMode="tel"
@@ -615,18 +615,18 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                           if (authError) setAuthError(null);
                         }}
                         placeholder="Ex. 70 12 34 56"
-                        className="w-full pl-9 pr-3 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                        className="w-full pl-9 pr-3 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                       />
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Code PIN personnel *
                   </label>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-[#617282] absolute left-3 top-3.5" />
+                    <Lock className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
                     <input
                       type={showPin ? 'text' : 'password'}
                       inputMode="numeric"
@@ -638,13 +638,13 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                         if (authError) setAuthError(null);
                       }}
                       placeholder="Votre code PIN (4 à 12 chiffres)"
-                      className="w-full pl-9 pr-12 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                      className="w-full pl-9 pr-12 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPin((v) => !v)}
                       aria-label={showPin ? 'Masquer le code PIN' : 'Afficher le code PIN'}
-                      className="absolute right-1 top-0.5 min-w-[42px] min-h-[42px] flex items-center justify-center text-[#617282] hover:text-[#17324D]"
+                      className="absolute right-1 top-0.5 min-w-[42px] min-h-[42px] flex items-center justify-center text-[#5A6B7C] hover:text-[#0B1F33]"
                     >
                       {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -654,7 +654,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 {authError && (
                   <div
                     role="alert"
-                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#C34242] font-medium leading-relaxed"
+                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed"
                   >
                     {authError}
                   </div>
@@ -670,7 +670,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
+                  className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
                 >
                   {isPendingKey('local-login') ? (
                     <>
@@ -686,11 +686,11 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 </button>
               </form>
 
-              <div className="pt-4 border-t border-[#E1E8EF] space-y-2.5 text-center">
+              <div className="pt-4 border-t border-[#DCE4ED] space-y-2.5 text-center">
                 <button
                   type="button"
                   onClick={() => switchMode('register')}
-                  className="w-full py-2.5 min-h-[44px] text-xs font-semibold text-[#087E83] bg-[#EBF7F7] hover:bg-[#DCF0F0] rounded-xl border border-[#B5E2E3] transition-colors inline-flex items-center justify-center gap-2"
+                  className="w-full py-2.5 min-h-[44px] text-xs font-semibold text-[#1D5CA4] bg-[#EBF7F7] hover:bg-[#DCF0F0] rounded-xl border border-[#B5E2E3] transition-colors inline-flex items-center justify-center gap-2"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>Créer un compte commerçant</span>
@@ -700,7 +700,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => switchMode('restore')}
-                    className="text-xs font-semibold text-[#2864A5] hover:underline inline-flex items-center gap-1.5 min-h-[36px]"
+                    className="text-xs font-semibold text-[#1D5CA4] hover:underline inline-flex items-center gap-1.5 min-h-[36px]"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>Restaurer ma boutique</span>
@@ -708,7 +708,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => switchMode('migrate')}
-                    className="text-xs font-medium text-[#617282] hover:text-[#17324D] hover:underline inline-flex items-center gap-1.5 min-h-[36px]"
+                    className="text-xs font-medium text-[#5A6B7C] hover:text-[#0B1F33] hover:underline inline-flex items-center gap-1.5 min-h-[36px]"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Migrer une ancienne boutique</span>
@@ -716,7 +716,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 </div>
               </div>
 
-              <p className="text-[11px] text-[#617282] text-center leading-relaxed">
+              <p className="text-[11px] text-[#5A6B7C] text-center leading-relaxed">
                 {LOCAL_MODE_BACKUP_REMINDER}
               </p>
             </div>
@@ -724,15 +724,15 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
           {/* CRÉER MON COMPTE COMMERÇANT */}
           {viewMode === 'register' && (
-            <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 sm:p-7 space-y-5">
+            <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 sm:p-7 space-y-5">
               <div className="space-y-1.5">
-                <p className="text-xs font-semibold text-[#087E83]">
+                <p className="text-xs font-semibold text-[#1D5CA4]">
                   Inscription autonome hors ligne · Sans compte Google
                 </p>
-                <h1 className="text-xl font-display font-bold text-[#17324D]">
+                <h1 className="text-xl font-display font-bold text-[#0B1F33]">
                   Créer mon compte commerçant
                 </h1>
-                <p className="text-xs text-[#617282] leading-relaxed">
+                <p className="text-xs text-[#5A6B7C] leading-relaxed">
                   Créez votre boutique isolée directement sur cet appareil avec votre numéro de
                   téléphone et votre code PIN personnel. Aucun SMS ni Internet requis.
                 </p>
@@ -748,7 +748,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
               <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Numéro de téléphone *
                   </label>
                   <div className="flex gap-2">
@@ -756,7 +756,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       aria-label="Indicatif du pays"
                       value={countryDialCode}
                       onChange={(e) => setCountryDialCode(e.target.value)}
-                      className="w-28 shrink-0 px-2.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                      className="w-28 shrink-0 px-2.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                     >
                       {PHONE_COUNTRY_OPTIONS.map((opt) => (
                         <option key={opt.code} value={opt.dialCode}>
@@ -775,14 +775,14 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                         if (authError) setAuthError(null);
                       }}
                       placeholder="Ex. 70 12 34 56"
-                      className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                      className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Code PIN personnel (4–12 chiffres) *
                     </label>
                     <div className="relative">
@@ -799,20 +799,20 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                           if (authError) setAuthError(null);
                         }}
                         placeholder="Ex. 2468"
-                        className="w-full pl-3.5 pr-11 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                        className="w-full pl-3.5 pr-11 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                       />
                       <button
                         type="button"
                         onClick={() => setShowPin((v) => !v)}
                         aria-label={showPin ? 'Masquer le code PIN' : 'Afficher le code PIN'}
-                        className="absolute right-1 top-0.5 min-w-[40px] min-h-[40px] flex items-center justify-center text-[#617282]"
+                        className="absolute right-1 top-0.5 min-w-[40px] min-h-[40px] flex items-center justify-center text-[#5A6B7C]"
                       >
                         {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Confirmation du code PIN *
                     </label>
                     <input
@@ -828,13 +828,13 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                         if (authError) setAuthError(null);
                       }}
                       placeholder="Retapez votre code PIN"
-                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Nom et prénom du commerçant *
                   </label>
                   <input
@@ -846,13 +846,13 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       if (authError) setAuthError(null);
                     }}
                     placeholder="Ex. Aminata Traoré"
-                    className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                    className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Nom de la boutique *
                     </label>
                     <input
@@ -864,11 +864,11 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                         if (authError) setAuthError(null);
                       }}
                       placeholder="Ex. Boutique Wend-Panga"
-                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Ville *
                     </label>
                     <input
@@ -880,14 +880,14 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                         if (authError) setAuthError(null);
                       }}
                       placeholder="Ex. Ouahigouya"
-                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="block text-xs font-medium text-[#617282] mb-1.5">
+                    <label className="block text-xs font-medium text-[#5A6B7C] mb-1.5">
                       Quartier / adresse (facultatif)
                     </label>
                     <input
@@ -895,11 +895,11 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       placeholder="Ex. Marché central"
-                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-[#617282] mb-1.5">
+                    <label className="block text-xs font-medium text-[#5A6B7C] mb-1.5">
                       Activité (facultatif)
                     </label>
                     <input
@@ -907,14 +907,14 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       value={category}
                       onChange={(e) => setCategory(e.target.value)}
                       placeholder="Ex. Alimentation, Mode..."
-                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#087E83]"
+                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                     />
                   </div>
                 </div>
 
                 {plans.filter((p) => p.dashboardAccess).length > 0 && (
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Formule de départ
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -929,15 +929,15 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                               onClick={() => setSelectedPlanId(plan.id)}
                               className={`text-left px-3 py-2.5 rounded-xl border text-xs transition-colors ${
                                 active
-                                  ? 'border-[#087E83] bg-[#EBF7F7] text-[#17324D]'
-                                  : 'border-[#E1E8EF] bg-white text-[#617282] hover:border-[#087E83]'
+                                  ? 'border-[#1D5CA4] bg-[#EBF7F7] text-[#0B1F33]'
+                                  : 'border-[#DCE4ED] bg-white text-[#5A6B7C] hover:border-[#1D5CA4]'
                               }`}
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-[#17324D]">{plan.name}</span>
-                                {active && <Check className="w-3.5 h-3.5 text-[#087E83] shrink-0" />}
+                                <span className="font-semibold text-[#0B1F33]">{plan.name}</span>
+                                {active && <Check className="w-3.5 h-3.5 text-[#1D5CA4] shrink-0" />}
                               </div>
-                              <p className="font-mono text-[11px] mt-0.5 text-[#087E83]">
+                              <p className="font-mono text-[11px] mt-0.5 text-[#1D5CA4]">
                                 {plan.priceFCFA === 0
                                   ? `Gratuit · ${plan.durationDays} jours`
                                   : `${formatFCFA(plan.priceFCFA)} / ${plan.durationDays} j`}
@@ -952,7 +952,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 {authError && (
                   <div
                     role="alert"
-                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#C34242] font-medium leading-relaxed"
+                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed"
                   >
                     {authError}
                   </div>
@@ -961,7 +961,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#218653] hover:bg-[#1B6E44] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
+                  className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#16794B] hover:bg-[#12623D] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
                 >
                   {isPendingKey('local-register') ? (
                     <>
@@ -977,17 +977,17 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 </button>
               </form>
 
-              <div className="pt-4 border-t border-[#E1E8EF] text-center">
+              <div className="pt-4 border-t border-[#DCE4ED] text-center">
                 <button
                   type="button"
                   onClick={() => switchMode('login')}
-                  className="text-xs font-semibold text-[#2864A5] hover:underline min-h-[38px]"
+                  className="text-xs font-semibold text-[#1D5CA4] hover:underline min-h-[38px]"
                 >
                   J’ai déjà une boutique sur cet appareil → Se connecter
                 </button>
               </div>
 
-              <p className="text-[11px] text-[#617282] text-center leading-relaxed">
+              <p className="text-[11px] text-[#5A6B7C] text-center leading-relaxed">
                 {LOCAL_MODE_BACKUP_REMINDER}
               </p>
             </div>
@@ -995,33 +995,33 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
           {/* RESTAURER MA BOUTIQUE */}
           {viewMode === 'restore' && (
-            <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 sm:p-7 space-y-5">
+            <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 sm:p-7 space-y-5">
               <div className="space-y-1.5">
                 <button
                   type="button"
                   onClick={() => switchMode('login')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#617282] hover:text-[#17324D] min-h-[36px]"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5A6B7C] hover:text-[#0B1F33] min-h-[36px]"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Retour à la connexion</span>
                 </button>
-                <h1 className="text-xl font-display font-bold text-[#17324D]">
+                <h1 className="text-xl font-display font-bold text-[#0B1F33]">
                   Restaurer ma boutique
                 </h1>
-                <p className="text-xs text-[#617282] leading-relaxed">
+                <p className="text-xs text-[#5A6B7C] leading-relaxed">
                   Importez un fichier de sauvegarde chiffrée <strong>.boutika</strong> ou recevez
                   votre boutique directement depuis un autre téléphone, sans compte Google.
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 p-1 bg-[#F4F7FA] rounded-xl border border-[#E1E8EF]">
+              <div className="grid grid-cols-2 gap-2 p-1 bg-[#F1F5F9] rounded-xl border border-[#DCE4ED]">
                 <button
                   type="button"
                   onClick={() => setRestoreTab('backup')}
                   className={`py-2 min-h-[40px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                     restoreTab === 'backup'
-                      ? 'bg-[#17324D] text-white'
-                      : 'text-[#617282] hover:text-[#17324D]'
+                      ? 'bg-[#0B1F33] text-white'
+                      : 'text-[#5A6B7C] hover:text-[#0B1F33]'
                   }`}
                 >
                   <FileKey2 className="w-3.5 h-3.5" />
@@ -1032,8 +1032,8 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   onClick={() => setRestoreTab('direct')}
                   className={`py-2 min-h-[40px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                     restoreTab === 'direct'
-                      ? 'bg-[#17324D] text-white'
-                      : 'text-[#617282] hover:text-[#17324D]'
+                      ? 'bg-[#0B1F33] text-white'
+                      : 'text-[#5A6B7C] hover:text-[#0B1F33]'
                   }`}
                 >
                   <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -1054,16 +1054,16 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="w-full py-4 px-4 rounded-xl border-2 border-dashed border-[#C6DAEE] bg-[#F4F7FA] hover:bg-[#EEF5FC] text-xs font-semibold text-[#17324D] flex flex-col items-center justify-center gap-1.5"
+                      className="w-full py-4 px-4 rounded-xl border-2 border-dashed border-[#C6DAEE] bg-[#F1F5F9] hover:bg-[#EDF4FC] text-xs font-semibold text-[#0B1F33] flex flex-col items-center justify-center gap-1.5"
                     >
-                      <Upload className="w-5 h-5 text-[#2864A5]" />
+                      <Upload className="w-5 h-5 text-[#1D5CA4]" />
                       <span>
                         {backupMeta
                           ? `Fichier chargé : ${backupMeta.fileName}`
                           : 'Choisir un fichier de sauvegarde (.boutika)'}
                       </span>
                       {backupMeta?.exportedAt && (
-                        <span className="text-[11px] font-normal text-[#617282]">
+                        <span className="text-[11px] font-normal text-[#5A6B7C]">
                           Sauvegarde chiffrée exportée le {backupMeta.exportedAt.slice(0, 10)}
                         </span>
                       )}
@@ -1071,7 +1071,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Mot de passe de la sauvegarde *
                     </label>
                     <input
@@ -1085,7 +1085,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Numéro de téléphone local à associer *
                     </label>
                     <div className="flex gap-2">
@@ -1113,7 +1113,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                      <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                         Nouveau code PIN *
                       </label>
                       <input
@@ -1129,7 +1129,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                      <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                         Confirmer le code PIN *
                       </label>
                       <input
@@ -1149,7 +1149,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   {restoreError && (
                     <div
                       role="alert"
-                      className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#C34242] font-medium"
+                      className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium"
                     >
                       {restoreError}
                     </div>
@@ -1158,7 +1158,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   <button
                     type="submit"
                     disabled={isPending}
-                    className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-60 rounded-xl inline-flex items-center justify-center gap-2"
+                    className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-60 rounded-xl inline-flex items-center justify-center gap-2"
                   >
                     {isPendingKey('restore-backup') ? (
                       <>
@@ -1181,7 +1181,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   onDirectShopReceived={onDirectShopReceived}
                 />
               ) : (
-                <p className="text-xs text-[#617282]">
+                <p className="text-xs text-[#5A6B7C]">
                   Transfert direct indisponible dans cette vue.
                 </p>
               )}
@@ -1190,20 +1190,20 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
           {/* MIGRER UNE ANCIENNE BOUTIQUE */}
           {viewMode === 'migrate' && (
-            <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 sm:p-7 space-y-5">
+            <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 sm:p-7 space-y-5">
               <div className="space-y-1.5">
                 <button
                   type="button"
                   onClick={() => switchMode('login')}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#617282] hover:text-[#17324D] min-h-[36px]"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5A6B7C] hover:text-[#0B1F33] min-h-[36px]"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Retour à la connexion</span>
                 </button>
-                <h1 className="text-xl font-display font-bold text-[#17324D]">
+                <h1 className="text-xl font-display font-bold text-[#0B1F33]">
                   Migrer une ancienne boutique
                 </h1>
-                <p className="text-xs text-[#617282] leading-relaxed">
+                <p className="text-xs text-[#5A6B7C] leading-relaxed">
                   Rattachez un numéro de téléphone et un code PIN personnel à une ancienne boutique
                   présente sur cet appareil sans supprimer vos produits, ventes ni historique.
                 </p>
@@ -1219,19 +1219,19 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
               </TrustCallout>
 
               {legacyLoading ? (
-                <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#617282]">
+                <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#5A6B7C]">
                   <ValidationSpinner size="sm" />
                   <span>Recherche des anciennes boutiques locales…</span>
                 </div>
               ) : legacyShops.length === 0 ? (
-                <div className="rounded-xl border border-[#E1E8EF] bg-[#F8FAFC] p-5 text-center space-y-3">
-                  <p className="text-xs text-[#172B3A] font-medium">
+                <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-5 text-center space-y-3">
+                  <p className="text-xs text-[#0F2336] font-medium">
                     Aucune ancienne boutique non rattachée n’a été trouvée sur cet appareil.
                   </p>
                   <button
                     type="button"
                     onClick={() => switchMode('restore')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#2864A5] text-white text-xs font-semibold"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#1D5CA4] text-white text-xs font-semibold"
                   >
                     <Upload className="w-3.5 h-3.5" />
                     <span>Restaurer depuis une sauvegarde .boutika</span>
@@ -1240,7 +1240,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
               ) : (
                 <form onSubmit={(e) => void handleMigrateSubmit(e)} className="space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Boutique détectée sur cet appareil *
                     </label>
                     <select
@@ -1259,7 +1259,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                      <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                         Nom du propriétaire enregistré *
                       </label>
                       <input
@@ -1272,7 +1272,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                      <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                         Ville enregistrée *
                       </label>
                       <input
@@ -1287,7 +1287,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Nouveau numéro de téléphone local *
                     </label>
                     <div className="flex gap-2">
@@ -1315,7 +1315,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                      <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                         Nouveau code PIN *
                       </label>
                       <input
@@ -1331,7 +1331,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                      <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                         Confirmer le code PIN *
                       </label>
                       <input
@@ -1348,7 +1348,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     </div>
                   </div>
 
-                  <label className="flex items-start gap-2.5 text-xs text-[#172B3A] cursor-pointer">
+                  <label className="flex items-start gap-2.5 text-xs text-[#0F2336] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={migConfirmed}
@@ -1364,7 +1364,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   {migError && (
                     <div
                       role="alert"
-                      className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#C34242] font-medium"
+                      className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium"
                     >
                       {migError}
                     </div>
@@ -1373,7 +1373,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   <button
                     type="submit"
                     disabled={isPending}
-                    className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-[#087E83] hover:bg-[#06666A] disabled:opacity-60 rounded-xl inline-flex items-center justify-center gap-2"
+                    className="w-full py-3 min-h-[46px] text-sm font-semibold text-white bg-[#1D5CA4] hover:bg-[#174B87] disabled:opacity-60 rounded-xl inline-flex items-center justify-center gap-2"
                   >
                     {isPendingKey('migrate-legacy') ? (
                       <>

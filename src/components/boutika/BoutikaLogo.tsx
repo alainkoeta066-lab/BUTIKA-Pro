@@ -8,21 +8,21 @@ export const BoutikaLogo: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
       <span
         className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border"
         style={{
-          backgroundColor: dark ? '#1E3F61' : '#17324D',
-          borderColor: dark ? '#2864A5' : '#17324D',
+          backgroundColor: dark ? '#132E4A' : '#0B1F33',
+          borderColor: dark ? 'rgba(196, 154, 58, 0.45)' : '#0B1F33',
         }}
       >
         <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" aria-hidden="true">
-          <path d="M4 7.5L12 3.5L20 7.5V16.5L12 20.5L4 16.5V7.5Z" stroke="#FFFFFF" strokeWidth="2" />
-          <circle cx="12" cy="12" r="2.6" fill="#087E83" />
+          <path d="M4 7.5L12 3.5L20 7.5V16.5L12 20.5L4 16.5V7.5Z" stroke="#FFFFFF" strokeWidth="1.9" />
+          <circle cx="12" cy="12" r="2.7" fill="#C49A3A" />
         </svg>
       </span>
       <span
         className="font-display font-bold tracking-tight text-base"
-        style={{ color: dark ? '#FFFFFF' : '#17324D' }}
+        style={{ color: dark ? '#FFFFFF' : '#0B1F33' }}
       >
-        BOUTIKA-
-        <span style={{ color: dark ? '#5EC9CD' : '#087E83' }}>GESTION</span>
+        BOUTIKA
+        <span style={{ color: dark ? '#DFBE6D' : '#1D5CA4' }}> AI</span>
       </span>
     </span>
   );
@@ -36,10 +36,10 @@ export const BoutiqueEmblem: React.FC<{
     size === 'sm' ? 'w-8 h-8 rounded-lg' : size === 'lg' ? 'w-12 h-12 rounded-xl' : 'w-10 h-10 rounded-lg';
 
   const palette: Record<BoutiqueProfile['logoPreset'], { bg: string; fg: string; border: string }> = {
-    'gold-loom': { bg: '#17324D', fg: '#FFFFFF', border: '#2864A5' },
-    'electric-arch': { bg: '#2864A5', fg: '#FFFFFF', border: '#2864A5' },
-    'emerald-crown': { bg: '#087E83', fg: '#FFFFFF', border: '#087E83' },
-    'midnight-seal': { bg: '#172B3A', fg: '#FFFFFF', border: '#1E3F61' },
+    'gold-loom': { bg: '#0B1F33', fg: '#DFBE6D', border: '#B98E2F' },
+    'electric-arch': { bg: '#1D5CA4', fg: '#FFFFFF', border: '#3574BD' },
+    'emerald-crown': { bg: '#16794B', fg: '#FFFFFF', border: '#279361' },
+    'midnight-seal': { bg: '#132E4A', fg: '#FFFFFF', border: '#274E78' },
   };
   const colors = palette[preset];
 

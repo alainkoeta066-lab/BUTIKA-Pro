@@ -63,6 +63,16 @@ export const ALLOWED_AUDIT_ACTIONS: ReadonlySet<AdminAuditLogAction> = new Set([
   'admin_payment_reviewed',
   'admin_passcode_updated',
   'admin_access_denied',
+  'admin_payment_settings_updated',
+  'admin_trial_approved',
+  'admin_trial_rejected',
+  'admin_trial_info_requested',
+  'admin_payment_requested_check',
+  'admin_payment_confirmed',
+  'admin_payment_rejected',
+  'admin_merchant_duplicate_flagged',
+  'admin_merchant_phone_changed',
+  'admin_merchant_status_changed',
 ]);
 
 export interface FirestoreAdapterResult<T> {
@@ -96,6 +106,7 @@ export interface AdminFirestoreAdapter {
     data: Record<string, unknown>,
     updateMaskPaths: string[],
     idToken?: string,
+    serverTimestampFields?: string[],
   ) => Promise<FirestoreAdapterResult<void>>;
 }
 
@@ -262,16 +273,55 @@ export function createFirestoreRestAdapter(params: {
       }
     },
 
-    async patchDocument(collectionPath, docId, data, updateMaskPaths, idToken) {
+    async patchDocument(
+      collectionPath,
+      docId,
+      data,
+      updateMaskPaths,
+      idToken,
+      serverTimestampFields,
+    ) {
       try {
-        const maskQuery = updateMaskPaths
+        const transformFields = (serverTimestampFields ?? []).filter(
+          (f) => typeof f === 'string' && f.trim().length > 0,
+        );
+        const transformSet = new Set(transformFields);
+        const fields: Record<string, FirestoreRestValue> = {};
+        for (const [k, v] of Object.entries(data)) {
+          if (v !== undefined && !transformSet.has(k)) {
+            fields[k] = toFirestoreRestValue(v);
+          }
+        }
+        const filteredMaskPaths = updateMaskPaths.filter((p) => !transformSet.has(p));
+
+        if (transformFields.length > 0) {
+          const docName = `projects/${params.projectId}/databases/${dbId}/documents/${collectionPath}/${docId}`;
+          const commitUrl = `${baseDocUrl}:commit`;
+          const write: Record<string, unknown> = {
+            update: { name: docName, fields },
+            updateMask: { fieldPaths: filteredMaskPaths },
+            updateTransforms: transformFields.map((fieldPath) => ({
+              fieldPath,
+              setToServerValue: 'REQUEST_TIME',
+            })),
+            currentDocument: { exists: true },
+          };
+          const response = await fetcher(commitUrl, {
+            method: 'POST',
+            headers: authHeaders(idToken),
+            body: JSON.stringify({ writes: [write] }),
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!response.ok) {
+            return { ok: false, status: response.status, error: `HTTP ${response.status}` };
+          }
+          return { ok: true, status: response.status };
+        }
+
+        const maskQuery = filteredMaskPaths
           .map((p) => `updateMask.fieldPaths=${encodeURIComponent(p)}`)
           .join('&');
         const url = `${baseDocUrl}/${collectionPath}/${encodeURIComponent(docId)}?${maskQuery}`;
-        const fields: Record<string, FirestoreRestValue> = {};
-        for (const [k, v] of Object.entries(data)) {
-          if (v !== undefined) fields[k] = toFirestoreRestValue(v);
-        }
         const response = await fetcher(url, {
           method: 'PATCH',
           headers: authHeaders(idToken),
@@ -399,7 +449,7 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
     };
     pushMemoryAudit(record);
     if (deps.firestoreAdapter && idToken) {
-      await deps.firestoreAdapter.upsertDocument(
+      const writeRes = await deps.firestoreAdapter.upsertDocument(
         'adminAuditLogs',
         record.id,
         {
@@ -415,6 +465,9 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
         },
         idToken,
       );
+      if (!writeRes.ok) {
+        console.warn('[adminPlatform] Échec persistance adminAuditLogs:', writeRes.status, writeRes.error);
+      }
     }
     return record;
   };
@@ -433,7 +486,7 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
     };
     pushMemoryEvent(record);
     if (deps.firestoreAdapter && idToken) {
-      await deps.firestoreAdapter.upsertDocument(
+      const writeRes = await deps.firestoreAdapter.upsertDocument(
         'platformEvents',
         record.id,
         {
@@ -451,6 +504,9 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
         },
         idToken,
       );
+      if (!writeRes.ok) {
+        console.warn('[adminPlatform] Échec persistance platformEvents:', writeRes.status, writeRes.error);
+      }
     }
     return record;
   };
@@ -795,21 +851,23 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
           resolvedName = shopDoc.data.name.trim();
         }
         const nowDate = new Date(now());
+        // Firestore rules exigent incoming().updatedAt == request.time sur boutiques :
+        // on passe donc updatedAt en transformation serveur REQUEST_TIME.
         const patchResult = await deps.firestoreAdapter.patchDocument(
           'boutiques',
           boutiqueId,
           {
             subscriptionStatus: nextStatus,
-            updatedAt: nowDate,
           },
-          ['subscriptionStatus', 'updatedAt'],
+          ['subscriptionStatus'],
           session.idToken,
+          ['updatedAt'],
         );
         if (!patchResult.ok) {
           res.status(patchResult.status || 502).json({
             ok: false,
             code: 'FIRESTORE_UPDATE_FAILED',
-            error: 'Échec de la mise à jour Firestore du statut de la boutique.',
+            error: `Échec de la mise à jour Firestore du statut de la boutique (${patchResult.error || `HTTP ${patchResult.status}`}).`,
           });
           return;
         }
@@ -823,7 +881,7 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
           updatedByUid: session.user.uid,
         };
         inMemoryShopMeta.set(boutiqueId, nextMeta);
-        await deps.firestoreAdapter.upsertDocument(
+        const metaRes = await deps.firestoreAdapter.upsertDocument(
           'boutiqueAdminMeta',
           boutiqueId,
           {
@@ -835,6 +893,9 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
           },
           session.idToken,
         );
+        if (!metaRes.ok) {
+          console.warn('[adminPlatform] Échec persistance boutiqueAdminMeta:', metaRes.status, metaRes.error);
+        }
       }
 
       const auditLog = await appendAuditLog(
@@ -984,9 +1045,8 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
         updatedByMasked: maskEmailForAudit(session.user.email),
       };
 
-      inMemoryAlerts.set(alertId, updated);
       if (deps.firestoreAdapter) {
-        await deps.firestoreAdapter.upsertDocument(
+        const writeRes = await deps.firestoreAdapter.upsertDocument(
           'adminAlerts',
           alertId,
           {
@@ -996,7 +1056,17 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
           },
           session.idToken,
         );
+        if (!writeRes.ok) {
+          console.warn('[adminPlatform] Échec persistance adminAlerts:', writeRes.status, writeRes.error);
+          res.status(writeRes.status || 502).json({
+            ok: false,
+            code: 'FIRESTORE_UPDATE_FAILED',
+            error: `Échec de l’enregistrement Firestore de la décision d’alerte (${writeRes.error || `HTTP ${writeRes.status}`}).`,
+          });
+          return;
+        }
       }
+      inMemoryAlerts.set(alertId, updated);
 
       await appendAuditLog(
         {
@@ -1039,10 +1109,8 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
         updatedAt: nowDate.toISOString(),
         updatedByUid: session.user.uid,
       };
-      inMemoryShopMeta.set(boutiqueId, record);
-
       if (deps.firestoreAdapter) {
-        await deps.firestoreAdapter.upsertDocument(
+        const writeRes = await deps.firestoreAdapter.upsertDocument(
           'boutiqueAdminMeta',
           boutiqueId,
           {
@@ -1054,7 +1122,17 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
           },
           session.idToken,
         );
+        if (!writeRes.ok) {
+          console.warn('[adminPlatform] Échec persistance boutiqueAdminMeta (note):', writeRes.status, writeRes.error);
+          res.status(writeRes.status || 502).json({
+            ok: false,
+            code: 'FIRESTORE_UPDATE_FAILED',
+            error: `Échec de l’enregistrement Firestore de la note interne (${writeRes.error || `HTTP ${writeRes.status}`}).`,
+          });
+          return;
+        }
       }
+      inMemoryShopMeta.set(boutiqueId, record);
 
       await appendAuditLog(
         {

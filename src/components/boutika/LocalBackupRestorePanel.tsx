@@ -234,19 +234,19 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
   };
 
   return (
-    <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 sm:p-6 shadow-xs space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-[#E1E8EF] pb-4">
+    <section className="rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 border-b border-[#DCE4ED] pb-4">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#EFF5FB] border border-[#C6DAEE] text-[#17324D] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[#EFF5FB] border border-[#C6DAEE] text-[#0B1F33] flex items-center justify-center shrink-0">
             <FileKey2 className="w-5 h-5" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-base font-display font-bold text-[#17324D]">
+            <h2 className="text-base font-display font-bold text-[#0B1F33]">
               Sauvegarder et récupérer ma boutique
             </h2>
-            <p className="text-xs text-[#617282]">
+            <p className="text-xs text-[#5A6B7C]">
               Dernière sauvegarde chiffrée :{' '}
-              <strong className="text-[#172B3A] font-mono">
+              <strong className="text-[#0F2336] font-mono">
                 {formatFrenchDate(lastBackupAt)}
               </strong>
             </p>
@@ -278,23 +278,23 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
       </div>
 
       {/* Messages clairs obligatoires pour rassurer et responsabiliser sans dépendance Cloud */}
-      <div className="rounded-xl border border-[#C6DAEE] bg-[#F4F7FA] p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-[#172B3A]">
+      <div className="rounded-xl border border-[#C6DAEE] bg-[#F1F5F9] p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-[#0F2336]">
         <div className="flex items-start gap-2">
-          <HardDrive className="w-4 h-4 text-[#17324D] shrink-0 mt-0.5" />
+          <HardDrive className="w-4 h-4 text-[#0B1F33] shrink-0 mt-0.5" />
           <span>Votre boutique est enregistrée sur cet appareil.</span>
         </div>
         <div className="flex items-start gap-2">
-          <CheckCircle2 className="w-4 h-4 text-[#218653] shrink-0 mt-0.5" />
+          <CheckCircle2 className="w-4 h-4 text-[#16794B] shrink-0 mt-0.5" />
           <span>Aucune connexion Internet nécessaire pour les ventes classiques.</span>
         </div>
         <div className="flex items-start gap-2">
-          <AlertTriangle className="w-4 h-4 text-[#B7791F] shrink-0 mt-0.5" />
+          <AlertTriangle className="w-4 h-4 text-[#A67617] shrink-0 mt-0.5" />
           <span>
             Pensez à sauvegarder vos données pour les récupérer en cas de perte du téléphone.
           </span>
         </div>
         <div className="flex items-start gap-2">
-          <ShieldCheck className="w-4 h-4 text-[#2864A5] shrink-0 mt-0.5" />
+          <ShieldCheck className="w-4 h-4 text-[#1D5CA4] shrink-0 mt-0.5" />
           <span>Votre fichier de sauvegarde doit être conservé sur un autre support.</span>
         </div>
       </div>
@@ -310,14 +310,14 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
         <form
           id="local-backup-export-section"
           onSubmit={(e) => void handleExportEncrypted(e)}
-          className="rounded-xl border border-[#E1E8EF] bg-[#FAFBFD] p-4 sm:p-5 space-y-4"
+          className="rounded-xl border border-[#DCE4ED] bg-[#FAFBFD] p-4 sm:p-5 space-y-4"
         >
           <div className="space-y-1">
-            <h3 className="text-sm font-display font-bold text-[#17324D] flex items-center gap-2">
-              <Lock className="w-4 h-4 text-[#087E83]" />
+            <h3 className="text-sm font-display font-bold text-[#0B1F33] flex items-center gap-2">
+              <Lock className="w-4 h-4 text-[#1D5CA4]" />
               <span>1. Créer une sauvegarde chiffrée (.boutika)</span>
             </h3>
-            <p className="text-xs text-[#617282] leading-relaxed">
+            <p className="text-xs text-[#5A6B7C] leading-relaxed">
               Vos produits, ventes, clients, dettes, dépenses et paramètres sont chiffrés en{' '}
               <strong>AES-256</strong> avec votre mot de passe. Ce mot de passe n’est jamais
               enregistré dans l’application.
@@ -328,7 +328,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
             <div>
               <label
                 htmlFor="backup-export-pass"
-                className="block text-xs font-medium text-[#172B3A] mb-1"
+                className="block text-xs font-medium text-[#0F2336] mb-1"
               >
                 Mot de passe de sauvegarde (min. 6 caractères) *
               </label>
@@ -340,13 +340,13 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
                   value={exportPass}
                   onChange={(e) => setExportPass(e.target.value)}
                   placeholder="Choisissez un mot de passe secret"
-                  className="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                  className="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowExportPass((v) => !v)}
                   aria-label="Afficher ou masquer le mot de passe"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#617282] hover:text-[#17324D]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#5A6B7C] hover:text-[#0B1F33]"
                 >
                   {showExportPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -356,7 +356,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
             <div>
               <label
                 htmlFor="backup-export-pass-confirm"
-                className="block text-xs font-medium text-[#172B3A] mb-1"
+                className="block text-xs font-medium text-[#0F2336] mb-1"
               >
                 Confirmer le mot de passe *
               </label>
@@ -367,7 +367,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
                 value={exportPassConfirm}
                 onChange={(e) => setExportPassConfirm(e.target.value)}
                 placeholder="Retapez le mot de passe"
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
               />
             </div>
           </div>
@@ -376,7 +376,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
             <button
               type="submit"
               disabled={isPending}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#17324D] hover:bg-[#1E4163] text-white disabled:opacity-70 transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-white disabled:opacity-70 transition-colors"
             >
               {isPendingKey('export-encrypted-backup') ? (
                 <>
@@ -401,7 +401,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
                     nativeUri: lastGeneratedExport.nativeUri,
                   }).then((r) => setExportFeedback({ ok: r.ok, text: r.message }))
                 }
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#C6DAEE] bg-white hover:bg-[#EFF5FB] text-[#2864A5] transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#C6DAEE] bg-white hover:bg-[#EFF5FB] text-[#1D5CA4] transition-colors"
               >
                 <Share2 className="w-4 h-4" />
                 <span>Partager / Copier</span>
@@ -417,13 +417,13 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
         </form>
 
         {/* Colonne 2 : Restauration depuis fichier chiffré */}
-        <div className="rounded-xl border border-[#E1E8EF] bg-[#FAFBFD] p-4 sm:p-5 space-y-4">
+        <div className="rounded-xl border border-[#DCE4ED] bg-[#FAFBFD] p-4 sm:p-5 space-y-4">
           <div className="space-y-1">
-            <h3 className="text-sm font-display font-bold text-[#17324D] flex items-center gap-2">
-              <Upload className="w-4 h-4 text-[#2864A5]" />
+            <h3 className="text-sm font-display font-bold text-[#0B1F33] flex items-center gap-2">
+              <Upload className="w-4 h-4 text-[#1D5CA4]" />
               <span>2. Restaurer depuis un fichier (.boutika)</span>
             </h3>
-            <p className="text-xs text-[#617282] leading-relaxed">
+            <p className="text-xs text-[#5A6B7C] leading-relaxed">
               Récupérez votre boutique après un changement ou une réinitialisation de téléphone.
               Un aperçu est affiché avant toute modification.
             </p>
@@ -445,9 +445,9 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
             type="button"
             disabled={isPending}
             onClick={() => fileInputRef.current?.click()}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#C6DAEE] bg-white hover:bg-[#EFF5FB] text-[#17324D] transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#C6DAEE] bg-white hover:bg-[#EFF5FB] text-[#0B1F33] transition-colors"
           >
-            <Upload className="w-4 h-4 text-[#2864A5]" />
+            <Upload className="w-4 h-4 text-[#1D5CA4]" />
             <span>
               {pendingRawFile
                 ? `Fichier choisi : ${pendingRawFile.fileName}`
@@ -460,7 +460,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
               <div>
                 <label
                   htmlFor="backup-decrypt-pass"
-                  className="block text-xs font-medium text-[#172B3A] mb-1"
+                  className="block text-xs font-medium text-[#0F2336] mb-1"
                 >
                   Mot de passe du fichier de sauvegarde *
                 </label>
@@ -471,13 +471,13 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
                     value={decryptPassword}
                     onChange={(e) => setDecryptPassword(e.target.value)}
                     placeholder="Mot de passe utilisé lors de l’export"
-                    className="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                    className="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                   />
                   <button
                     type="button"
                     onClick={() => setShowDecryptPassword((v) => !v)}
                     aria-label="Afficher ou masquer le mot de passe"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#617282] hover:text-[#17324D]"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#5A6B7C] hover:text-[#0B1F33]"
                   >
                     {showDecryptPassword ? (
                       <EyeOff className="w-4 h-4" />
@@ -491,7 +491,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
               <button
                 type="submit"
                 disabled={isPending || !decryptPassword.trim()}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#2864A5] hover:bg-[#1F538C] text-white disabled:opacity-60 transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#1D5CA4] hover:bg-[#1F538C] text-white disabled:opacity-60 transition-colors"
               >
                 {isPendingKey('decrypt-backup-preview') ? (
                   <>
@@ -506,39 +506,39 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
           )}
 
           {decryptedPreview && (
-            <div className="rounded-xl border border-[#218653] bg-white p-4 space-y-3">
+            <div className="rounded-xl border border-[#16794B] bg-white p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-bold text-[#218653] flex items-center gap-1.5">
+                <p className="text-xs font-bold text-[#16794B] flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Sauvegarde authentifiée — Aperçu</span>
                 </p>
-                <span className="text-xs font-mono text-[#617282]">
+                <span className="text-xs font-mono text-[#5A6B7C]">
                   {formatFrenchDate(decryptedPreview.preview.exportedAt)}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 text-xs border-y border-[#E1E8EF] py-2.5">
+              <div className="grid grid-cols-2 gap-2 text-xs border-y border-[#DCE4ED] py-2.5">
                 <div>
-                  <p className="text-[#617282]">Boutique</p>
-                  <p className="font-semibold text-[#17324D]">
+                  <p className="text-[#5A6B7C]">Boutique</p>
+                  <p className="font-semibold text-[#0B1F33]">
                     {decryptedPreview.preview.boutiqueName}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[#617282]">Propriétaire</p>
-                  <p className="font-semibold text-[#17324D]">
+                  <p className="text-[#5A6B7C]">Propriétaire</p>
+                  <p className="font-semibold text-[#0B1F33]">
                     {decryptedPreview.preview.ownerName}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[#617282]">Téléphone / Ville</p>
-                  <p className="font-mono text-[#172B3A]">
+                  <p className="text-[#5A6B7C]">Téléphone / Ville</p>
+                  <p className="font-mono text-[#0F2336]">
                     {decryptedPreview.preview.phone || '—'} · {decryptedPreview.preview.city}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[#617282]">Contenu vérifié</p>
-                  <p className="font-mono font-semibold text-[#17324D] tabular-nums">
+                  <p className="text-[#5A6B7C]">Contenu vérifié</p>
+                  <p className="font-mono font-semibold text-[#0B1F33] tabular-nums">
                     {decryptedPreview.preview.productsCount} prod. ·{' '}
                     {decryptedPreview.preview.salesCount} ventes ·{' '}
                     {decryptedPreview.preview.clientsCount} clients
@@ -551,7 +551,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
                   type="button"
                   disabled={isPending}
                   onClick={() => void handleConfirmRestore('replace_current')}
-                  className="flex-1 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#218653] hover:bg-[#1B6E44] text-white transition-colors"
+                  className="flex-1 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#16794B] hover:bg-[#12623D] text-white transition-colors"
                 >
                   Remplacer la boutique actuelle
                 </button>
@@ -559,7 +559,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
                   type="button"
                   disabled={isPending}
                   onClick={() => void handleConfirmRestore('import_isolated')}
-                  className="flex-1 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#2864A5] bg-[#EFF5FB] hover:bg-[#E2ECF7] text-[#17324D] transition-colors"
+                  className="flex-1 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#1D5CA4] bg-[#EFF5FB] hover:bg-[#E2ECF7] text-[#0B1F33] transition-colors"
                 >
                   Importer en boutique séparée
                 </button>
@@ -576,7 +576,7 @@ export const LocalBackupRestorePanel: React.FC<Props> = ({
       </div>
 
       {isCloudMode && cloudUserEmail && (
-        <p className="text-xs text-[#218653] font-medium">
+        <p className="text-xs text-[#16794B] font-medium">
           Sauvegarde distante active sur <strong>{cloudUserEmail}</strong>. Vous pouvez également
           exporter une sauvegarde chiffrée hors ligne (.boutika) à tout moment.
         </p>

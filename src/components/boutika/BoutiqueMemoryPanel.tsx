@@ -143,14 +143,14 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
     <div className="space-y-5">
       {/* Navigation des 4 catégories de mémoire */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 bg-white border border-[#E1E8EF] rounded-xl overflow-x-auto">
+        <div className="flex items-center gap-1 p-1 bg-white border border-[#DCE4ED] rounded-xl overflow-x-auto">
           <button
             type="button"
             onClick={() => setActiveTab('commercial')}
             className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
               activeTab === 'commercial'
-                ? 'bg-[#17324D] text-white'
-                : 'text-[#617282] hover:text-[#17324D] hover:bg-[#F4F7FA]'
+                ? 'bg-[#0B1F33] text-white'
+                : 'text-[#5A6B7C] hover:text-[#0B1F33] hover:bg-[#F1F5F9]'
             }`}
           >
             <Database className="w-3.5 h-3.5" />
@@ -161,8 +161,8 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
             onClick={() => setActiveTab('preferences')}
             className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
               activeTab === 'preferences'
-                ? 'bg-[#17324D] text-white'
-                : 'text-[#617282] hover:text-[#17324D] hover:bg-[#F4F7FA]'
+                ? 'bg-[#0B1F33] text-white'
+                : 'text-[#5A6B7C] hover:text-[#0B1F33] hover:bg-[#F1F5F9]'
             }`}
           >
             <Sliders className="w-3.5 h-3.5" />
@@ -173,8 +173,8 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
             onClick={() => setActiveTab('conversational')}
             className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
               activeTab === 'conversational'
-                ? 'bg-[#17324D] text-white'
-                : 'text-[#617282] hover:text-[#17324D] hover:bg-[#F4F7FA]'
+                ? 'bg-[#0B1F33] text-white'
+                : 'text-[#5A6B7C] hover:text-[#0B1F33] hover:bg-[#F1F5F9]'
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" />
@@ -185,8 +185,8 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
             onClick={() => setActiveTab('documentary')}
             className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
               activeTab === 'documentary'
-                ? 'bg-[#17324D] text-white'
-                : 'text-[#617282] hover:text-[#17324D] hover:bg-[#F4F7FA]'
+                ? 'bg-[#0B1F33] text-white'
+                : 'text-[#5A6B7C] hover:text-[#0B1F33] hover:bg-[#F1F5F9]'
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
@@ -195,12 +195,12 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
         </div>
 
         {activeTab !== 'commercial' && (
-          <div className="flex items-center gap-1 p-1 bg-white border border-[#E1E8EF] rounded-xl shrink-0 self-start sm:self-auto">
+          <div className="flex items-center gap-1 p-1 bg-white border border-[#DCE4ED] rounded-xl shrink-0 self-start sm:self-auto">
             <button
               type="button"
               onClick={() => setShowArchived(false)}
               className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg ${
-                !showArchived ? 'bg-[#087E83] text-white' : 'text-[#617282] hover:text-[#17324D]'
+                !showArchived ? 'bg-[#1D5CA4] text-white' : 'text-[#5A6B7C] hover:text-[#0B1F33]'
               }`}
             >
               Actifs
@@ -209,7 +209,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
               type="button"
               onClick={() => setShowArchived(true)}
               className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg ${
-                showArchived ? 'bg-[#087E83] text-white' : 'text-[#617282] hover:text-[#17324D]'
+                showArchived ? 'bg-[#1D5CA4] text-white' : 'text-[#5A6B7C] hover:text-[#0B1F33]'
               }`}
             >
               Archivés
@@ -221,66 +221,66 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
       {/* Catégorie A : Mémoire commerciale structurée (Base relationnelle) */}
       {activeTab === 'commercial' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-3">
+          <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-display font-bold text-[#17324D]">
+              <h3 className="text-sm font-display font-bold text-[#0B1F33]">
                 A. Mémoire commerciale structurée (Boutique {boutique.id})
               </h3>
-              <span className="text-xs text-[#617282]">
+              <span className="text-xs text-[#5A6B7C]">
                 Interrogée directement en base de données (calculs exacts)
               </span>
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-[#F4F7FA] border border-[#E1E8EF]">
-                <p className="text-[#617282]">Catalogue &amp; Stocks</p>
-                <p className="font-mono font-bold text-base text-[#172B3A] tabular-nums mt-1">
+              <div className="p-3.5 rounded-xl bg-[#F1F5F9] border border-[#DCE4ED]">
+                <p className="text-[#5A6B7C]">Catalogue &amp; Stocks</p>
+                <p className="font-mono font-bold text-base text-[#0F2336] tabular-nums mt-1">
                   {products.length} produits
                 </p>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#F4F7FA] border border-[#E1E8EF]">
-                <p className="text-[#617282]">Ventes &amp; CA validé</p>
-                <p className="font-mono font-bold text-base text-[#17324D] tabular-nums mt-1">
+              <div className="p-3.5 rounded-xl bg-[#F1F5F9] border border-[#DCE4ED]">
+                <p className="text-[#5A6B7C]">Ventes &amp; CA validé</p>
+                <p className="font-mono font-bold text-base text-[#0B1F33] tabular-nums mt-1">
                   {formatFCFA(financials.totalRevenue)}
                 </p>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#F4F7FA] border border-[#E1E8EF]">
-                <p className="text-[#617282]">Bénéfice net calculé</p>
-                <p className="font-mono font-bold text-base text-[#218653] tabular-nums mt-1">
+              <div className="p-3.5 rounded-xl bg-[#F1F5F9] border border-[#DCE4ED]">
+                <p className="text-[#5A6B7C]">Bénéfice net calculé</p>
+                <p className="font-mono font-bold text-base text-[#16794B] tabular-nums mt-1">
                   {formatFCFA(financials.netProfit)}
                 </p>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#F4F7FA] border border-[#E1E8EF]">
-                <p className="text-[#617282]">Clients enregistrés</p>
-                <p className="font-mono font-bold text-base text-[#172B3A] tabular-nums mt-1">
+              <div className="p-3.5 rounded-xl bg-[#F1F5F9] border border-[#DCE4ED]">
+                <p className="text-[#5A6B7C]">Clients enregistrés</p>
+                <p className="font-mono font-bold text-base text-[#0F2336] tabular-nums mt-1">
                   {clients.length} fiches
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-[#E1E8EF] flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-sm font-display font-bold text-[#17324D]">
+          <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-[#DCE4ED] flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-display font-bold text-[#0B1F33]">
                 Fournisseurs enregistrés ({suppliers.length})
               </h4>
-              <span className="text-xs text-[#617282]">Utilisés pour le suivi des livraisons</span>
+              <span className="text-xs text-[#5A6B7C]">Utilisés pour le suivi des livraisons</span>
             </div>
-            <div className="divide-y divide-[#E1E8EF]">
+            <div className="divide-y divide-[#DCE4ED]">
               {suppliers.map((sup) => (
                 <div
                   key={sup.id}
                   className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                 >
                   <div className="space-y-0.5">
-                    <p className="font-semibold text-sm text-[#172B3A]">{sup.name}</p>
-                    <p className="text-[#617282]">
+                    <p className="font-semibold text-sm text-[#0F2336]">{sup.name}</p>
+                    <p className="text-[#5A6B7C]">
                       {sup.city} · {sup.specialty} · {sup.phone}
                     </p>
                   </div>
-                  <div className="sm:text-right font-mono text-[#617282]">
-                    <p className="text-[#172B3A] font-medium">{sup.lastProductDelivered}</p>
-                    <p className="text-xs text-[#617282]">Livré le {sup.lastDeliveryDate}</p>
+                  <div className="sm:text-right font-mono text-[#5A6B7C]">
+                    <p className="text-[#0F2336] font-medium">{sup.lastProductDelivered}</p>
+                    <p className="text-xs text-[#5A6B7C]">Livré le {sup.lastDeliveryDate}</p>
                   </div>
                 </div>
               ))}
@@ -296,9 +296,9 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
           {!showArchived && (
             <form
               onSubmit={handleCreate}
-              className="lg:col-span-4 rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-3.5"
+              className="lg:col-span-4 rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 space-y-3.5"
             >
-              <h3 className="text-sm font-display font-bold text-[#17324D]">
+              <h3 className="text-sm font-display font-bold text-[#0B1F33]">
                 {activeTab === 'preferences'
                   ? 'Ajouter une règle / préférence'
                   : activeTab === 'conversational'
@@ -307,7 +307,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
               </h3>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                   Titre *
                 </label>
                 <input
@@ -322,25 +322,25 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                         ? 'Ex : Décision réassort décembre'
                         : 'Ex : Liste de prix fournisseur 2026'
                   }
-                  className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                 />
               </div>
 
               {activeTab === 'documentary' && (
                 <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Nom du fichier
                     </label>
                     <input
                       type="text"
                       value={docFileName}
                       onChange={(e) => setDocFileName(e.target.value)}
-                      className="w-full px-3 py-2 min-h-[40px] text-xs font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
+                      className="w-full px-3 py-2 min-h-[40px] text-xs font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336]"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                       Type
                     </label>
                     <select
@@ -354,7 +354,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                             | 'Note fournisseur',
                         )
                       }
-                      className="w-full px-2.5 py-2 min-h-[40px] text-xs rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
+                      className="w-full px-2.5 py-2 min-h-[40px] text-xs rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336]"
                     >
                       <option value="PDF">PDF</option>
                       <option value="Catalogue">Catalogue</option>
@@ -366,7 +366,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                   Contenu mémorisé *
                 </label>
                 <textarea
@@ -375,14 +375,14 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                   value={newContent}
                   onChange={(e) => setNewContent(e.target.value)}
                   placeholder="Rédigez l'information exacte à conserver pour cette boutique..."
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={isPendingKey('create-memory')}
-                className="w-full py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
               >
                 {isPendingKey('create-memory') ? (
                   <>
@@ -401,7 +401,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                 )}
               </button>
 
-              <p className="text-xs text-[#617282] leading-relaxed">
+              <p className="text-xs text-[#5A6B7C] leading-relaxed">
                 En Phase 5, les documents importés seront découpés et indexés par embeddings vectoriels côté serveur, isolés par {boutique.id}.
               </p>
             </form>
@@ -414,7 +414,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
             } space-y-3`}
           >
             {visibleEntries.length === 0 ? (
-              <div className="rounded-xl border border-[#E1E8EF] bg-white p-8 text-center text-sm text-[#617282]">
+              <div className="rounded-xl border border-[#DCE4ED] bg-white p-8 text-center text-sm text-[#5A6B7C]">
                 {showArchived
                   ? 'Aucun élément archivé dans cette catégorie.'
                   : 'Aucun souvenir enregistré dans cette catégorie pour le moment.'}
@@ -425,7 +425,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                 return (
                   <div
                     key={entry.id}
-                    className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-3"
+                    className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 space-y-3"
                   >
                     {isEditing ? (
                       <div className="space-y-3">
@@ -433,20 +433,20 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                           type="text"
                           value={editTitle}
                           onChange={(e) => setEditTitle(e.target.value)}
-                          className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-semibold rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
+                          className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-semibold rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336]"
                         />
                         <textarea
                           rows={3}
                           value={editContent}
                           onChange={(e) => setEditContent(e.target.value)}
-                          className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A]"
+                          className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336]"
                         />
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
                             disabled={isPending}
                             onClick={() => saveEdit(entry.id)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#218653] hover:bg-[#1B6E44] rounded-lg disabled:opacity-75"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg disabled:opacity-75"
                           >
                             {isPendingKey(`edit-memory-${entry.id}`) ? (
                               <>
@@ -464,7 +464,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                             type="button"
                             disabled={isPending}
                             onClick={() => setEditingId(null)}
-                            className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-[#172B3A] border border-[#E1E8EF] bg-white rounded-lg disabled:opacity-40"
+                            className="px-3.5 py-2 min-h-[40px] text-xs font-semibold text-[#0F2336] border border-[#DCE4ED] bg-white rounded-lg disabled:opacity-40"
                           >
                             Annuler
                           </button>
@@ -474,10 +474,10 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                       <>
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                           <div className="space-y-1">
-                            <h4 className="text-sm font-display font-bold text-[#17324D]">
+                            <h4 className="text-sm font-display font-bold text-[#0B1F33]">
                               {entry.title}
                             </h4>
-                            <p className="text-xs text-[#617282]">
+                            <p className="text-xs text-[#5A6B7C]">
                               {entry.sourceLabel} · {entry.confidence} · Mis à jour le{' '}
                               {entry.updatedAt}
                             </p>
@@ -488,7 +488,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                               type="button"
                               onClick={() => startEdit(entry)}
                               title="Corriger"
-                              className="p-2 min-w-[44px] min-h-[44px] text-[#617282] hover:text-[#2864A5] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center"
+                              className="p-2 min-w-[44px] min-h-[44px] text-[#5A6B7C] hover:text-[#1D5CA4] border border-[#DCE4ED] rounded-lg inline-flex items-center justify-center"
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
@@ -496,7 +496,7 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                               type="button"
                               onClick={() => onToggleArchiveMemory(entry.id)}
                               title={entry.archived ? 'Restaurer' : 'Archiver'}
-                              className="p-2 min-w-[44px] min-h-[44px] text-[#617282] hover:text-[#B7791F] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center"
+                              className="p-2 min-w-[44px] min-h-[44px] text-[#5A6B7C] hover:text-[#A67617] border border-[#DCE4ED] rounded-lg inline-flex items-center justify-center"
                             >
                               {entry.archived ? (
                                 <RotateCcw className="w-3.5 h-3.5" />
@@ -508,17 +508,17 @@ export const BoutiqueMemoryPanel: React.FC<Props> = ({
                               type="button"
                               onClick={() => onDeleteMemory(entry.id)}
                               title="Supprimer définitivement"
-                              className="p-2 min-w-[44px] min-h-[44px] text-[#617282] hover:text-[#C34242] border border-[#E1E8EF] rounded-lg inline-flex items-center justify-center"
+                              className="p-2 min-w-[44px] min-h-[44px] text-[#5A6B7C] hover:text-[#B83737] border border-[#DCE4ED] rounded-lg inline-flex items-center justify-center"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         </div>
 
-                        <p className="text-sm text-[#172B3A] leading-relaxed">{entry.content}</p>
+                        <p className="text-sm text-[#0F2336] leading-relaxed">{entry.content}</p>
 
                         {entry.documentMeta && (
-                          <div className="pt-2 border-t border-[#E1E8EF] flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#617282] font-mono">
+                          <div className="pt-2 border-t border-[#DCE4ED] flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5A6B7C] font-mono">
                             <span>{entry.documentMeta.fileName}</span>
                             <span>{entry.documentMeta.fileType}</span>
                             <span>{entry.documentMeta.sizeLabel}</span>

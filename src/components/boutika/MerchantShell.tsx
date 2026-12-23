@@ -419,26 +419,26 @@ export const MerchantShell: React.FC<Props> = (props) => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F7FA] text-[#172B3A] flex overflow-x-hidden">
+    <div className="min-h-screen bg-[#F1F5F9] text-[#0F2336] flex overflow-x-hidden">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#17324D] text-[#E1E8EF] border-r border-[#1E3F61] z-30">
-        <div className="h-16 px-5 flex items-center justify-between border-b border-[#1E3F61] shrink-0">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B1F33] text-[#DCE6F2] border-r border-[#16314E] z-30">
+        <div className="h-16 px-5 flex items-center justify-between border-b border-[#16314E] shrink-0">
           <BoutikaLogo dark />
         </div>
 
-        <div className="mx-3 mt-3 mb-1 px-3 py-2.5 rounded-xl bg-[#1E3F61] border border-[#2864A5]/40 flex items-center gap-3 shrink-0">
+        <div className="mx-3 mt-3.5 mb-2 px-3.5 py-3 rounded-xl bg-[#102944] border border-[#24466B] flex items-center gap-3 shrink-0">
           <BoutiqueEmblem preset={props.boutique.logoPreset} size="sm" />
           <div className="min-w-0">
             <p className="text-xs font-display font-bold text-white truncate">
               {props.boutique.name}
             </p>
-            <p className="text-xs text-[#C6D6E6] truncate">
+            <p className="text-[11px] text-[#B8CBE0] truncate mt-0.5">
               {currentPlan.name} ·{' '}
               <span
                 className={
                   props.subscription.status === 'Actif'
-                    ? 'text-[#6FE3C1] font-semibold'
-                    : 'text-[#F5C77E] font-semibold'
+                    ? 'text-[#6FE3B2] font-semibold'
+                    : 'text-[#E7C675] font-semibold'
                 }
               >
                 {props.subscription.status}
@@ -452,7 +452,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
           className="flex-1 px-3 py-2 flex flex-col justify-between overflow-y-auto"
         >
           <div className="space-y-0.5">
-            <p className="px-3 pt-2 pb-1.5 text-xs font-semibold text-[#9EB7D0]">
+            <p className="px-3 pt-2 pb-1.5 text-[11px] font-semibold tracking-wide text-[#8CA8C6]">
               Opérations
             </p>
             {OPERATIONS_ITEMS.map((item) => {
@@ -464,23 +464,23 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onClick={() => selectSection(item.id)}
                   className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#087E83] text-white font-semibold'
-                      : 'text-[#D6E3F0] hover:bg-[#1E3F61] hover:text-white'
+                      ? 'bg-[#1D5CA4] text-white font-semibold shadow-xs'
+                      : 'text-[#CFE0F0] hover:bg-[#132E4A] hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    {item.icon}
+                    <span className={active ? 'text-[#DFBE6D]' : 'text-[#8FAAC6]'}>{item.icon}</span>
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.id === 'assistant' && !props.isOnline && (
-                    <WifiOff className="w-3.5 h-3.5 text-[#F5C77E] shrink-0" />
+                    <WifiOff className="w-3.5 h-3.5 text-[#E7C675] shrink-0" />
                   )}
                 </button>
               );
             })}
 
-            <div className="pt-3 pb-1.5 mt-2 border-t border-[#1E3F61]">
-              <p className="px-3 text-xs font-semibold text-[#9EB7D0]">
+            <div className="pt-3 pb-1.5 mt-2 border-t border-[#16314E]">
+              <p className="px-3 text-[11px] font-semibold tracking-wide text-[#8CA8C6]">
                 Gestion &amp; Pilotage
               </p>
             </div>
@@ -496,22 +496,22 @@ export const MerchantShell: React.FC<Props> = (props) => {
                     onClick={() => selectSection(item.id)}
                     className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-[#087E83] text-white font-semibold'
-                        : 'text-[#D6E3F0] hover:bg-[#1E3F61] hover:text-white'
+                        ? 'bg-[#1D5CA4] text-white font-semibold shadow-xs'
+                        : 'text-[#CFE0F0] hover:bg-[#132E4A] hover:text-white'
                     }`}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
-                      {item.icon}
+                      <span className={active ? 'text-[#DFBE6D]' : 'text-[#8FAAC6]'}>{item.icon}</span>
                       <span className="truncate">{item.label}</span>
                     </span>
                     {unreadSupport > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#C34242] text-white text-[11px] font-bold font-mono shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-[#B83737] text-white text-[11px] font-bold font-mono shrink-0">
                         {unreadSupport}
                       </span>
                     )}
                   </button>
                   {item.id === 'help' && (
-                    <p className="px-3 pt-0.5 pb-1 text-[11px] text-[#9EB7D0]">
+                    <p className="px-3 pt-0.5 pb-1 text-[11px] text-[#8CA8C6]">
                       Indice : {SUPPORT_HOURS_SHORT_HINT}
                     </p>
                   )}
@@ -521,20 +521,20 @@ export const MerchantShell: React.FC<Props> = (props) => {
           </div>
         </nav>
 
-        <div className="p-3 border-t border-[#1E3F61] shrink-0 text-xs space-y-1.5">
+        <div className="p-3 border-t border-[#16314E] shrink-0 text-xs space-y-1.5">
           {props.cloudUserEmail ? (
-            <p className="px-3 py-1 text-xs font-medium text-[#6FE3C1] truncate">
+            <p className="px-3 py-1 text-xs font-medium text-[#6FE3B2] truncate">
               Cloud : {props.cloudUserEmail}
             </p>
           ) : (
-            <p className="px-3 py-1 text-xs font-medium text-[#7FD4D7] truncate">
+            <p className="px-3 py-1 text-xs font-medium text-[#DFBE6D] truncate">
               Compte local · {props.localAccount?.phoneDisplay || props.boutique.phone || 'Appareil'}
             </p>
           )}
           <button
             type="button"
             onClick={props.onRequestExit ?? props.onBackToPublic}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[#C6D6E6] hover:text-white hover:bg-[#1E3F61] transition-colors whitespace-nowrap"
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[#B8CBE0] hover:text-white hover:bg-[#16314E] transition-colors whitespace-nowrap"
           >
             <LogOut className="w-4 h-4 shrink-0" />
             <span>Quitter vers le site public</span>
@@ -543,7 +543,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
             <button
               type="button"
               onClick={() => void props.onSignOutCloud?.()}
-              className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[#F5C77E] hover:text-white hover:bg-[#1E3F61] transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[#E7C675] hover:text-white hover:bg-[#16314E] transition-colors whitespace-nowrap"
             >
               <span>Déconnexion Cloud</span>
             </button>
@@ -552,7 +552,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
             <button
               type="button"
               onClick={() => void props.onSignOutLocal?.()}
-              className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[#F5C77E] hover:text-white hover:bg-[#1E3F61] transition-colors whitespace-nowrap"
+              className="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-[#E7C675] hover:text-white hover:bg-[#16314E] transition-colors whitespace-nowrap"
             >
               <span>Se déconnecter (garder mes données)</span>
             </button>
@@ -565,23 +565,23 @@ export const MerchantShell: React.FC<Props> = (props) => {
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
             className="fixed inset-0"
-            style={{ backgroundColor: 'rgba(23, 50, 77, 0.62)' }}
+            style={{ backgroundColor: 'rgba(11, 31, 51, 0.65)' }}
             onClick={() => setMobileNavOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] bg-[#17324D] text-[#E1E8EF] border-r border-[#1E3F61] flex flex-col h-full z-10">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-[#1E3F61] shrink-0">
+          <aside className="relative w-72 max-w-[85vw] bg-[#0B1F33] text-[#DCE4ED] border-r border-[#16314E] flex flex-col h-full z-10">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-[#16314E] shrink-0">
               <BoutikaLogo dark />
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
                 aria-label="Fermer le menu"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#C6D6E6] hover:text-white"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#B8CBE0] hover:text-white"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <nav className="flex-1 p-3 space-y-1 overflow-y-auto overscroll-contain">
-              <p className="px-3 pt-1 pb-1 text-xs font-semibold text-[#9EB7D0]">
+              <p className="px-3 pt-1 pb-1 text-xs font-semibold text-[#8CA8C6]">
                 Opérations
               </p>
               {OPERATIONS_ITEMS.map((item) => (
@@ -591,8 +591,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onClick={() => selectSection(item.id)}
                   className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm font-medium ${
                     section === item.id
-                      ? 'bg-[#087E83] text-white font-semibold'
-                      : 'text-[#D6E3F0] hover:bg-[#1E3F61]'
+                      ? 'bg-[#1D5CA4] text-white font-semibold'
+                      : 'text-[#CFE0F0] hover:bg-[#16314E]'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
@@ -600,12 +600,12 @@ export const MerchantShell: React.FC<Props> = (props) => {
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.id === 'assistant' && !props.isOnline && (
-                    <WifiOff className="w-4 h-4 text-[#F5C77E] shrink-0" />
+                    <WifiOff className="w-4 h-4 text-[#E7C675] shrink-0" />
                   )}
                 </button>
               ))}
-              <div className="pt-3 pb-1 mt-2 border-t border-[#1E3F61]">
-                <p className="px-3 text-xs font-semibold text-[#9EB7D0]">
+              <div className="pt-3 pb-1 mt-2 border-t border-[#16314E]">
+                <p className="px-3 text-xs font-semibold text-[#8CA8C6]">
                   Gestion &amp; Pilotage
                 </p>
               </div>
@@ -619,8 +619,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
                       onClick={() => selectSection(item.id)}
                       className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 min-h-[44px] rounded-lg text-sm font-medium ${
                         section === item.id
-                          ? 'bg-[#087E83] text-white font-semibold'
-                          : 'text-[#D6E3F0] hover:bg-[#1E3F61]'
+                          ? 'bg-[#1D5CA4] text-white font-semibold'
+                          : 'text-[#CFE0F0] hover:bg-[#16314E]'
                       }`}
                     >
                       <span className="flex items-center gap-3 min-w-0">
@@ -628,13 +628,13 @@ export const MerchantShell: React.FC<Props> = (props) => {
                         <span className="truncate">{item.label}</span>
                       </span>
                       {unreadSupport > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#C34242] text-white text-xs font-bold font-mono shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-[#B83737] text-white text-xs font-bold font-mono shrink-0">
                           {unreadSupport}
                         </span>
                       )}
                     </button>
                     {item.id === 'help' && (
-                      <p className="px-3 pt-0.5 pb-1 text-xs text-[#9EB7D0]">
+                      <p className="px-3 pt-0.5 pb-1 text-xs text-[#8CA8C6]">
                         Indice : {SUPPORT_HOURS_SHORT_HINT}
                       </p>
                     )}
@@ -642,13 +642,13 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 );
               })}
             </nav>
-            <div className="p-3 border-t border-[#1E3F61] text-xs shrink-0 space-y-1.5">
+            <div className="p-3 border-t border-[#16314E] text-xs shrink-0 space-y-1.5">
               {props.cloudUserEmail ? (
-                <p className="px-3 py-1 text-xs font-medium text-[#6FE3C1] truncate">
+                <p className="px-3 py-1 text-xs font-medium text-[#6FE3B2] truncate">
                   Cloud : {props.cloudUserEmail}
                 </p>
               ) : (
-                <p className="px-3 py-1 text-xs font-medium text-[#7FD4D7] truncate">
+                <p className="px-3 py-1 text-xs font-medium text-[#DFBE6D] truncate">
                   Compte local · {props.localAccount?.phoneDisplay || props.boutique.phone || 'Appareil'}
                 </p>
               )}
@@ -658,7 +658,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   setMobileNavOpen(false);
                   (props.onRequestExit ?? props.onBackToPublic)();
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#D6E3F0] hover:text-white rounded-lg"
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#CFE0F0] hover:text-white rounded-lg"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
                 <span>Quitter vers le site public</span>
@@ -667,7 +667,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 <button
                   type="button"
                   onClick={() => void props.onSignOutCloud?.()}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#F5C77E] hover:text-white hover:bg-[#1E3F61] rounded-lg"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#E7C675] hover:text-white hover:bg-[#16314E] rounded-lg"
                 >
                   <span>Déconnexion Cloud</span>
                 </button>
@@ -679,7 +679,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                     setMobileNavOpen(false);
                     void props.onSignOutLocal?.();
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#F5C77E] hover:text-white hover:bg-[#1E3F61] rounded-lg"
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 min-h-[44px] text-left text-[#E7C675] hover:text-white hover:bg-[#16314E] rounded-lg"
                 >
                   <span>Se déconnecter (garder mes données)</span>
                 </button>
@@ -691,21 +691,21 @@ export const MerchantShell: React.FC<Props> = (props) => {
 
       {/* Content column */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pt-14 sm:pt-16">
-        <header className="fixed top-0 left-0 right-0 lg:left-64 z-30 h-14 sm:h-16 bg-white border-b border-[#E1E8EF] px-3 sm:px-6 flex items-center justify-between gap-2 shadow-xs">
+        <header className="fixed top-0 left-0 right-0 lg:left-64 z-30 h-14 sm:h-16 bg-white border-b border-[#DCE4ED] px-3 sm:px-6 flex items-center justify-between gap-2 shadow-xs">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#E1E8EF] bg-white text-[#17324D] hover:bg-[#F4F7FA] shrink-0"
+              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#DCE4ED] bg-white text-[#0B1F33] hover:bg-[#F1F5F9] shrink-0"
               aria-label="Ouvrir le menu"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <p className="text-xs font-medium text-[#617282] truncate">
+              <p className="text-[11px] font-medium text-[#5A6B7C] truncate">
                 {props.boutique.name}
               </p>
-              <h1 className="text-sm sm:text-base font-display font-bold text-[#17324D] truncate">
+              <h1 className="text-sm sm:text-base font-display font-bold text-[#0B1F33] truncate">
                 {currentLabel}
               </h1>
             </div>
@@ -716,7 +716,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
               <button
                 type="button"
                 onClick={() => selectSection('sales')}
-                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-white bg-[#087E83] hover:bg-[#06666A] rounded-lg whitespace-nowrap shrink-0 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg whitespace-nowrap shrink-0 transition-colors"
               >
                 <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
                 <span>Vente</span>
@@ -728,29 +728,29 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 onClick={props.onLockShopNow}
                 title="Fermer la boutique à clé"
                 aria-label="Fermer la boutique à clé"
-                className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-[#172B3A] bg-[#F4F7FA] hover:bg-[#E1E8EF] border border-[#E1E8EF] rounded-lg whitespace-nowrap shrink-0 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-[#0F2336] bg-[#F1F5F9] hover:bg-[#E4EBF3] border border-[#DCE4ED] rounded-lg whitespace-nowrap shrink-0 transition-colors"
               >
-                <Lock className="w-3.5 h-3.5 text-[#B7791F] shrink-0" />
-                <span className="hidden sm:inline">Fermer à clé</span>
+                <Lock className="w-3.5 h-3.5 text-[#B98E2F] shrink-0" />
+                <span className="hidden sm:inline">Verrouiller</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => selectSection('assistant')}
               aria-label="Assistant IA"
-              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#10253A] rounded-lg whitespace-nowrap shrink-0 transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-2 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-white bg-[#0B1F33] hover:bg-[#132E4A] rounded-lg whitespace-nowrap shrink-0 transition-colors"
             >
               {props.isOnline ? (
-                <Bot className="w-3.5 h-3.5 text-[#5EC9CD] shrink-0" />
+                <Bot className="w-3.5 h-3.5 text-[#DFBE6D] shrink-0" />
               ) : (
-                <WifiOff className="w-3.5 h-3.5 text-[#F5C77E] shrink-0" />
+                <WifiOff className="w-3.5 h-3.5 text-[#E7C675] shrink-0" />
               )}
               <span className="hidden sm:inline">Assistant IA</span>
             </button>
           </div>
         </header>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-28 space-y-5">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-28 lg:pb-16 space-y-5">
           {!isLocked && (
             <TrustSyncBanner
               isOnline={props.isOnline}
@@ -766,17 +766,17 @@ export const MerchantShell: React.FC<Props> = (props) => {
           {!isLocked && props.cloudFallbackNotice && (
             <div
               role="status"
-              className="rounded-xl border border-[#9EC0E5] bg-[#EEF5FC] px-4 py-3.5 text-xs text-[#17324D] shadow-xs flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+              className="rounded-xl border border-[#9EC0E5] bg-[#EEF5FC] px-4 py-3.5 text-xs text-[#0B1F33] shadow-xs flex flex-col sm:flex-row sm:items-start justify-between gap-3"
             >
               <div className="flex items-start gap-2.5">
-                <Info className="w-4 h-4 text-[#2864A5] shrink-0 mt-0.5" />
+                <Info className="w-4 h-4 text-[#1D5CA4] shrink-0 mt-0.5" />
                 <p className="leading-relaxed font-medium">{props.cloudFallbackNotice}</p>
               </div>
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                 <button
                   type="button"
                   onClick={() => selectSection('settings')}
-                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#2864A5] hover:bg-[#1F538C] text-white font-semibold transition-colors"
+                  className="px-3 py-1.5 min-h-[34px] rounded-lg bg-[#1D5CA4] hover:bg-[#174B87] text-white font-semibold transition-colors"
                 >
                   Paramètres
                 </button>
@@ -784,7 +784,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   <button
                     type="button"
                     onClick={props.onDismissCloudFallbackNotice}
-                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#9EC0E5] bg-white hover:bg-[#F4F7FA] text-[#17324D] font-semibold transition-colors"
+                    className="px-2.5 py-1.5 min-h-[34px] rounded-lg border border-[#9EC0E5] bg-white hover:bg-[#F1F5F9] text-[#0B1F33] font-semibold transition-colors"
                   >
                     Fermer
                   </button>
@@ -799,7 +799,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
             const hasError = Boolean(banner.errorDetail);
             const cardBg = hasError ? '#FDF1F1' : prepared.pdfOk ? '#EDF8F2' : '#EEF5FC';
             const cardBorder = hasError ? '#EFC2C2' : prepared.pdfOk ? '#BCE3CE' : '#C4D9EE';
-            const iconColor = hasError ? '#C34242' : prepared.pdfOk ? '#218653' : '#2864A5';
+            const iconColor = hasError ? '#B83737' : prepared.pdfOk ? '#16794B' : '#1D5CA4';
 
             return (
               <div
@@ -807,7 +807,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 style={{
                   backgroundColor: cardBg,
                   borderColor: cardBorder,
-                  color: '#172B3A',
+                  color: '#0F2336',
                 }}
               >
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
@@ -817,27 +817,27 @@ export const MerchantShell: React.FC<Props> = (props) => {
                       style={{ color: iconColor }}
                     />
                     <div className="space-y-1">
-                      <p className="font-bold text-sm text-[#17324D]">
+                      <p className="font-bold text-sm text-[#0B1F33]">
                         {hasError
                           ? `Bilan quotidien de ${banner.triggeredTime} — échec de génération PDF`
                           : prepared.pdfOk
                             ? `Votre bilan quotidien (${banner.triggeredTime}) est prêt à être partagé`
                             : `Rappel bilan quotidien de ${banner.triggeredTime}`}
                       </p>
-                      <p className="text-xs text-[#172B3A]">
+                      <p className="text-xs text-[#0F2336]">
                         {banner.errorDetail || banner.statusDetail}
                       </p>
                       {prepared.pdfOk && (
-                        <p className="text-xs text-[#617282] font-mono">
+                        <p className="text-xs text-[#5A6B7C] font-mono">
                           PDF prêt : {prepared.pdfFileName} ({Math.max(1, Math.round(prepared.pdfByteLength / 1024))} Ko)
                         </p>
                       )}
                       {prepared.dataStatusNotice && (
-                        <p className="mt-1 rounded-lg border border-[#F2DAA3] bg-[#FFFBEB] px-2.5 py-1.5 text-xs font-medium text-[#172B3A]">
+                        <p className="mt-1 rounded-lg border border-[#F2DAA3] bg-[#FFFBEB] px-2.5 py-1.5 text-xs font-medium text-[#0F2336]">
                           {prepared.dataStatusNotice}
                         </p>
                       )}
-                      <p className="text-xs text-[#617282]">
+                      <p className="text-xs text-[#5A6B7C]">
                         Aucun envoi automatique sans votre accord : touchez « Partager PDF sur WhatsApp », choisissez le destinataire et confirmez vous-même l’envoi.
                       </p>
                     </div>
@@ -848,7 +848,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                       setDigestPdfFeedback(null);
                       props.onDismissDigestBanner();
                     }}
-                    className="self-end sm:self-start px-2.5 py-1 text-xs font-semibold text-[#17324D] hover:underline shrink-0"
+                    className="self-end sm:self-start px-2.5 py-1 text-xs font-semibold text-[#0B1F33] hover:underline shrink-0"
                   >
                     Fermer
                   </button>
@@ -863,7 +863,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                           setDigestPdfFeedback(res.message);
                         });
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#218653] hover:bg-[#196A41] rounded-lg transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg transition-colors"
                     >
                       <Share2 className="w-3.5 h-3.5 shrink-0" />
                       <span>Partager PDF sur WhatsApp</span>
@@ -879,7 +879,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                         setDigestPdfFeedback(null);
                         props.onMarkDigestOpened();
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#2864A5] hover:bg-[#1F538C] rounded-lg transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#1D5CA4] hover:bg-[#174B87] rounded-lg transition-colors"
                     >
                       <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>Ouvrir WhatsApp (message texte)</span>
@@ -888,7 +888,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                     <button
                       type="button"
                       onClick={() => selectSection('settings')}
-                      className="px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#10253A] rounded-lg transition-colors"
+                      className="px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#0B1F33] hover:bg-[#081726] rounded-lg transition-colors"
                     >
                       Configurer le numéro (+226)
                     </button>
@@ -901,7 +901,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                         const res = props.onDownloadDigestPdf?.();
                         if (res) setDigestPdfFeedback(res.message);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-semibold text-[#17324D] bg-white border border-[#E1E8EF] hover:bg-[#F4F7FA] rounded-lg transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] text-xs font-semibold text-[#0B1F33] bg-white border border-[#DCE4ED] hover:bg-[#F1F5F9] rounded-lg transition-colors"
                     >
                       <Download className="w-3.5 h-3.5 shrink-0" />
                       <span>Télécharger PDF</span>
@@ -910,8 +910,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 </div>
 
                 {digestPdfFeedback && (
-                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#172B3A] bg-white border border-[#E1E8EF] rounded-lg px-2.5 py-1.5">
-                    <FileText className="w-3.5 h-3.5 text-[#2864A5] shrink-0" />
+                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F2336] bg-white border border-[#DCE4ED] rounded-lg px-2.5 py-1.5">
+                    <FileText className="w-3.5 h-3.5 text-[#1D5CA4] shrink-0" />
                     <span>{digestPdfFeedback}</span>
                   </p>
                 )}
@@ -921,17 +921,17 @@ export const MerchantShell: React.FC<Props> = (props) => {
 
           {isLocked && section !== 'subscription' && section !== 'help' ? (
             <div className="max-w-xl mx-auto my-10 rounded-xl border border-[#EFC2C2] bg-white p-6 sm:p-8 text-center space-y-4 shadow-xs">
-              <div className="w-12 h-12 rounded-xl bg-[#FDF1F1] border border-[#EFC2C2] text-[#C34242] flex items-center justify-center mx-auto">
+              <div className="w-12 h-12 rounded-xl bg-[#FDF1F1] border border-[#EFC2C2] text-[#B83737] flex items-center justify-center mx-auto">
                 <Lock className="w-6 h-6" />
               </div>
-              <h2 className="text-xl font-display font-bold text-[#17324D]">
+              <h2 className="text-xl font-display font-bold text-[#0B1F33]">
                 {props.subscription.status === 'En attente de paiement'
                   ? 'Abonnement en attente de validation Admin'
                   : props.trialStatus?.isTrial && props.trialStatus?.expired
                     ? 'Essai gratuit de 2 jours terminé'
                     : `Accès bloqué · Abonnement ${props.subscription.status.toLowerCase()}`}
               </h2>
-              <p className="text-sm text-[#617282] leading-relaxed">
+              <p className="text-sm text-[#5A6B7C] leading-relaxed">
                 {props.subscription.status === 'En attente de paiement' ? (
                   <>
                     Votre demande pour <strong>{props.boutique.name}</strong> ({currentPlan.name})
@@ -955,7 +955,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 )}
               </p>
               {(props.supportUnreadCount ?? 0) > 0 && (
-                <div className="rounded-lg border border-[#F2DAA3] bg-[#FFFBEB] px-3.5 py-2 text-xs font-semibold text-[#17324D]">
+                <div className="rounded-lg border border-[#F2DAA3] bg-[#FFFBEB] px-3.5 py-2 text-xs font-semibold text-[#0B1F33]">
                   Vous avez {props.supportUnreadCount} message(s) privé(s) de l’Administration BOUTIKA.
                 </div>
               )}
@@ -963,7 +963,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 <button
                   type="button"
                   onClick={() => selectSection('subscription')}
-                  className="px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#10253A] rounded-lg"
+                  className="px-5 py-3 min-h-[46px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#081726] rounded-lg"
                 >
                   {props.subscription.status === 'En attente de paiement'
                     ? 'Voir mon abonnement & paiements'
@@ -974,9 +974,9 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 <button
                   type="button"
                   onClick={() => selectSection('help')}
-                  className="inline-flex items-center gap-2 px-4 py-3 min-h-[46px] text-sm font-semibold text-[#17324D] bg-[#F4F7FA] hover:bg-[#E1E8EF] border border-[#E1E8EF] rounded-lg"
+                  className="inline-flex items-center gap-2 px-4 py-3 min-h-[46px] text-sm font-semibold text-[#0B1F33] bg-[#F1F5F9] hover:bg-[#DCE4ED] border border-[#DCE4ED] rounded-lg"
                 >
-                  <LifeBuoy className="w-4 h-4 text-[#087E83]" />
+                  <LifeBuoy className="w-4 h-4 text-[#1D5CA4]" />
                   <span>Contacter l’Admin ({SUPPORT_HOURS_SHORT_HINT})</span>
                 </button>
               </div>
@@ -984,8 +984,8 @@ export const MerchantShell: React.FC<Props> = (props) => {
           ) : (
             <Suspense
               fallback={
-                <div className="rounded-xl border border-[#E1E8EF] bg-white p-8 flex items-center justify-center gap-3 text-xs text-[#617282]">
-                  <div className="w-5 h-5 rounded-full border-2 border-[#17324D] border-t-[#087E83] animate-spin shrink-0" />
+                <div className="rounded-xl border border-[#DCE4ED] bg-white p-8 flex items-center justify-center gap-3 text-xs text-[#5A6B7C]">
+                  <div className="w-5 h-5 rounded-full border-2 border-[#0B1F33] border-t-[#1D5CA4] animate-spin shrink-0" />
                   <span>Chargement de l’espace {currentLabel}…</span>
                 </div>
               }
@@ -1227,6 +1227,45 @@ export const MerchantShell: React.FC<Props> = (props) => {
           )}
         </main>
       </div>
+
+      {/* Barre de navigation mobile basse (ergonomie à une main Android) */}
+      {!isLocked && (
+        <nav
+          aria-label="Navigation rapide mobile"
+          className="fixed bottom-0 left-0 right-0 z-30 lg:hidden bg-white border-t border-[#DCE4ED] shadow-md grid grid-cols-5"
+          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+        >
+          {[
+            { id: 'dashboard' as MerchantSection, label: 'Accueil', icon: <LayoutDashboard className="w-5 h-5" /> },
+            { id: 'sales' as MerchantSection, label: 'Ventes', icon: <ShoppingCart className="w-5 h-5" /> },
+            { id: 'products' as MerchantSection, label: 'Produits', icon: <Package className="w-5 h-5" /> },
+            { id: 'stock' as MerchantSection, label: 'Stock', icon: <Boxes className="w-5 h-5" /> },
+          ].map((tab) => {
+            const active = section === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => selectSection(tab.id)}
+                className={`min-h-[54px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                  active ? 'text-[#0B1F33] font-bold' : 'text-[#5A6B7C]'
+                }`}
+              >
+                <span className={active ? 'text-[#1D5CA4]' : 'text-[#738699]'}>{tab.icon}</span>
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="min-h-[54px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-[#5A6B7C]"
+          >
+            <Menu className="w-5 h-5 text-[#738699]" />
+            <span>Menu</span>
+          </button>
+        </nav>
+      )}
 
       {!isLocked && section !== 'assistant' && (
         <QuickAccessFab

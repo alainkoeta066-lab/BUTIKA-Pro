@@ -69,6 +69,187 @@ export interface SubscriptionPayment {
   status: 'Confirmé (Démo)' | 'Confirmé' | 'En attente' | 'Échoué';
 }
 
+export type MerchantAccessStatus =
+  | 'INSCRIPTION_EN_ATTENTE'
+  | 'ESSAI_EN_ATTENTE'
+  | 'ESSAI_ACTIF'
+  | 'ESSAI_EXPIRE'
+  | 'ABONNEMENT_EN_ATTENTE'
+  | 'PAIEMENT_EN_VERIFICATION'
+  | 'ABONNEMENT_ACTIF'
+  | 'ABONNEMENT_EXPIRE'
+  | 'COMPTE_SUSPENDU'
+  | 'COMPTE_REFUSE';
+
+export type MobileMoneyOperatorKey = 'orange_money_bf' | 'moov_money_bf';
+export type MobileMoneyOperatorLabel = 'Orange Money' | 'Moov Money';
+
+export interface MobileMoneyOperatorConfig {
+  number: string;
+  beneficiaryName: string;
+  active: boolean;
+}
+
+export interface PaymentSettingsRecord {
+  id: 'current';
+  orangeMoney: MobileMoneyOperatorConfig;
+  moovMoney: MobileMoneyOperatorConfig;
+  instructions: string;
+  paymentSystemEnabled: boolean;
+  updatedByUid: string;
+  updatedAt: string;
+}
+
+export interface PaymentSettingsHistoryEntry {
+  id: string;
+  orangeMoney: MobileMoneyOperatorConfig;
+  moovMoney: MobileMoneyOperatorConfig;
+  paymentSystemEnabled: boolean;
+  changeSummary: string;
+  changedByUid: string;
+  changedByEmailMasked: string;
+  createdAt: string;
+}
+
+export interface PublicPaymentOperatorView {
+  number: string;
+  beneficiaryName: string;
+  active: boolean;
+}
+
+export interface PublicPaymentConfig {
+  orangeMoney: PublicPaymentOperatorView;
+  moovMoney: PublicPaymentOperatorView;
+  paymentSystemActive: boolean;
+  instructions?: string;
+}
+
+export type MerchantTrialStatus =
+  | 'EN_ATTENTE'
+  | 'ACTIF'
+  | 'EXPIRE'
+  | 'REFUSE'
+  | 'INFO_DEMANDEE';
+
+export interface MerchantTrialRecord {
+  trialId: string;
+  merchantId: string;
+  boutiqueId: string;
+  ownerUid?: string;
+  status: MerchantTrialStatus;
+  requestedAt: string;
+  approvedByUid?: string;
+  approvedByEmailMasked?: string;
+  trialStartedAt?: string;
+  trialExpiresAt?: string;
+  decisionNote?: string;
+  updatedAt: string;
+}
+
+export interface MerchantPhoneHistoryEntry {
+  phoneE164: string;
+  changedAt: string;
+  reason?: string;
+  changedByUid?: string;
+}
+
+export interface MerchantBillingProfile {
+  merchantId: string;
+  ownerUid?: string;
+  localAccountId?: string;
+  phoneE164: string;
+  phoneDisplay: string;
+  ownerName: string;
+  city: string;
+  primaryBoutiqueId: string;
+  primaryBoutiqueName: string;
+  accessStatus: MerchantAccessStatus;
+  hasUsedFreeTrial: boolean;
+  trialId?: string;
+  duplicateFlagged: boolean;
+  duplicateMatchedMerchantId?: string;
+  firstRegisteredAt: string;
+  phoneChangedCount: number;
+  lastDecisionNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PaymentRequestStatus =
+  | 'EN_ATTENTE'
+  | 'EN_VERIFICATION'
+  | 'CONFIRME'
+  | 'REFUSE';
+
+export type PaymentRequestSource =
+  | 'merchant_declaration'
+  | 'admin_sms_import'
+  | 'api_webhook';
+
+export interface PaymentRequestRecord {
+  requestId: string;
+  merchantId: string;
+  boutiqueId: string;
+  boutiqueName: string;
+  ownerUid?: string;
+  merchantPhoneE164: string;
+  merchantPhoneDisplay: string;
+  planId: PlanId;
+  planName: string;
+  expectedAmountFCFA: number;
+  declaredAmountFCFA: number;
+  provider: MobileMoneyOperatorLabel;
+  transactionReference: string;
+  normalizedReference: string;
+  declaredPaymentDate: string;
+  status: PaymentRequestStatus;
+  idempotencyKey: string;
+  source: PaymentRequestSource;
+  reviewedByUid?: string;
+  reviewedByEmailMasked?: string;
+  reviewedAt?: string;
+  validatedAmountFCFA?: number;
+  decisionNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentTransactionRecord {
+  transactionId: string;
+  requestId: string;
+  merchantId: string;
+  boutiqueId: string;
+  boutiqueName: string;
+  ownerUid?: string;
+  planId: PlanId;
+  planName: string;
+  provider: MobileMoneyOperatorLabel;
+  normalizedReference: string;
+  validatedAmountFCFA: number;
+  validatedByUid: string;
+  validatedByEmailMasked: string;
+  validatedAt: string;
+  previousExpirationDate?: string;
+  newExpirationDate: string;
+  createdAt: string;
+}
+
+export interface BillingSubscriptionRecord {
+  subscriptionId: string;
+  merchantId: string;
+  boutiqueId: string;
+  ownerUid?: string;
+  planId: PlanId;
+  planName: string;
+  sourceRequestId?: string;
+  sourceTrialId?: string;
+  status: 'ACTIF' | 'EXPIRE' | 'SUSPENDU';
+  startDate: string;
+  expirationDate: string;
+  activatedByUid: string;
+  createdAt: string;
+}
+
 export type AccountMode = 'local' | 'google';
 
 export type SmsVerificationStatus = 'unverified' | 'pending' | 'verified';
@@ -77,6 +258,8 @@ export interface BoutiqueProfile {
   id: string;
   ownerUid?: string;
   ownerAccountId?: string;
+  merchantId?: string;
+  accessStatus?: MerchantAccessStatus;
   accountMode?: AccountMode;
   createdAt?: string;
   subdomainSlug: string;
@@ -348,6 +531,8 @@ export interface SessionRecord {
 export interface AdminMerchantRecord {
   id: string;
   boutiqueId: string;
+  merchantId?: string;
+  accessStatus?: MerchantAccessStatus;
   ownerUid?: string;
   ownerEmail?: string;
   subdomainSlug?: string;
@@ -508,7 +693,17 @@ export type AdminAuditLogAction =
   | 'admin_platform_config_updated'
   | 'admin_payment_reviewed'
   | 'admin_passcode_updated'
-  | 'admin_access_denied';
+  | 'admin_access_denied'
+  | 'admin_payment_settings_updated'
+  | 'admin_trial_approved'
+  | 'admin_trial_rejected'
+  | 'admin_trial_info_requested'
+  | 'admin_payment_requested_check'
+  | 'admin_payment_confirmed'
+  | 'admin_payment_rejected'
+  | 'admin_merchant_duplicate_flagged'
+  | 'admin_merchant_phone_changed'
+  | 'admin_merchant_status_changed';
 
 export interface AdminAuditLogRecord {
   id: string;

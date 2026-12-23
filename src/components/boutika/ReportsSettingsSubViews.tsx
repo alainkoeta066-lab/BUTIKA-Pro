@@ -147,53 +147,53 @@ export const ReportsView: React.FC<{
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
-        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs flex flex-col justify-between gap-2">
-          <p className="text-xs font-medium text-[#617282]">Chiffre d’affaires validé</p>
-          <p className="text-xl sm:text-2xl font-display font-bold text-[#17324D] font-mono tabular-nums">
+        <div className="h-full rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-medium text-[#5A6B7C]">Chiffre d’affaires validé</p>
+          <p className="text-xl sm:text-2xl font-display font-bold text-[#0B1F33] font-mono tabular-nums">
             {formatFCFA(financials.totalRevenue)}
           </p>
-          <p className="text-xs text-[#617282] pt-2 border-t border-[#E1E8EF]">{boutique.name}</p>
+          <p className="text-xs text-[#5A6B7C] pt-2 border-t border-[#DCE4ED]">{boutique.name}</p>
         </div>
 
-        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs flex flex-col justify-between gap-2">
-          <p className="text-xs font-medium text-[#617282]">Coût d’achat des articles</p>
-          <p className="text-xl sm:text-2xl font-display font-bold text-[#172B3A] font-mono tabular-nums">
+        <div className="h-full rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-medium text-[#5A6B7C]">Coût d’achat des articles</p>
+          <p className="text-xl sm:text-2xl font-display font-bold text-[#0F2336] font-mono tabular-nums">
             −{formatFCFA(financials.costOfGoodsSold)}
           </p>
-          <p className="text-xs text-[#2864A5] font-mono font-semibold tabular-nums pt-2 border-t border-[#E1E8EF]">
+          <p className="text-xs text-[#1D5CA4] font-mono font-semibold tabular-nums pt-2 border-t border-[#DCE4ED]">
             Marge brute : {formatFCFA(financials.grossMargin)}
           </p>
         </div>
 
-        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs flex flex-col justify-between gap-2">
-          <p className="text-xs font-medium text-[#617282]">Autres dépenses</p>
-          <p className="text-xl sm:text-2xl font-display font-bold text-[#C34242] font-mono tabular-nums">
+        <div className="h-full rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-medium text-[#5A6B7C]">Autres dépenses</p>
+          <p className="text-xl sm:text-2xl font-display font-bold text-[#B83737] font-mono tabular-nums">
             −{formatFCFA(financials.totalExpenses)}
           </p>
-          <p className="text-xs text-[#617282] pt-2 border-t border-[#E1E8EF]">
+          <p className="text-xs text-[#5A6B7C] pt-2 border-t border-[#DCE4ED]">
             {expenses.length} opération{expenses.length > 1 ? 's' : ''}
           </p>
         </div>
 
-        <div className="h-full rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs flex flex-col justify-between gap-2">
-          <p className="text-xs font-medium text-[#617282]">Bénéfice net</p>
+        <div className="h-full rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs flex flex-col justify-between gap-2">
+          <p className="text-xs font-medium text-[#5A6B7C]">Bénéfice net</p>
           <p
             className={`text-xl sm:text-2xl font-display font-bold font-mono tabular-nums ${
-              financials.netProfit >= 0 ? 'text-[#218653]' : 'text-[#C34242]'
+              financials.netProfit >= 0 ? 'text-[#16794B]' : 'text-[#B83737]'
             }`}
           >
             {financials.netProfit >= 0 ? '+' : ''}
             {formatFCFA(financials.netProfit)}
           </p>
-          <p className="text-xs text-[#617282] font-mono pt-2 border-t border-[#E1E8EF]">
+          <p className="text-xs text-[#5A6B7C] font-mono pt-2 border-t border-[#DCE4ED]">
             CA − Coût d’achat − Dépenses
           </p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-4">
-          <h2 className="text-base font-display font-bold text-[#17324D]">
+        <section className="rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs space-y-4">
+          <h2 className="text-base font-display font-bold text-[#0B1F33]">
             Répartition par moyen de paiement
           </h2>
           <div className="space-y-3">
@@ -205,14 +205,14 @@ export const ReportsView: React.FC<{
               return (
                 <div key={method} className="space-y-1.5">
                   <div className="flex justify-between text-xs">
-                    <span className="font-semibold text-[#172B3A]">{method}</span>
-                    <span className="font-mono font-semibold text-[#17324D] tabular-nums">
+                    <span className="font-semibold text-[#0F2336]">{method}</span>
+                    <span className="font-mono font-semibold text-[#0B1F33] tabular-nums">
                       {formatFCFA(amount)} ({pct}%)
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-[#F4F7FA] border border-[#E1E8EF] overflow-hidden">
+                  <div className="h-2 rounded-full bg-[#F1F5F9] border border-[#DCE4ED] overflow-hidden">
                     <div
-                      className="h-full bg-[#2864A5] rounded-full"
+                      className="h-full bg-[#1D5CA4] rounded-full"
                       style={{ width: `${pct}%` }}
                     />
                   </div>
@@ -222,20 +222,20 @@ export const ReportsView: React.FC<{
           </div>
         </section>
 
-        <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-4">
-          <h2 className="text-base font-display font-bold text-[#17324D]">
+        <section className="rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs space-y-4">
+          <h2 className="text-base font-display font-bold text-[#0B1F33]">
             Produits les plus vendus
           </h2>
-          <div className="divide-y divide-[#E1E8EF]">
+          <div className="divide-y divide-[#DCE4ED]">
             {topProducts.map((item) => (
               <div key={item.name} className="py-2.5 flex items-center justify-between text-sm">
                 <div>
-                  <p className="font-medium text-[#172B3A]">{item.name}</p>
-                  <p className="text-xs text-[#617282] font-mono tabular-nums">
+                  <p className="font-medium text-[#0F2336]">{item.name}</p>
+                  <p className="text-xs text-[#5A6B7C] font-mono tabular-nums">
                     {item.qty} unité{item.qty > 1 ? 's' : ''} vendue{item.qty > 1 ? 's' : ''}
                   </p>
                 </div>
-                <span className="font-mono font-bold tabular-nums text-[#17324D]">
+                <span className="font-mono font-bold tabular-nums text-[#0B1F33]">
                   {formatFCFA(item.rev)}
                 </span>
               </div>
@@ -422,17 +422,17 @@ export const BoutiqueSettingsView: React.FC<{
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Infos complètes & état de synchronisation centralisés ici */}
-      <section className="lg:col-span-12 rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
-        <div className="px-5 py-4 bg-[#17324D] text-white border-b border-[#E1E8EF] flex flex-wrap items-center justify-between gap-3">
+      <section className="lg:col-span-12 rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden">
+        <div className="px-5 py-4 bg-[#0B1F33] text-white border-b border-[#DCE4ED] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[#087E83] text-white flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-[#1D5CA4] text-white flex items-center justify-center shrink-0">
               <Store className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-display font-bold truncate">
                 Informations &amp; état de la boutique
               </h2>
-              <p className="text-xs text-[#E1E8EF] truncate">
+              <p className="text-xs text-[#DCE4ED] truncate">
                 {boutique.name} · ID {boutique.id} · {boutique.city}
               </p>
             </div>
@@ -449,7 +449,7 @@ export const BoutiqueSettingsView: React.FC<{
               <button
                 type="button"
                 onClick={onToggleSimulatedOffline}
-                className="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-[#2864A5] hover:bg-[#1F538C] text-white transition-colors"
+                className="px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold bg-[#1D5CA4] hover:bg-[#1F538C] text-white transition-colors"
               >
                 Rétablir connexion (Test)
               </button>
@@ -457,11 +457,11 @@ export const BoutiqueSettingsView: React.FC<{
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#E1E8EF] text-xs">
+        <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#DCE4ED] text-xs">
           <div className="p-5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-bold text-[#17324D]">
-                <Cloud className="w-4 h-4 text-[#2864A5] shrink-0" />
+              <div className="flex items-center gap-2 font-bold text-[#0B1F33]">
+                <Cloud className="w-4 h-4 text-[#1D5CA4] shrink-0" />
                 <span>Sauvegarde Cloud Google</span>
               </div>
               <StatusBadge tone={isCloudMode || cloudUserEmail ? 'success' : 'info'}>
@@ -470,10 +470,10 @@ export const BoutiqueSettingsView: React.FC<{
             </div>
             {cloudUserEmail || isCloudMode ? (
               <>
-                <p className="font-semibold text-[#218653] break-all">
+                <p className="font-semibold text-[#16794B] break-all">
                   Active{cloudUserEmail ? ` · ${cloudUserEmail}` : ''}
                 </p>
-                <p className="text-[#617282] leading-relaxed">
+                <p className="text-[#5A6B7C] leading-relaxed">
                   {isOnline
                     ? 'Synchronisation automatique en temps réel activée.'
                     : 'Mode hors ligne actif : vos ventes locales seront synchronisées dès reconnexion.'}
@@ -483,18 +483,18 @@ export const BoutiqueSettingsView: React.FC<{
               <>
                 {localAccount ? (
                   <>
-                    <p className="font-semibold text-[#087E83] break-all">
+                    <p className="font-semibold text-[#1D5CA4] break-all">
                       Compte téléphone local · {localAccount.phoneDisplay}
                     </p>
-                    <p className="text-[#617282] leading-relaxed">
+                    <p className="text-[#5A6B7C] leading-relaxed">
                       Boutique enregistrée sur cet appareil (numéro utilisé comme identifiant local,
                       sans vérification SMS). Sauvegardez régulièrement sur un autre support.
                     </p>
                   </>
                 ) : (
                   <>
-                    <p className="font-semibold text-[#2864A5]">Sauvegarde locale sur l’appareil</p>
-                    <p className="text-[#617282] leading-relaxed">
+                    <p className="font-semibold text-[#1D5CA4]">Sauvegarde locale sur l’appareil</p>
+                    <p className="text-[#5A6B7C] leading-relaxed">
                       Vos données sont enregistrées directement sur cet appareil avec votre numéro
                       de téléphone et votre code PIN personnel. Le numéro et le code PIN ne suffisent
                       pas à récupérer une boutique perdue sans sauvegarde chiffrée (.boutika).
@@ -519,9 +519,9 @@ export const BoutiqueSettingsView: React.FC<{
                           : 'Utilisez la section Sauvegarde chiffrée (.boutika) ci-dessous pour exporter votre fichier.',
                       );
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold border border-[#C6DAEE] bg-[#EEF5FC] hover:bg-[#E1EEF9] text-[#17324D] transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold border border-[#C6DAEE] bg-[#EDF4FC] hover:bg-[#E1EEF9] text-[#0B1F33] transition-colors"
                   >
-                    <Download className="w-3.5 h-3.5 shrink-0 text-[#2864A5]" />
+                    <Download className="w-3.5 h-3.5 shrink-0 text-[#1D5CA4]" />
                     <span>Exporter une sauvegarde</span>
                   </button>
                 </div>
@@ -530,8 +530,8 @@ export const BoutiqueSettingsView: React.FC<{
                   <div
                     className={`rounded-lg border px-3 py-2 text-xs leading-relaxed ${
                       cloudEnableFeedback.ok
-                        ? 'border-[#BCE3CE] bg-[#EDF8F2] text-[#218653]'
-                        : 'border-[#9EC0E5] bg-[#EEF5FC] text-[#17324D]'
+                        ? 'border-[#B6DFCA] bg-[#ECF7F1] text-[#16794B]'
+                        : 'border-[#9EC0E5] bg-[#EDF4FC] text-[#0B1F33]'
                     }`}
                   >
                     {cloudEnableFeedback.text}
@@ -539,7 +539,7 @@ export const BoutiqueSettingsView: React.FC<{
                 )}
 
                 {backupButtonFeedback && (
-                  <div className="rounded-lg border border-[#9EC0E5] bg-[#EEF5FC] px-3 py-2 text-xs text-[#17324D] leading-relaxed">
+                  <div className="rounded-lg border border-[#9EC0E5] bg-[#EDF4FC] px-3 py-2 text-xs text-[#0B1F33] leading-relaxed">
                     {backupButtonFeedback}
                   </div>
                 )}
@@ -548,34 +548,34 @@ export const BoutiqueSettingsView: React.FC<{
           </div>
 
           <div className="p-5 space-y-1.5">
-            <div className="flex items-center gap-2 font-bold text-[#17324D]">
-              <Store className="w-4 h-4 text-[#087E83] shrink-0" />
+            <div className="flex items-center gap-2 font-bold text-[#0B1F33]">
+              <Store className="w-4 h-4 text-[#1D5CA4] shrink-0" />
               <span>Données &amp; volume boutique</span>
             </div>
-            <p className="font-mono font-bold text-[#172B3A] tabular-nums">
+            <p className="font-mono font-bold text-[#0F2336] tabular-nums">
               {products.length} produits · {validatedSalesCount} ventes · {orders.length} commandes
             </p>
-            <p className="text-[#617282] leading-relaxed">
-              Formule : <strong className="text-[#172B3A]">{currentPlan.name}</strong> ({subscription.status}) · Catégorie :{' '}
+            <p className="text-[#5A6B7C] leading-relaxed">
+              Formule : <strong className="text-[#0F2336]">{currentPlan.name}</strong> ({subscription.status}) · Catégorie :{' '}
               {boutique.category}
             </p>
           </div>
 
           <div className="p-5 space-y-1.5">
-            <div className="flex items-center gap-2 font-bold text-[#17324D]">
-              <HardDrive className="w-4 h-4 text-[#17324D] shrink-0" />
+            <div className="flex items-center gap-2 font-bold text-[#0B1F33]">
+              <HardDrive className="w-4 h-4 text-[#0B1F33] shrink-0" />
               <span>Stockage appareil &amp; accès</span>
             </div>
             {storageWarning ? (
-              <p className="font-semibold text-[#C34242]">
+              <p className="font-semibold text-[#B83737]">
                 Stockage navigateur restreint : utilisez une sauvegarde JSON ou la connexion Cloud.
               </p>
             ) : (
-              <p className="font-semibold text-[#218653]">
+              <p className="font-semibold text-[#16794B]">
                 Stockage local opérationnel (ventes hors ligne garanties)
               </p>
             )}
-            <p className="text-[#617282] font-mono truncate">
+            <p className="text-[#5A6B7C] font-mono truncate">
               {slugifyBoutique(boutique.name)}.boutika.ai · {boutique.openingHours}
             </p>
           </div>
@@ -600,16 +600,16 @@ export const BoutiqueSettingsView: React.FC<{
 
       <form
         onSubmit={handleSubmit}
-        className="lg:col-span-7 rounded-xl border border-[#E1E8EF] bg-white p-5 sm:p-6 shadow-xs space-y-5"
+        className="lg:col-span-7 rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs space-y-5"
       >
-        <div className="flex items-center justify-between border-b border-[#E1E8EF] pb-4">
+        <div className="flex items-center justify-between border-b border-[#DCE4ED] pb-4">
           <div className="flex items-center gap-3">
             <BoutiqueEmblem preset={form.logoPreset} size="md" />
             <div>
-              <h2 className="text-base font-display font-bold text-[#17324D]">
+              <h2 className="text-base font-display font-bold text-[#0B1F33]">
                 Identité &amp; personnalisation de la boutique
               </h2>
-              <p className="text-xs text-[#617282] font-mono">
+              <p className="text-xs text-[#5A6B7C] font-mono">
                 ID unique non modifiable : {boutique.id}
               </p>
             </div>
@@ -623,82 +623,82 @@ export const BoutiqueSettingsView: React.FC<{
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-medium text-[#172B3A] mb-1">Nom de la boutique</label>
+            <label className="block text-xs font-medium text-[#0F2336] mb-1">Nom de la boutique</label>
             <input
               type="text"
               required
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#172B3A] mb-1">Sous-domaine prévu</label>
+            <label className="block text-xs font-medium text-[#0F2336] mb-1">Sous-domaine prévu</label>
             <input
               type="text"
               readOnly
               value={`${slugifyBoutique(form.name)}.boutika.ai`}
-              className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] text-[#617282]"
+              className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] text-[#5A6B7C]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#172B3A] mb-1">Propriétaire</label>
+            <label className="block text-xs font-medium text-[#0F2336] mb-1">Propriétaire</label>
             <input
               type="text"
               value={form.ownerName}
               onChange={(e) => setForm({ ...form, ownerName: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#172B3A] mb-1">Téléphone</label>
+            <label className="block text-xs font-medium text-[#0F2336] mb-1">Téléphone</label>
             <input
               type="text"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
-              className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#172B3A] mb-1">Ville</label>
+            <label className="block text-xs font-medium text-[#0F2336] mb-1">Ville</label>
             <input
               type="text"
               value={form.city}
               onChange={(e) => setForm({ ...form, city: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#172B3A] mb-1">Adresse</label>
+            <label className="block text-xs font-medium text-[#0F2336] mb-1">Adresse</label>
             <input
               type="text"
               value={form.address}
               onChange={(e) => setForm({ ...form, address: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#172B3A] mb-1">Horaires d’ouverture</label>
+            <label className="block text-xs font-medium text-[#0F2336] mb-1">Horaires d’ouverture</label>
             <input
               type="text"
               value={form.openingHours}
               onChange={(e) => setForm({ ...form, openingHours: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-[#172B3A] mb-1">Catégorie commerciale</label>
+            <label className="block text-xs font-medium text-[#0F2336] mb-1">Catégorie commerciale</label>
             <input
               type="text"
               value={form.category}
               onChange={(e) => setForm({ ...form, category: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3 py-2 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-[#172B3A] mb-1.5">
+          <label className="block text-xs font-medium text-[#0F2336] mb-1.5">
             Modes de paiement acceptés en boutique
           </label>
           <div className="flex flex-wrap gap-2">
@@ -709,8 +709,8 @@ export const BoutiqueSettingsView: React.FC<{
                 onClick={() => togglePayment(m)}
                 className={`px-3 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
                   form.acceptedPayments.includes(m)
-                    ? 'bg-[#17324D] text-white border-[#17324D]'
-                    : 'bg-white text-[#617282] border-[#E1E8EF] hover:bg-[#F4F7FA]'
+                    ? 'bg-[#0B1F33] text-white border-[#0B1F33]'
+                    : 'bg-white text-[#5A6B7C] border-[#DCE4ED] hover:bg-[#F1F5F9]'
                 }`}
               >
                 {m}
@@ -719,11 +719,11 @@ export const BoutiqueSettingsView: React.FC<{
           </div>
         </div>
 
-        <div className="flex justify-end pt-3 border-t border-[#E1E8EF]">
+        <div className="flex justify-end pt-3 border-t border-[#DCE4ED]">
           <button
             type="submit"
             disabled={isPendingKey('save-boutique-settings')}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl transition-colors"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl transition-colors"
           >
             {isPendingKey('save-boutique-settings') ? (
               <>
@@ -738,23 +738,23 @@ export const BoutiqueSettingsView: React.FC<{
       </form>
 
       {/* Sécurité & sessions */}
-      <aside className="lg:col-span-5 rounded-xl border border-[#E1E8EF] bg-white p-5 sm:p-6 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 text-[#17324D]">
-          <ShieldCheck className="w-5 h-5 text-[#2864A5]" />
+      <aside className="lg:col-span-5 rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex items-center gap-2 text-[#0B1F33]">
+          <ShieldCheck className="w-5 h-5 text-[#1D5CA4]" />
           <h2 className="text-base font-display font-bold">Sécurité &amp; Sessions connectées</h2>
         </div>
-        <p className="text-xs text-[#617282] leading-relaxed">
+        <p className="text-xs text-[#5A6B7C] leading-relaxed">
           Contrôle des appareils autorisés (maximum 2 sessions simultanées). Déconnectez tout appareil inconnu en un clic.
         </p>
 
-        <div className="divide-y divide-[#E1E8EF]">
+        <div className="divide-y divide-[#DCE4ED]">
           {sessions.map((s) => (
             <div key={s.id} className="py-3 space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-[#172B3A]">{s.device}</p>
+                <p className="text-xs font-semibold text-[#0F2336]">{s.device}</p>
                 {s.current && <StatusBadge tone="success">Actuelle</StatusBadge>}
               </div>
-              <p className="text-xs text-[#617282]">
+              <p className="text-xs text-[#5A6B7C]">
                 {s.location} · IP {s.ipMasked} · {s.lastActive}
               </p>
             </div>
@@ -765,7 +765,7 @@ export const BoutiqueSettingsView: React.FC<{
           type="button"
           onClick={onRevokeOtherSessions}
           disabled={sessions.filter((s) => !s.current).length === 0}
-          className="w-full py-2.5 min-h-[44px] text-xs font-semibold border border-[#EFC2C2] text-[#C34242] bg-[#FDF1F1] hover:bg-[#FCE6E6] disabled:opacity-40 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+          className="w-full py-2.5 min-h-[44px] text-xs font-semibold border border-[#EFC2C2] text-[#B83737] bg-[#FDF1F1] hover:bg-[#FCE6E6] disabled:opacity-40 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
         >
           <LogOut className="w-3.5 h-3.5" />
           <span>Déconnecter les autres appareils</span>
@@ -773,15 +773,15 @@ export const BoutiqueSettingsView: React.FC<{
       </aside>
 
       {shopLockConfig && onUpdateShopLock && (
-        <section className="lg:col-span-12 rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-4">
+        <section className="lg:col-span-12 rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <KeyRound className="w-5 h-5 text-[#087E83] shrink-0" />
+              <KeyRound className="w-5 h-5 text-[#1D5CA4] shrink-0" />
               <div>
-                <h2 className="text-sm font-display font-bold text-[#17324D]">
+                <h2 className="text-sm font-display font-bold text-[#0B1F33]">
                   Code de fermeture de la boutique (protection des revenus)
                 </h2>
-                <p className="text-xs text-[#617282]">
+                <p className="text-xs text-[#5A6B7C]">
                   {shopLockConfig.enabled
                     ? 'Code actif : les ventes et bénéfices peuvent être cachés à clé lorsque vous quittez l’application.'
                     : 'Définissez un code secret pour fermer votre boutique à clé avant de prêter votre téléphone ou quitter l’application.'}
@@ -793,9 +793,9 @@ export const BoutiqueSettingsView: React.FC<{
               <button
                 type="button"
                 onClick={onLockShopNow}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-xl bg-[#17324D] hover:bg-[#1E4163] text-white shrink-0 self-start sm:self-auto transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-white shrink-0 self-start sm:self-auto transition-colors"
               >
-                <Lock className="w-3.5 h-3.5 text-[#087E83]" />
+                <Lock className="w-3.5 h-3.5 text-[#1D5CA4]" />
                 <span>Fermer à clé maintenant</span>
               </button>
             )}
@@ -832,7 +832,7 @@ export const BoutiqueSettingsView: React.FC<{
             <div className="flex-1 max-w-xs">
               <label
                 htmlFor="settings-closing-pin"
-                className="block text-xs font-medium text-[#172B3A] mb-1"
+                className="block text-xs font-medium text-[#0F2336] mb-1"
               >
                 {shopLockConfig.enabled ? 'Nouveau code de fermeture' : 'Créer un code (min. 4 car.)'}
               </label>
@@ -843,14 +843,14 @@ export const BoutiqueSettingsView: React.FC<{
                 value={closingPin}
                 onChange={(e) => setClosingPin(e.target.value)}
                 placeholder="Ex. 2468"
-                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
               />
             </div>
 
             <button
               type="submit"
               disabled={isPending}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#2864A5] hover:bg-[#1F538C] text-white disabled:opacity-75 transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#1D5CA4] hover:bg-[#1F538C] text-white disabled:opacity-75 transition-colors"
             >
               {isPendingKey('save-closing-pin') ? (
                 <>
@@ -882,7 +882,7 @@ export const BoutiqueSettingsView: React.FC<{
                     setClosingPinFeedback({ ok: true, text: 'Code de fermeture désactivé.' });
                   });
                 }}
-                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] text-[#C34242] hover:bg-[#FCE6E6] disabled:opacity-75 transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] text-[#B83737] hover:bg-[#FCE6E6] disabled:opacity-75 transition-colors"
               >
                 {isPendingKey('disable-closing-pin') ? (
                   <>
@@ -896,14 +896,14 @@ export const BoutiqueSettingsView: React.FC<{
             )}
           </form>
 
-          <label className="flex items-center gap-2 text-xs text-[#172B3A] cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[#0F2336] cursor-pointer">
             <input
               type="checkbox"
               checked={shopLockConfig.askOnExit}
               onChange={(e) =>
                 onUpdateShopLock({ ...shopLockConfig, askOnExit: e.target.checked })
               }
-              className="w-4 h-4 accent-[#087E83]"
+              className="w-4 h-4 accent-[#1D5CA4]"
             />
             <span>Me demander de fermer la boutique à clé lorsque je quitte l&apos;application</span>
           </label>
@@ -911,7 +911,7 @@ export const BoutiqueSettingsView: React.FC<{
           <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
             <label
               htmlFor="auto-lock-minutes"
-              className="text-xs font-medium text-[#172B3A] shrink-0"
+              className="text-xs font-medium text-[#0F2336] shrink-0"
             >
               Verrouillage automatique après inactivité :
             </label>
@@ -924,7 +924,7 @@ export const BoutiqueSettingsView: React.FC<{
                   autoLockMinutes: Number(e.target.value) || 0,
                 })
               }
-              className="px-3 py-2 min-h-[40px] text-xs rounded-lg border border-[#D4DFE9] bg-white text-[#172B3A]"
+              className="px-3 py-2 min-h-[40px] text-xs rounded-lg border border-[#D4DFE9] bg-white text-[#0F2336]"
             >
               {INACTIVITY_LOCK_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -1068,16 +1068,16 @@ export const BoutiqueSettingsView: React.FC<{
       </div>
 
       {/* Transparence & Protection des Données (visible à chaque commerçant) */}
-      <section className="lg:col-span-12 rounded-xl border border-[#E1E8EF] bg-white p-5 sm:p-6 shadow-xs space-y-3">
+      <section className="lg:col-span-12 rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs space-y-3">
         <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#EFF5FB] border border-[#C6DAEE] text-[#2864A5] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-[#EFF5FB] border border-[#C6DAEE] text-[#1D5CA4] flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div className="space-y-1">
-            <h2 className="text-base font-display font-bold text-[#17324D]">
+            <h2 className="text-base font-display font-bold text-[#0B1F33]">
               Transparence &amp; Protection des Données
             </h2>
-            <p className="text-xs text-[#617282] leading-relaxed">
+            <p className="text-xs text-[#5A6B7C] leading-relaxed">
               Votre boutique fonctionne en isolation stricte : l’annuaire de vos clients (noms, téléphones, commandes détaillées) reste exclusivement accessible à votre compte. La supervision technique de la plateforme porte uniquement sur l’état du service, les incidents de synchronisation, les alertes de sécurité et la conformité des abonnements, sans accès aux données personnelles de vos clients ni suppression de vos ventes.
             </p>
           </div>
@@ -1208,14 +1208,14 @@ export const SubscriptionView: React.FC<{
               <button
                 type="button"
                 onClick={() => onChangeSubscriptionStatus('Expiré')}
-                className="px-3 py-2 min-h-[38px] text-xs font-semibold bg-[#C34242] hover:bg-[#A63535] text-white rounded-lg transition-colors"
+                className="px-3 py-2 min-h-[38px] text-xs font-semibold bg-[#B83737] hover:bg-[#A63535] text-white rounded-lg transition-colors"
               >
                 Passer en Expiré
               </button>
               <button
                 type="button"
                 onClick={() => onChangeSubscriptionStatus('Actif')}
-                className="px-3 py-2 min-h-[38px] text-xs font-semibold bg-[#218653] hover:bg-[#1B6E44] text-white rounded-lg transition-colors"
+                className="px-3 py-2 min-h-[38px] text-xs font-semibold bg-[#16794B] hover:bg-[#12623D] text-white rounded-lg transition-colors"
               >
                 Activer l’abonnement
               </button>
@@ -1225,9 +1225,9 @@ export const SubscriptionView: React.FC<{
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-5 rounded-xl border border-[#E1E8EF] bg-white p-5 sm:p-6 shadow-xs space-y-5">
-          <h2 className="text-base font-display font-bold text-[#17324D]">Votre formule actuelle</h2>
-          <div className="p-4 rounded-xl bg-[#17324D] text-white space-y-2">
+        <div className="lg:col-span-5 rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs space-y-5">
+          <h2 className="text-base font-display font-bold text-[#0B1F33]">Votre formule actuelle</h2>
+          <div className="p-4 rounded-xl bg-[#0B1F33] text-white space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="font-display font-bold">{currentPlan.name}</span>
               <StatusBadge tone={subStatusTone}>{effectiveStatus}</StatusBadge>
@@ -1238,20 +1238,20 @@ export const SubscriptionView: React.FC<{
                 ? `${currentPlan.durationDays * 24}h`
                 : `${currentPlan.durationDays} jours`}
             </p>
-            <p className="text-xs text-[#E1E8EF] font-mono">
+            <p className="text-xs text-[#DCE4ED] font-mono">
               Début : {formatSubscriptionDateTime(subscription.startDate)} · Fin :{' '}
               {formatSubscriptionDateTime(subscription.expirationDate)}
             </p>
           </div>
 
           <div className="space-y-3 pt-1">
-            <h3 className="text-sm font-display font-bold text-[#17324D]">
+            <h3 className="text-sm font-display font-bold text-[#0B1F33]">
               Renouveler ou changer de formule
             </h3>
             <select
               value={selectedPlan}
               onChange={(e) => setSelectedPlan(e.target.value as PlanId)}
-              className="w-full px-3 py-2.5 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3 py-2.5 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             >
               {plans
                 .filter((p) => p.dashboardAccess)
@@ -1269,8 +1269,8 @@ export const SubscriptionView: React.FC<{
                   onClick={() => setProvider(prov)}
                   className={`p-2.5 min-h-[54px] text-xs font-semibold rounded-lg border transition-colors ${
                     provider === prov
-                      ? 'bg-[#2864A5] text-white border-[#2864A5]'
-                      : 'bg-white text-[#617282] border-[#E1E8EF] hover:bg-[#F4F7FA]'
+                      ? 'bg-[#1D5CA4] text-white border-[#1D5CA4]'
+                      : 'bg-white text-[#5A6B7C] border-[#DCE4ED] hover:bg-[#F1F5F9]'
                   }`}
                 >
                   <Smartphone className="w-3.5 h-3.5 mx-auto mb-1" />
@@ -1287,7 +1287,7 @@ export const SubscriptionView: React.FC<{
               type="button"
               disabled={submitting}
               onClick={() => void handleRenewSubmit()}
-              className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
+              className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
             >
               {submitting ? (
                 <>
@@ -1320,16 +1320,16 @@ export const SubscriptionView: React.FC<{
           </div>
 
           {/* Préférences des rappels toutes les 5 heures (dès J-5) */}
-          <div className="pt-4 border-t border-[#E1E8EF] space-y-2.5 text-xs">
+          <div className="pt-4 border-t border-[#DCE4ED] space-y-2.5 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[#17324D]">
+              <span className="font-semibold text-[#0B1F33]">
                 Rappels de renouvellement (dès J-5, toutes les 5 h)
               </span>
               <StatusBadge tone={reminderOptedOut ? 'neutral' : 'success'}>
                 {reminderOptedOut ? 'Refusés' : 'Actifs'}
               </StatusBadge>
             </div>
-            <p className="text-[#617282] leading-relaxed">
+            <p className="text-[#5A6B7C] leading-relaxed">
               À partir de 5 jours avant l&apos;échéance, un rappel vous invite à renouveler toutes
               les 5 heures (même hors application si les alertes système sont autorisées).
             </p>
@@ -1338,7 +1338,7 @@ export const SubscriptionView: React.FC<{
                 <button
                   type="button"
                   onClick={onOptOutReminders}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] text-[#172B3A] hover:bg-[#E1E8EF] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] text-[#0F2336] hover:bg-[#DCE4ED] transition-colors"
                 >
                   <BellOff className="w-3.5 h-3.5" />
                   <span>Refuser de recevoir d&apos;autres rappels</span>
@@ -1348,7 +1348,7 @@ export const SubscriptionView: React.FC<{
                 <button
                   type="button"
                   onClick={onEnableReminders}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#C6DAEE] bg-[#EFF5FB] text-[#2864A5] hover:bg-[#E2ECF7] transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#C6DAEE] bg-[#EFF5FB] text-[#1D5CA4] hover:bg-[#E2ECF7] transition-colors"
                 >
                   <BellRing className="w-3.5 h-3.5" />
                   <span>Réactiver les rappels</span>
@@ -1360,7 +1360,7 @@ export const SubscriptionView: React.FC<{
                   <button
                     type="button"
                     onClick={onRequestNotificationPermission}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg bg-[#17324D] hover:bg-[#1E4163] text-white transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg bg-[#0B1F33] hover:bg-[#1E4163] text-white transition-colors"
                   >
                     <BellRing className="w-3.5 h-3.5" />
                     <span>Autoriser les alertes hors appli</span>
@@ -1370,35 +1370,35 @@ export const SubscriptionView: React.FC<{
           </div>
         </div>
 
-        <section className="lg:col-span-7 rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E1E8EF]">
-            <h2 className="text-base font-display font-bold text-[#17324D]">
+        <section className="lg:col-span-7 rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#DCE4ED]">
+            <h2 className="text-base font-display font-bold text-[#0B1F33]">
               Historique des paiements d’abonnement
             </h2>
           </div>
 
           {payments.length === 0 ? (
-            <p className="p-6 text-xs text-[#617282] text-center">
+            <p className="p-6 text-xs text-[#5A6B7C] text-center">
               Aucun paiement enregistré pour le moment.
             </p>
           ) : (
             <>
-              <div className="sm:hidden divide-y divide-[#E1E8EF]">
+              <div className="sm:hidden divide-y divide-[#DCE4ED]">
                 {payments.map((pay) => (
                   <div key={pay.id} className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#172B3A] break-words">
+                        <p className="text-sm font-semibold text-[#0F2336] break-words">
                           {pay.planName}
                         </p>
-                        <p className="text-xs text-[#617282]">{pay.provider}</p>
+                        <p className="text-xs text-[#5A6B7C]">{pay.provider}</p>
                       </div>
-                      <span className="font-mono text-sm font-bold tabular-nums text-[#17324D] shrink-0">
+                      <span className="font-mono text-sm font-bold tabular-nums text-[#0B1F33] shrink-0">
                         {formatFCFA(pay.amountFCFA)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono text-[#617282]">
+                      <span className="font-mono text-[#5A6B7C]">
                         {pay.date} · {pay.reference}
                       </span>
                       <StatusBadge tone={payStatusTone(pay.status)}>{pay.status}</StatusBadge>
@@ -1410,7 +1410,7 @@ export const SubscriptionView: React.FC<{
               <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-sm text-left">
                   <thead>
-                    <tr className="border-b border-[#E1E8EF] text-xs text-[#617282] bg-[#F4F7FA]">
+                    <tr className="border-b border-[#DCE4ED] text-xs text-[#5A6B7C] bg-[#F1F5F9]">
                       <th className="py-3 px-4 font-semibold">Date</th>
                       <th className="py-3 px-4 font-semibold">Formule</th>
                       <th className="py-3 px-4 font-semibold">Moyen</th>
@@ -1419,19 +1419,19 @@ export const SubscriptionView: React.FC<{
                       <th className="py-3 px-4 text-right font-semibold">Montant</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E1E8EF]">
+                  <tbody className="divide-y divide-[#DCE4ED]">
                     {payments.map((pay) => (
-                      <tr key={pay.id} className="hover:bg-[#F4F7FA] transition-colors">
-                        <td className="py-3 px-4 font-mono text-xs text-[#617282]">{pay.date}</td>
-                        <td className="py-3 px-4 font-medium text-[#172B3A]">{pay.planName}</td>
-                        <td className="py-3 px-4 text-xs text-[#617282]">{pay.provider}</td>
-                        <td className="py-3 px-4 font-mono text-xs text-[#617282]">
+                      <tr key={pay.id} className="hover:bg-[#F1F5F9] transition-colors">
+                        <td className="py-3 px-4 font-mono text-xs text-[#5A6B7C]">{pay.date}</td>
+                        <td className="py-3 px-4 font-medium text-[#0F2336]">{pay.planName}</td>
+                        <td className="py-3 px-4 text-xs text-[#5A6B7C]">{pay.provider}</td>
+                        <td className="py-3 px-4 font-mono text-xs text-[#5A6B7C]">
                           {pay.reference}
                         </td>
                         <td className="py-3 px-4">
                           <StatusBadge tone={payStatusTone(pay.status)}>{pay.status}</StatusBadge>
                         </td>
-                        <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#17324D]">
+                        <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0B1F33]">
                           {formatFCFA(pay.amountFCFA)}
                         </td>
                       </tr>

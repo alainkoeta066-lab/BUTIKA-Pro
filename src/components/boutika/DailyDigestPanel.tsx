@@ -383,21 +383,21 @@ export const DailyDigestPanel: React.FC<Props> = ({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 sm:p-6 shadow-xs space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E1E8EF] pb-4">
+      <section className="rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#DCE4ED] pb-4">
           <div className="flex items-center gap-2.5">
-            <BellRing className="w-5 h-5 text-[#087E83] shrink-0" />
+            <BellRing className="w-5 h-5 text-[#1D5CA4] shrink-0" />
             <div>
-              <h2 className="text-base font-display font-bold text-[#17324D]">
+              <h2 className="text-base font-display font-bold text-[#0B1F33]">
                 Rappel quotidien gratuit &amp; PDF automatique (WhatsApp manuel)
               </h2>
-              <p className="text-xs text-[#617282]">
+              <p className="text-xs text-[#5A6B7C]">
                 100 % gratuit et fonctionnel hors ligne : génère votre PDF à l’heure choisie, affiche une notification locale et vous laisse confirmer manuellement l’envoi dans WhatsApp.
               </p>
             </div>
           </div>
 
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 min-h-[44px] rounded-xl border border-[#E1E8EF] bg-[#F4F7FA]">
+          <label className="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-2 min-h-[44px] rounded-xl border border-[#DCE4ED] bg-[#F1F5F9]">
             <input
               type="checkbox"
               checked={settings.enabled}
@@ -423,9 +423,9 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   void onSyncDigestSchedule(nextSettings);
                 }
               }}
-              className="w-4 h-4 accent-[#087E83]"
+              className="w-4 h-4 accent-[#1D5CA4]"
             />
-            <span className="text-xs font-semibold text-[#17324D]">
+            <span className="text-xs font-semibold text-[#0B1F33]">
               {settings.enabled ? 'Rappel activé' : 'Désactivé'}
             </span>
           </label>
@@ -433,44 +433,44 @@ export const DailyDigestPanel: React.FC<Props> = ({
 
         {/* 4 indicateurs d'état demandés : Heure, Destinataire, Permissions, Programmation */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-3.5 space-y-1">
-            <p className="text-xs font-medium text-[#617282]">Heure programmée</p>
-            <p className="text-base font-display font-bold text-[#17324D] font-mono tabular-nums">
+          <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-3.5 space-y-1">
+            <p className="text-xs font-medium text-[#5A6B7C]">Heure programmée</p>
+            <p className="text-base font-display font-bold text-[#0B1F33] font-mono tabular-nums">
               {timeValid ? settings.time : 'Non définie'}
             </p>
-            <p className="text-xs text-[#617282] truncate" title={localTimeZone}>
+            <p className="text-xs text-[#5A6B7C] truncate" title={localTimeZone}>
               {localTimeZone}
             </p>
           </div>
 
-          <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-3.5 space-y-1">
+          <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-3.5 space-y-1">
             <div className="flex items-center justify-between gap-1">
-              <p className="text-xs font-medium text-[#617282]">Numéro destinataire</p>
+              <p className="text-xs font-medium text-[#5A6B7C]">Numéro destinataire</p>
               <StatusBadge tone={phoneValid ? 'success' : 'warning'}>
                 {phoneValid ? 'Valide' : 'À corriger'}
               </StatusBadge>
             </div>
-            <p className="text-sm font-mono font-bold text-[#172B3A] truncate">
+            <p className="text-sm font-mono font-bold text-[#0F2336] truncate">
               {phoneNormalized || settings.recipientPhone || 'Non renseigné'}
             </p>
-            <p className="text-xs text-[#617282]">Format Burkina Faso (+226)</p>
+            <p className="text-xs text-[#5A6B7C]">Format Burkina Faso (+226)</p>
           </div>
 
-          <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-3.5 space-y-1.5">
+          <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-3.5 space-y-1.5">
             <div className="flex items-center justify-between gap-1">
-              <p className="text-xs font-medium text-[#617282]">Permission alertes</p>
+              <p className="text-xs font-medium text-[#5A6B7C]">Permission alertes</p>
               <StatusBadge tone={permissionBadge.tone}>{permissionBadge.label}</StatusBadge>
             </div>
             {notificationPermission === 'default' && onRequestNotificationPermission ? (
               <button
                 type="button"
                 onClick={onRequestNotificationPermission}
-                className="w-full px-2.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg bg-[#17324D] hover:bg-[#1E4163] text-white transition-colors"
+                className="w-full px-2.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg bg-[#0B1F33] hover:bg-[#1E4163] text-white transition-colors"
               >
                 Autoriser les notifications
               </button>
             ) : (
-              <p className="text-xs text-[#617282] leading-snug">
+              <p className="text-xs text-[#5A6B7C] leading-snug">
                 {notificationPermission === 'granted'
                   ? 'Les notifications locales peuvent s’afficher.'
                   : notificationPermission === 'denied'
@@ -480,15 +480,15 @@ export const DailyDigestPanel: React.FC<Props> = ({
             )}
           </div>
 
-          <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-3.5 space-y-1">
+          <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-3.5 space-y-1">
             <div className="flex items-center justify-between gap-1">
-              <p className="text-xs font-medium text-[#617282]">Programmation</p>
+              <p className="text-xs font-medium text-[#5A6B7C]">Programmation</p>
               <StatusBadge tone={scheduleBadge.tone}>{scheduleBadge.label}</StatusBadge>
             </div>
-            <p className="text-xs font-semibold text-[#17324D] leading-snug">
+            <p className="text-xs font-semibold text-[#0B1F33] leading-snug">
               {scheduleStatus.remainingLabel}
             </p>
-            <p className="text-xs text-[#617282] leading-snug">
+            <p className="text-xs text-[#5A6B7C] leading-snug">
               {Capacitor.isNativePlatform()
                 ? 'Notification locale Android (hors ligne)'
                 : 'Mode Web/PWA + partage manuel'}
@@ -502,15 +502,15 @@ export const DailyDigestPanel: React.FC<Props> = ({
               <strong>Comment ça fonctionne :</strong> à l’heure prévue, BOUTIKA prépare automatiquement votre bilan PDF à partir des vraies ventes et stocks en cours puis affiche{' '}
               <em>« Votre bilan quotidien est prêt. Touchez pour le partager. »</em>.
             </p>
-            <p className="text-[#17324D] font-medium">
+            <p className="text-[#0B1F33] font-medium">
               La notification et le bouton de partage ouvrent WhatsApp avec votre PDF et votre message : vous seul choisissez le destinataire et confirmez l’envoi.
             </p>
             {digestScheduleOutcome?.detail && (
-              <p className="text-[#2864A5] font-medium">
+              <p className="text-[#1D5CA4] font-medium">
                 Statut système : {digestScheduleOutcome.detail}
               </p>
             )}
-            <p className="text-[#617282]">
+            <p className="text-[#5A6B7C]">
               Conseil Android : sur certains téléphones (Infinix, Tecno, Xiaomi, Samsung), autorisez BOUTIKA-GESTION en arrière-plan si l’économiseur de batterie retarde les alarmes.
             </p>
           </div>
@@ -524,7 +524,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label htmlFor="digest-time" className="block text-xs font-medium text-[#172B3A] mb-1">
+            <label htmlFor="digest-time" className="block text-xs font-medium text-[#0F2336] mb-1">
               Heure quotidienne du bilan (heure locale)
             </label>
             <input
@@ -548,17 +548,17 @@ export const DailyDigestPanel: React.FC<Props> = ({
                     : {}),
                 });
               }}
-              className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3 py-2 text-sm font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             />
             {!timeValid && (
-              <p className="text-xs text-[#C34242] mt-1 font-medium">
+              <p className="text-xs text-[#B83737] mt-1 font-medium">
                 Indiquez une heure valide (HH:MM).
               </p>
             )}
           </div>
 
           <div>
-            <label htmlFor="digest-phone" className="block text-xs font-medium text-[#172B3A] mb-1">
+            <label htmlFor="digest-phone" className="block text-xs font-medium text-[#0F2336] mb-1">
               Numéro WhatsApp destinataire
             </label>
             <input
@@ -570,12 +570,12 @@ export const DailyDigestPanel: React.FC<Props> = ({
                 onChangeSettings({ ...settings, recipientPhone: e.target.value });
               }}
               placeholder="+226 70 12 34 56"
-              className={`w-full px-3 py-2 text-sm font-mono rounded-lg border text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5] ${
-                phoneValid ? 'border-[#E1E8EF] bg-white' : 'border-[#EFC2C2] bg-[#FDF1F1]'
+              className={`w-full px-3 py-2 text-sm font-mono rounded-lg border text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4] ${
+                phoneValid ? 'border-[#DCE4ED] bg-white' : 'border-[#EFC2C2] bg-[#FDF1F1]'
               }`}
             />
             {!phoneValid && (
-              <p className="text-xs text-[#C34242] mt-1 font-medium">
+              <p className="text-xs text-[#B83737] mt-1 font-medium">
                 Numéro burkinabè invalide : utilisez 8 chiffres (ex. +226 70 12 34 56 ou 70123456).
               </p>
             )}
@@ -583,32 +583,32 @@ export const DailyDigestPanel: React.FC<Props> = ({
         </div>
 
         <div className="space-y-2">
-          <label className="flex items-center gap-2 text-xs text-[#172B3A] cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[#0F2336] cursor-pointer">
             <input
               type="checkbox"
               checked={settings.includePdf !== false}
               onChange={(e) =>
                 onChangeSettings({ ...settings, includePdf: e.target.checked })
               }
-              className="w-4 h-4 accent-[#087E83]"
+              className="w-4 h-4 accent-[#1D5CA4]"
             />
             <span>Générer et enregistrer automatiquement le bilan PDF à l’heure programmée</span>
           </label>
-          <label className="flex items-center gap-2 text-xs text-[#172B3A] cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[#0F2336] cursor-pointer">
             <input
               type="checkbox"
               checked={settings.appendMonthEnd}
               onChange={(e) => onChangeSettings({ ...settings, appendMonthEnd: e.target.checked })}
-              className="w-4 h-4 accent-[#087E83]"
+              className="w-4 h-4 accent-[#1D5CA4]"
             />
             <span>Ajouter le bilan du mois le dernier jour du mois</span>
           </label>
-          <label className="flex items-center gap-2 text-xs text-[#172B3A] cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-[#0F2336] cursor-pointer">
             <input
               type="checkbox"
               checked={settings.appendYearEnd}
               onChange={(e) => onChangeSettings({ ...settings, appendYearEnd: e.target.checked })}
-              className="w-4 h-4 accent-[#087E83]"
+              className="w-4 h-4 accent-[#1D5CA4]"
             />
             <span>Ajouter le bilan de l'année le 31 décembre</span>
           </label>
@@ -619,7 +619,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
             type="button"
             disabled={isPending}
             onClick={handleValidateSchedule}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#218653] hover:bg-[#1B6E44] disabled:opacity-75 rounded-xl transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#16794B] hover:bg-[#12623D] disabled:opacity-75 rounded-xl transition-colors"
           >
             {isPendingKey('save-digest-schedule') ? (
               <>
@@ -640,7 +640,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
             type="button"
             disabled={isPending}
             onClick={handleTestNotification}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#2864A5] hover:bg-[#1F538C] disabled:opacity-75 rounded-xl transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#1D5CA4] hover:bg-[#1F538C] disabled:opacity-75 rounded-xl transition-colors"
           >
             {testNotifBusy ? (
               <>
@@ -658,9 +658,9 @@ export const DailyDigestPanel: React.FC<Props> = ({
           <button
             type="button"
             onClick={handlePreviewNow}
-            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] rounded-xl transition-colors"
           >
-            <Eye className="w-4 h-4 text-[#087E83]" />
+            <Eye className="w-4 h-4 text-[#1D5CA4]" />
             <span>Aperçu &amp; PDF maintenant</span>
           </button>
 
@@ -669,7 +669,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
               type="button"
               disabled={isPending}
               onClick={handleDisableSchedule}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-[#C34242] bg-[#FDF1F1] hover:bg-[#FCE6E6] border border-[#EFC2C2] disabled:opacity-75 rounded-xl transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-[#B83737] bg-[#FDF1F1] hover:bg-[#FCE6E6] border border-[#EFC2C2] disabled:opacity-75 rounded-xl transition-colors"
             >
               <BellOff className="w-4 h-4" />
               <span>Désactiver le rappel</span>
@@ -690,16 +690,16 @@ export const DailyDigestPanel: React.FC<Props> = ({
         )}
 
         {previewOpen && (
-          <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-4 space-y-3">
+          <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-[#17324D]">
+              <p className="text-xs font-bold text-[#0B1F33]">
                 Aperçu du bilan ({previewData.periodsLabel})
               </p>
-              <span className="text-xs font-mono text-[#617282]">
+              <span className="text-xs font-mono text-[#5A6B7C]">
                 {previewData.message.length} / 1500 car.
               </span>
             </div>
-            <pre className="whitespace-pre-wrap text-xs text-[#172B3A] font-sans leading-relaxed bg-white border border-[#E1E8EF] rounded-lg p-3">
+            <pre className="whitespace-pre-wrap text-xs text-[#0F2336] font-sans leading-relaxed bg-white border border-[#DCE4ED] rounded-lg p-3">
               {previewData.message}
             </pre>
             <div className="flex flex-wrap items-center gap-2">
@@ -724,7 +724,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                     },
                   );
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#218653] hover:bg-[#1B6E44] rounded-lg transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-lg transition-colors"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Partager PDF sur WhatsApp</span>
@@ -744,13 +744,13 @@ export const DailyDigestPanel: React.FC<Props> = ({
                       status: 'Ouvert dans WhatsApp (envoi manuel)',
                     })
                   }
-                  className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#2864A5] hover:bg-[#1F538C] rounded-lg transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#1D5CA4] hover:bg-[#1F538C] rounded-lg transition-colors"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Ouvrir WhatsApp (message texte)</span>
                 </a>
               ) : (
-                <span className="text-xs text-[#C34242] font-medium">
+                <span className="text-xs text-[#B83737] font-medium">
                   Corrigez le numéro WhatsApp ci-dessus pour ouvrir avec destinataire prérempli.
                 </span>
               )}
@@ -761,7 +761,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   const res = downloadDailyActionsPdf(previewData.dailyReport, pdfCtx);
                   setPdfFeedback(res.message);
                 }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-lg transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] rounded-lg transition-colors"
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>Télécharger PDF (tableaux)</span>
@@ -770,9 +770,9 @@ export const DailyDigestPanel: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => void handleCopyPreview()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-[#17324D] bg-white border border-[#E1E8EF] rounded-lg hover:bg-[#F4F7FA] transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-[#0B1F33] bg-white border border-[#DCE4ED] rounded-lg hover:bg-[#F1F5F9] transition-colors"
               >
-                {copied ? <Check className="w-3.5 h-3.5 text-[#218653]" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? <Check className="w-3.5 h-3.5 text-[#16794B]" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copied ? 'Copié' : 'Copier'}</span>
               </button>
             </div>
@@ -784,24 +784,24 @@ export const DailyDigestPanel: React.FC<Props> = ({
           </div>
         )}
 
-        <div className="space-y-2 pt-2 border-t border-[#E1E8EF]">
-          <h3 className="text-xs font-bold text-[#17324D]">
+        <div className="space-y-2 pt-2 border-t border-[#DCE4ED]">
+          <h3 className="text-xs font-bold text-[#0B1F33]">
             Journal des bilans &amp; rappels (10 derniers)
           </h3>
           {digestLogs.length === 0 ? (
-            <p className="text-xs text-[#617282]">Aucun déclenchement enregistré pour le moment.</p>
+            <p className="text-xs text-[#5A6B7C]">Aucun déclenchement enregistré pour le moment.</p>
           ) : (
-            <div className="divide-y divide-[#E1E8EF] text-xs">
+            <div className="divide-y divide-[#DCE4ED] text-xs">
               {digestLogs.slice(0, 10).map((entry) => (
                 <div
                   key={entry.id}
                   className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
                 >
                   <div>
-                    <p className="font-medium text-[#172B3A]">
+                    <p className="font-medium text-[#0F2336]">
                       {entry.periodsLabel} · {entry.recipientPhone || 'Destinataire libre'}
                     </p>
-                    <p className="text-xs text-[#617282] font-mono">{entry.triggeredAt}</p>
+                    <p className="text-xs text-[#5A6B7C] font-mono">{entry.triggeredAt}</p>
                   </div>
                   <StatusBadge
                     tone={
@@ -822,13 +822,13 @@ export const DailyDigestPanel: React.FC<Props> = ({
       </section>
 
       {!hideLegacyBackupSection && onExportBackup && (
-        <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-4">
+        <section className="rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <h2 className="text-sm font-display font-bold text-[#17324D]">
+              <h2 className="text-sm font-display font-bold text-[#0B1F33]">
                 Sauvegarde Cloud &amp; fichier (.json) — Protection panne / vol
               </h2>
-              <p className="text-xs text-[#617282] leading-relaxed">
+              <p className="text-xs text-[#5A6B7C] leading-relaxed">
                 {isCloudMode
                   ? `Synchronisé dans le Cloud (${cloudUserEmail || 'Google'}). En cas de vol ou panne, connectez votre compte sur un nouveau téléphone pour tout retrouver.`
                   : 'Mode local téléphone : exportez un fichier de secours (.json) ou envoyez votre boutique vers le Cloud pour éviter toute perte si le téléphone casse ou est volé.'}
@@ -845,7 +845,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                       setBackupFeedback(res);
                     });
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#218653] hover:bg-[#1B6E44] text-white disabled:opacity-75 transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#16794B] hover:bg-[#12623D] text-white disabled:opacity-75 transition-colors"
                 >
                   {cloudBackupBusy ? (
                     <>
@@ -870,7 +870,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                     text: 'Sauvegarde JSON générée et téléchargée sur l’appareil.',
                   });
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#17324D] hover:bg-[#1E4163] text-white transition-colors"
+                className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-white transition-colors"
               >
                 <Download className="w-4 h-4" />
                 <span>Exporter sauvegarde (.json)</span>
@@ -906,7 +906,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => restoreInputRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] hover:bg-[#E1E8EF] text-[#17324D] transition-colors"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] hover:bg-[#DCE4ED] text-[#0B1F33] transition-colors"
                   >
                     <Upload className="w-4 h-4" />
                     <span>Restaurer un fichier</span>
@@ -927,10 +927,10 @@ export const DailyDigestPanel: React.FC<Props> = ({
         <section className="rounded-xl border border-[#EFC2C2] bg-white p-5 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-1">
-              <h2 className="text-sm font-display font-bold text-[#17324D]">
+              <h2 className="text-sm font-display font-bold text-[#0B1F33]">
                 Données locales : nouvelle boutique ou réinitialisation
               </h2>
-              <p className="text-xs text-[#617282] leading-relaxed">
+              <p className="text-xs text-[#5A6B7C] leading-relaxed">
                 Pour ouvrir une nouvelle boutique vierge sur cet appareil (0 produit, 0 vente), choisissez « Nouvelle boutique vierge ».
               </p>
             </div>
@@ -943,7 +943,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                     setBlankFormOpen(true);
                     setConfirmReset(false);
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] text-[#2864A5] hover:bg-[#E2ECF7] transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] text-[#1D5CA4] hover:bg-[#E2ECF7] transition-colors"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>Nouvelle boutique vierge</span>
@@ -957,7 +957,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                     setConfirmReset(true);
                     setBlankFormOpen(false);
                   }}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#C34242] bg-[#FDF1F1] hover:bg-[#FCE6E6] border border-[#EFC2C2] rounded-xl shrink-0 transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#B83737] bg-[#FDF1F1] hover:bg-[#FCE6E6] border border-[#EFC2C2] rounded-xl shrink-0 transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Réinitialiser l’espace local</span>
@@ -974,7 +974,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                         setPreviewOpen(false);
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#C34242] hover:bg-[#A63535] disabled:opacity-75 rounded-lg transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#B83737] hover:bg-[#A63535] disabled:opacity-75 rounded-lg transition-colors"
                   >
                     {isPendingKey('reset-local-shop') ? (
                       <>
@@ -989,7 +989,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                     type="button"
                     disabled={isPending}
                     onClick={() => setConfirmReset(false)}
-                    className="px-3.5 py-2 min-h-[44px] text-xs font-medium text-[#172B3A] bg-[#F4F7FA] hover:bg-[#E1E8EF] border border-[#E1E8EF] disabled:opacity-50 rounded-lg transition-colors"
+                    className="px-3.5 py-2 min-h-[44px] text-xs font-medium text-[#0F2336] bg-[#F1F5F9] hover:bg-[#DCE4ED] border border-[#DCE4ED] disabled:opacity-50 rounded-lg transition-colors"
                   >
                     Annuler
                   </button>
@@ -1022,9 +1022,9 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   });
                 });
               }}
-              className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-4 space-y-3"
+              className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-4 space-y-3"
             >
-              <p className="text-xs font-semibold text-[#17324D]">
+              <p className="text-xs font-semibold text-[#0B1F33]">
                 Créer une boutique vierge (réinitialise les données locales de cet appareil)
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1034,7 +1034,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   value={blankName}
                   onChange={(e) => setBlankName(e.target.value)}
                   placeholder="Nom de la boutique *"
-                  className="px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                  className="px-3 py-2 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                 />
                 <input
                   type="text"
@@ -1042,28 +1042,28 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   value={blankOwner}
                   onChange={(e) => setBlankOwner(e.target.value)}
                   placeholder="Nom du commerçant *"
-                  className="px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                  className="px-3 py-2 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                 />
                 <input
                   type="text"
                   value={blankPhone}
                   onChange={(e) => setBlankPhone(e.target.value)}
                   placeholder="Téléphone (+226 ...)"
-                  className="px-3 py-2 text-sm font-mono rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                  className="px-3 py-2 text-sm font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                 />
                 <input
                   type="text"
                   value={blankCity}
                   onChange={(e) => setBlankCity(e.target.value)}
                   placeholder="Ville"
-                  className="px-3 py-2 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:ring-2 focus:ring-[#2864A5]"
+                  className="px-3 py-2 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="submit"
                   disabled={isPending}
-                  className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-semibold rounded-lg bg-[#2864A5] hover:bg-[#1F538C] text-white disabled:opacity-75 transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-semibold rounded-lg bg-[#1D5CA4] hover:bg-[#1F538C] text-white disabled:opacity-75 transition-colors"
                 >
                   {isPendingKey('blank-shop') ? (
                     <>
@@ -1078,7 +1078,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   type="button"
                   disabled={isPending}
                   onClick={() => setBlankFormOpen(false)}
-                  className="px-4 py-2 min-h-[44px] text-xs font-medium rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] hover:bg-[#F4F7FA] disabled:opacity-50 transition-colors"
+                  className="px-4 py-2 min-h-[44px] text-xs font-medium rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] hover:bg-[#F1F5F9] disabled:opacity-50 transition-colors"
                 >
                   Annuler
                 </button>
@@ -1088,11 +1088,11 @@ export const DailyDigestPanel: React.FC<Props> = ({
         </section>
       )}
 
-      <section className="rounded-xl border border-[#E1E8EF] bg-white p-5 shadow-xs space-y-3">
+      <section className="rounded-xl border border-[#DCE4ED] bg-white p-5 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <Smartphone className="w-5 h-5 text-[#2864A5] shrink-0" />
-            <h2 className="text-sm font-display font-bold text-[#17324D]">
+            <Smartphone className="w-5 h-5 text-[#1D5CA4] shrink-0" />
+            <h2 className="text-sm font-display font-bold text-[#0B1F33]">
               À propos &amp; Mise à jour de l&apos;application
             </h2>
           </div>
@@ -1102,16 +1102,16 @@ export const DailyDigestPanel: React.FC<Props> = ({
           </StatusBadge>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] px-3.5 py-2.5 text-[#172B3A]">
-            <span className="text-[#617282]">Version installée : </span>
-            <strong className="font-mono text-[#17324D]">v{APP_VERSION}</strong>
+          <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] px-3.5 py-2.5 text-[#0F2336]">
+            <span className="text-[#5A6B7C]">Version installée : </span>
+            <strong className="font-mono text-[#0B1F33]">v{APP_VERSION}</strong>
             {latestAppVersion && (
-              <span className="ml-1.5 text-[#617282]">(dernière : v{latestAppVersion})</span>
+              <span className="ml-1.5 text-[#5A6B7C]">(dernière : v{latestAppVersion})</span>
             )}
           </div>
-          <div className="rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] px-3.5 py-2.5 text-[#172B3A]">
-            <span className="text-[#617282]">Moteur d&apos;affichage Chrome/WebView : </span>
-            <strong className="font-mono text-[#17324D]">
+          <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] px-3.5 py-2.5 text-[#0F2336]">
+            <span className="text-[#5A6B7C]">Moteur d&apos;affichage Chrome/WebView : </span>
+            <strong className="font-mono text-[#0B1F33]">
               {chromeMajor !== null ? `version ${chromeMajor}` : 'non détecté'}
             </strong>
           </div>
@@ -1128,7 +1128,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   window.location.reload();
                 }
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-semibold rounded-lg bg-[#2864A5] hover:bg-[#1F538C] text-white transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 min-h-[44px] text-xs font-semibold rounded-lg bg-[#1D5CA4] hover:bg-[#1F538C] text-white transition-colors"
             >
               <Download className="w-4 h-4" />
               <span>Mettre à jour maintenant (v{latestAppVersion})</span>
@@ -1143,14 +1143,14 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   window.location.reload();
                 }
               }}
-              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-lg border border-[#E1E8EF] bg-[#F4F7FA] hover:bg-[#E1E8EF] text-[#17324D] transition-colors"
+              className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[44px] text-xs font-semibold rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] hover:bg-[#DCE4ED] text-[#0B1F33] transition-colors"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Vérifier / actualiser l&apos;application</span>
             </button>
           )}
           {updateAvailable && (
-            <span className="text-[11px] text-[#218653] font-medium">
+            <span className="text-[11px] text-[#16794B] font-medium">
               {safeApkUrl
                 ? 'Téléchargement auto sur le site public — sans perte de données ni réinscription.'
                 : 'Mise à jour auto sur le site public — sans perte de données ni réinscription.'}

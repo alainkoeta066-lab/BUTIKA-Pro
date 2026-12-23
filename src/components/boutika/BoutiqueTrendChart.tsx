@@ -142,21 +142,21 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
   return (
     <section
       className="rounded-xl border p-4 sm:p-5 space-y-4 shadow-xs"
-      style={{ backgroundColor: '#FFFFFF', borderColor: '#E1E8EF' }}
+      style={{ backgroundColor: '#FFFFFF', borderColor: '#DCE4ED' }}
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-display font-bold" style={{ color: '#17324D' }}>
-            Évolution de ma boutique
+          <h2 className="text-base font-display font-bold" style={{ color: '#0B1F33' }}>
+            Évolution financière de la boutique
           </h2>
-          <p className="text-xs" style={{ color: '#617282' }}>
+          <p className="text-xs" style={{ color: '#5A6B7C' }}>
             Ventes, revenu net et dépenses sur la période choisie
           </p>
         </div>
 
         <div
           className="inline-flex items-center gap-1 p-1 rounded-xl border self-start sm:self-auto"
-          style={{ backgroundColor: '#F4F7FA', borderColor: '#E1E8EF' }}
+          style={{ backgroundColor: '#F1F5F9', borderColor: '#DCE4ED' }}
           role="tablist"
           aria-label="Période du graphique"
         >
@@ -172,8 +172,8 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                 className="px-3 py-1.5 min-h-[38px] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
                 style={
                   active
-                    ? { backgroundColor: '#17324D', color: '#FFFFFF' }
-                    : { backgroundColor: 'transparent', color: '#172B3A' }
+                    ? { backgroundColor: '#0B1F33', color: '#FFFFFF' }
+                    : { backgroundColor: 'transparent', color: '#0F2336' }
                 }
               >
                 {opt.label}
@@ -184,25 +184,25 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
       </div>
 
       {/* Légende avec pastille et style de ligne */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium" style={{ color: '#172B3A' }}>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium" style={{ color: '#0F2336' }}>
         <div className="inline-flex items-center gap-2">
           <span
             className="inline-block w-3 h-3 rounded-full shrink-0"
-            style={{ backgroundColor: '#2864A5' }}
+            style={{ backgroundColor: '#1D5CA4' }}
           />
           <span>Ventes (CA)</span>
         </div>
         <div className="inline-flex items-center gap-2">
           <span
             className="inline-block w-3 h-3 rounded-full shrink-0"
-            style={{ backgroundColor: '#218653' }}
+            style={{ backgroundColor: '#16794B' }}
           />
           <span>Revenu net (trait épais)</span>
         </div>
         <div className="inline-flex items-center gap-2">
           <span
             className="inline-block w-4 h-0 border-t-2 border-dashed shrink-0"
-            style={{ borderColor: '#C34242' }}
+            style={{ borderColor: '#B83737' }}
           />
           <span>Dépenses (pointillés)</span>
         </div>
@@ -211,7 +211,7 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
       {!hasData ? (
         <div
           className="h-[220px] rounded-xl border flex items-center justify-center px-4 text-center text-sm font-medium"
-          style={{ backgroundColor: '#F4F7FA', borderColor: '#E1E8EF', color: '#617282' }}
+          style={{ backgroundColor: '#F1F5F9', borderColor: '#DCE4ED', color: '#5A6B7C' }}
         >
           Pas encore de ventes sur cette période
         </div>
@@ -236,7 +236,7 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                         y1={y}
                         x2={PLOT_W}
                         y2={y}
-                        stroke={isZero ? '#C4D2E0' : '#E1E8EF'}
+                        stroke={isZero ? '#C4D2E0' : '#DCE4ED'}
                         strokeWidth={isZero ? 1.2 : 1}
                       />
                       <text
@@ -245,7 +245,7 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                         textAnchor="end"
                         fontSize="11"
                         fontFamily="JetBrains Mono, ui-monospace, monospace"
-                        fill="#617282"
+                        fill="#5A6B7C"
                       >
                         {formatYTick(tickVal)}
                       </text>
@@ -255,14 +255,14 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
 
                 {/* Zone remplie légère sous Revenu net */}
                 {chartGeometry.netArea && (
-                  <polygon points={chartGeometry.netArea} fill="#218653" fillOpacity="0.11" />
+                  <polygon points={chartGeometry.netArea} fill="#16794B" fillOpacity="0.10" />
                 )}
 
-                {/* Courbe 1 : Ventes (#2864A5) */}
+                {/* Courbe 1 : Ventes (#1D5CA4) */}
                 {chartGeometry.salesLine && (
                   <polyline
                     fill="none"
-                    stroke="#2864A5"
+                    stroke="#1D5CA4"
                     strokeWidth={2.2}
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -270,11 +270,11 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                   />
                 )}
 
-                {/* Courbe 2 : Revenu net (#218653, trait épais) */}
+                {/* Courbe 2 : Revenu net (#16794B, trait épais) */}
                 {chartGeometry.netLine && (
                   <polyline
                     fill="none"
-                    stroke="#218653"
+                    stroke="#16794B"
                     strokeWidth={3.2}
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -282,11 +282,11 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                   />
                 )}
 
-                {/* Courbe 3 : Dépenses (#C34242, pointillés) */}
+                {/* Courbe 3 : Dépenses (#B83737, pointillés) */}
                 {chartGeometry.expensesLine && (
                   <polyline
                     fill="none"
-                    stroke="#C34242"
+                    stroke="#B83737"
                     strokeWidth={2.2}
                     strokeDasharray="6 4"
                     strokeLinecap="round"
@@ -309,7 +309,7 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                           y1={0}
                           x2={c.x}
                           y2={PLOT_H}
-                          stroke="#617282"
+                          stroke="#5A6B7C"
                           strokeWidth={1.2}
                           strokeDasharray="3 3"
                         />
@@ -321,7 +321,7 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                             cx={c.x}
                             cy={c.ySales}
                             r={isSelected ? 4.5 : 3}
-                            fill="#2864A5"
+                            fill="#1D5CA4"
                             stroke="#FFFFFF"
                             strokeWidth={1.2}
                           />
@@ -329,7 +329,7 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                             cx={c.x}
                             cy={c.yNet}
                             r={isSelected ? 5 : 3.4}
-                            fill="#218653"
+                            fill="#16794B"
                             stroke="#FFFFFF"
                             strokeWidth={1.2}
                           />
@@ -337,7 +337,7 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                             cx={c.x}
                             cy={c.yExpenses}
                             r={isSelected ? 4.5 : 3}
-                            fill="#C34242"
+                            fill="#B83737"
                             stroke="#FFFFFF"
                             strokeWidth={1.2}
                           />
@@ -357,7 +357,7 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
                           }
                           fontSize="11"
                           fontWeight={isSelected ? '700' : '500'}
-                          fill={isSelected ? '#17324D' : '#617282'}
+                          fill={isSelected ? '#0B1F33' : '#5A6B7C'}
                         >
                           {c.point.label}
                         </text>
@@ -393,26 +393,26 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
           {selectedPoint ? (
             <div
               className="rounded-xl border px-3.5 py-2.5 text-xs space-y-1.5"
-              style={{ backgroundColor: '#F4F7FA', borderColor: '#E1E8EF', color: '#172B3A' }}
+              style={{ backgroundColor: '#F1F5F9', borderColor: '#DCE4ED', color: '#0F2336' }}
             >
-              <p className="font-bold text-[#17324D]">
+              <p className="font-bold text-[#0B1F33]">
                 Détail — {selectedPoint.label} ({selectedPoint.key})
               </p>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums font-semibold">
-                <span style={{ color: '#2864A5' }}>
+                <span style={{ color: '#1D5CA4' }}>
                   Ventes : {formatFCFA(selectedPoint.sales)}
                 </span>
-                <span style={{ color: selectedPoint.netIncome >= 0 ? '#218653' : '#C34242' }}>
+                <span style={{ color: selectedPoint.netIncome >= 0 ? '#16794B' : '#B83737' }}>
                   Revenu net : {selectedPoint.netIncome >= 0 ? '+' : ''}
                   {formatFCFA(selectedPoint.netIncome)}
                 </span>
-                <span style={{ color: '#C34242' }}>
+                <span style={{ color: '#B83737' }}>
                   Dépenses : {formatFCFA(selectedPoint.expenses)}
                 </span>
               </div>
             </div>
           ) : (
-            <p className="text-xs" style={{ color: '#617282' }}>
+            <p className="text-xs" style={{ color: '#5A6B7C' }}>
               Touchez un point sur la courbe pour voir la date et les 3 montants exacts.
             </p>
           )}
@@ -422,22 +422,22 @@ export const BoutiqueTrendChart: React.FC<Props> = ({
       {/* Ligne récapitulative des totaux sur la période */}
       <div
         className="pt-3 border-t flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs font-mono tabular-nums"
-        style={{ borderColor: '#E1E8EF', color: '#172B3A' }}
+        style={{ borderColor: '#DCE4ED', color: '#0F2336' }}
       >
         <span>
           Total ventes :{' '}
-          <strong style={{ color: '#2864A5' }}>{formatFCFA(totals.totalSales)}</strong>
+          <strong style={{ color: '#1D5CA4' }}>{formatFCFA(totals.totalSales)}</strong>
         </span>
         <span>
           Revenu net :{' '}
-          <strong style={{ color: totals.totalNet >= 0 ? '#218653' : '#C34242' }}>
+          <strong style={{ color: totals.totalNet >= 0 ? '#16794B' : '#B83737' }}>
             {totals.totalNet >= 0 ? '+' : ''}
             {formatFCFA(totals.totalNet)}
           </strong>
         </span>
         <span>
           Dépenses :{' '}
-          <strong style={{ color: '#C34242' }}>{formatFCFA(totals.totalExpenses)}</strong>
+          <strong style={{ color: '#B83737' }}>{formatFCFA(totals.totalExpenses)}</strong>
         </span>
       </div>
     </section>

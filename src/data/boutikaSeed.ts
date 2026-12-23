@@ -774,8 +774,8 @@ export const INITIAL_AI_PLATFORM_SETTINGS: AiPlatformSettings = {
   selectedModel: 'gemini-2.5-flash (Recommandé · Économique — Phase 5)',
   retentionMonths: 24,
   maxSimultaneousSessions: 2,
-  orangeMerchantCode: 'Non configuré (Phase 4)',
-  moovPartnerId: 'Non configuré (Phase 4)',
+  orangeMerchantCode: '',
+  moovPartnerId: '',
   latestAppVersion: '1.1.3',
   apkDownloadUrl: '',
 };

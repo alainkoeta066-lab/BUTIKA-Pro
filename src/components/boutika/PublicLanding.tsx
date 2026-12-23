@@ -106,9 +106,9 @@ export const PublicLanding: React.FC<Props> = ({
   const publicSafeApkUrl = sanitizeUpdateUrl(appRelease?.apkDownloadUrl);
 
   return (
-    <div className="min-h-screen bg-[#F4F7FA] text-[#172B3A] overflow-x-hidden">
+    <div className="min-h-screen bg-[#F1F5F9] text-[#0F2336] overflow-x-hidden">
       {/* A. Barre de navigation (3-zone contract) */}
-      <header className="sticky top-0 z-40 bg-white border-b border-[#E1E8EF] shadow-xs">
+      <header className="sticky top-0 z-40 bg-white border-b border-[#DCE4ED] shadow-xs">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
           <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
             <a href="#accueil" className="whitespace-nowrap shrink-0">
@@ -126,23 +126,23 @@ export const PublicLanding: React.FC<Props> = ({
             )}
           </div>
 
-          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#617282]">
-            <a href="#accueil" className="hover:text-[#17324D] transition-colors whitespace-nowrap shrink-0">
+          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#5A6B7C]">
+            <a href="#accueil" className="hover:text-[#0B1F33] transition-colors whitespace-nowrap shrink-0">
               Accueil
             </a>
-            <a href="#fonctionnalites" className="hover:text-[#17324D] transition-colors whitespace-nowrap shrink-0">
+            <a href="#fonctionnalites" className="hover:text-[#0B1F33] transition-colors whitespace-nowrap shrink-0">
               Fonctionnalités
             </a>
-            <a href="#tarifs" className="hover:text-[#17324D] transition-colors whitespace-nowrap shrink-0">
+            <a href="#tarifs" className="hover:text-[#0B1F33] transition-colors whitespace-nowrap shrink-0">
               Tarifs
             </a>
-            <a href="#comment-ca-marche" className="hover:text-[#17324D] transition-colors whitespace-nowrap shrink-0">
+            <a href="#comment-ca-marche" className="hover:text-[#0B1F33] transition-colors whitespace-nowrap shrink-0">
               Comment ça marche
             </a>
             <button
               type="button"
               onClick={() => onStartAuth('login')}
-              className="hover:text-[#17324D] transition-colors whitespace-nowrap shrink-0"
+              className="hover:text-[#0B1F33] transition-colors whitespace-nowrap shrink-0"
             >
               Connexion
             </button>
@@ -152,7 +152,7 @@ export const PublicLanding: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
-              className="px-2.5 sm:px-4 py-2 sm:py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-4 py-2 sm:py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] rounded-xl transition-colors whitespace-nowrap shrink-0"
             >
               <span className="min-[380px]:hidden">Créer</span>
               <span className="hidden min-[380px]:inline">Créer ma boutique</span>
@@ -160,7 +160,7 @@ export const PublicLanding: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#E1E8EF] text-[#17324D] bg-white shrink-0"
+              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#DCE4ED] text-[#0B1F33] bg-white shrink-0"
               aria-label="Menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -169,32 +169,32 @@ export const PublicLanding: React.FC<Props> = ({
         </div>
 
         {mobileMenuOpen && (
-          <div className="lg:hidden border-t border-[#E1E8EF] bg-white px-4 py-4 space-y-1.5 text-sm font-medium">
+          <div className="lg:hidden border-t border-[#DCE4ED] bg-white px-4 py-4 space-y-1.5 text-sm font-medium">
             <a
               href="#accueil"
               onClick={() => setMobileMenuOpen(false)}
-              className="block py-2.5 text-[#172B3A] hover:text-[#17324D]"
+              className="block py-2.5 text-[#0F2336] hover:text-[#0B1F33]"
             >
               Accueil
             </a>
             <a
               href="#fonctionnalites"
               onClick={() => setMobileMenuOpen(false)}
-              className="block py-2.5 text-[#172B3A] hover:text-[#17324D]"
+              className="block py-2.5 text-[#0F2336] hover:text-[#0B1F33]"
             >
               Fonctionnalités
             </a>
             <a
               href="#tarifs"
               onClick={() => setMobileMenuOpen(false)}
-              className="block py-2.5 text-[#172B3A] hover:text-[#17324D]"
+              className="block py-2.5 text-[#0F2336] hover:text-[#0B1F33]"
             >
               Tarifs
             </a>
             <a
               href="#comment-ca-marche"
               onClick={() => setMobileMenuOpen(false)}
-              className="block py-2.5 text-[#172B3A] hover:text-[#17324D]"
+              className="block py-2.5 text-[#0F2336] hover:text-[#0B1F33]"
             >
               Comment ça marche
             </a>
@@ -204,18 +204,18 @@ export const PublicLanding: React.FC<Props> = ({
                 setMobileMenuOpen(false);
                 onStartAuth('login');
               }}
-              className="block w-full text-left py-2.5 text-[#2864A5] font-semibold"
+              className="block w-full text-left py-2.5 text-[#1D5CA4] font-semibold"
             >
               Connexion à mon espace
             </button>
-            <div className="pt-2 border-t border-[#E1E8EF] space-y-2">
+            <div className="pt-2 border-t border-[#DCE4ED] space-y-2">
               <button
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
                   onEnterMerchantSpace();
                 }}
-                className="w-full py-2.5 px-3 min-h-[44px] text-xs font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl text-center"
+                className="w-full py-2.5 px-3 min-h-[44px] text-xs font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] rounded-xl text-center"
               >
                 Ouvrir mon espace Commerçant
               </button>
@@ -230,8 +230,8 @@ export const PublicLanding: React.FC<Props> = ({
           aria-live="polite"
           className={
             pendingUpdate.status === 'completed' || pendingUpdate.status === 'ready'
-              ? 'bg-[#EDF8F2] border-b border-[#BCE3CE] text-[#172B3A]'
-              : 'bg-[#EEF5FC] border-b border-[#C4D9EE] text-[#172B3A]'
+              ? 'bg-[#ECF7F1] border-b border-[#B6DFCA] text-[#0F2336]'
+              : 'bg-[#EDF4FC] border-b border-[#C1D7EE] text-[#0F2336]'
           }
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -239,8 +239,8 @@ export const PublicLanding: React.FC<Props> = ({
               <div
                 className={
                   pendingUpdate.status === 'completed' || pendingUpdate.status === 'ready'
-                    ? 'w-10 h-10 rounded-xl bg-white border border-[#BCE3CE] text-[#218653] flex items-center justify-center shrink-0'
-                    : 'w-10 h-10 rounded-xl bg-white border border-[#C4D9EE] text-[#2864A5] flex items-center justify-center shrink-0'
+                    ? 'w-10 h-10 rounded-xl bg-white border border-[#B6DFCA] text-[#16794B] flex items-center justify-center shrink-0'
+                    : 'w-10 h-10 rounded-xl bg-white border border-[#C1D7EE] text-[#1D5CA4] flex items-center justify-center shrink-0'
                 }
               >
                 {pendingUpdate.status === 'completed' || pendingUpdate.status === 'ready' ? (
@@ -250,19 +250,19 @@ export const PublicLanding: React.FC<Props> = ({
                 )}
               </div>
               <div className="space-y-1">
-                <p className="text-sm font-display font-bold text-[#17324D]">
+                <p className="text-sm font-display font-bold text-[#0B1F33]">
                   {pendingUpdate.status === 'completed'
                     ? `BOUTIKA-GESTION v${pendingUpdate.version} mise à jour avec succès`
                     : pendingUpdate.status === 'ready'
                       ? `Téléchargement de BOUTIKA-GESTION v${pendingUpdate.version} lancé`
                       : `Mise à jour BOUTIKA-GESTION v${pendingUpdate.version} en cours…`}
                 </p>
-                <p className="text-xs leading-relaxed text-[#172B3A]">{pendingUpdate.message}</p>
-                <p className="text-[11px] font-medium text-[#218653]">
+                <p className="text-xs leading-relaxed text-[#0F2336]">{pendingUpdate.message}</p>
+                <p className="text-[11px] font-medium text-[#16794B]">
                   Vos produits, ventes, clients et votre compte local (téléphone + code PIN) restent intacts — aucune réinscription requise.
                 </p>
                 {pendingUpdate.releaseNotes && pendingUpdate.releaseNotes.trim() && (
-                  <p className="text-[11px] text-[#617282]">
+                  <p className="text-[11px] text-[#5A6B7C]">
                     Nouveautés : {pendingUpdate.releaseNotes.trim()}
                   </p>
                 )}
@@ -278,7 +278,7 @@ export const PublicLanding: React.FC<Props> = ({
                     download
                     rel="noopener noreferrer"
                     onClick={() => onRetryApkDownload?.()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-[#2864A5] hover:bg-[#1F538C] text-white text-xs font-semibold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 min-h-[44px] rounded-xl bg-[#1D5CA4] hover:bg-[#1F538C] text-white text-xs font-semibold transition-colors"
                   >
                     <Download className="w-4 h-4 shrink-0" />
                     <span>Relancer le téléchargement</span>
@@ -290,7 +290,7 @@ export const PublicLanding: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={onReturnToShopAfterUpdate}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#17324D] hover:bg-[#1E4163] text-white text-xs font-semibold transition-colors"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-white text-xs font-semibold transition-colors"
                   >
                     <span>Retourner à ma boutique</span>
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
@@ -302,7 +302,7 @@ export const PublicLanding: React.FC<Props> = ({
                     type="button"
                     onClick={onDismissUpdateBanner}
                     aria-label="Fermer le bandeau de mise à jour"
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#BCE3CE] bg-white text-[#617282] hover:bg-[#F4F7FA] transition-colors"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-[#B6DFCA] bg-white text-[#5A6B7C] hover:bg-[#F1F5F9] transition-colors"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -316,18 +316,18 @@ export const PublicLanding: React.FC<Props> = ({
         <section
           role="region"
           aria-label="Mise à jour disponible"
-          className="bg-[#EEF5FC] border-b border-[#C4D9EE] text-[#172B3A]"
+          className="bg-[#EDF4FC] border-b border-[#C1D7EE] text-[#0F2336]"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
             <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white border border-[#C4D9EE] text-[#2864A5] flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-white border border-[#C1D7EE] text-[#1D5CA4] flex items-center justify-center shrink-0">
                 <Download className="w-5 h-5" />
               </div>
               <div className="space-y-0.5">
-                <p className="text-sm font-display font-bold text-[#17324D]">
+                <p className="text-sm font-display font-bold text-[#0B1F33]">
                   Mise à jour BOUTIKA-GESTION v{appRelease.latestAppVersion} disponible
                 </p>
-                <p className="text-xs text-[#172B3A]">
+                <p className="text-xs text-[#0F2336]">
                   {appRelease.releaseNotes?.trim()
                     ? appRelease.releaseNotes.trim()
                     : `Nouvelle version publiée par l’administrateur (version actuelle : v${currentAppVersion}).`}
@@ -339,7 +339,7 @@ export const PublicLanding: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => onTriggerPublicUpdate(appRelease)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#087E83] hover:bg-[#06696D] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#1D5CA4] hover:bg-[#06696D] text-white text-xs font-semibold transition-colors whitespace-nowrap"
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span>
@@ -353,7 +353,7 @@ export const PublicLanding: React.FC<Props> = ({
                   href={publicSafeApkUrl}
                   download
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#087E83] hover:bg-[#06696D] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#1D5CA4] hover:bg-[#06696D] text-white text-xs font-semibold transition-colors whitespace-nowrap"
                 >
                   <Download className="w-4 h-4 shrink-0" />
                   <span>Télécharger l’APK v{appRelease.latestAppVersion}</span>
@@ -365,7 +365,7 @@ export const PublicLanding: React.FC<Props> = ({
       )}
 
       {/* B. Section principale (Hero) */}
-      <section id="accueil" className="bg-[#17324D] text-white border-b border-[#25476B]">
+      <section id="accueil" className="bg-[#0B1F33] text-white border-b border-[#25476B]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 lg:py-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
             <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
@@ -389,7 +389,7 @@ export const PublicLanding: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] text-sm font-semibold text-white bg-[#087E83] hover:bg-[#06696D] rounded-xl transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] text-sm font-semibold text-white bg-[#1D5CA4] hover:bg-[#06696D] rounded-xl transition-colors whitespace-nowrap"
                 >
                   <span>
                     {tariffSummary.trialAvailable
@@ -439,8 +439,8 @@ export const PublicLanding: React.FC<Props> = ({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full min-h-[300px] lg:min-h-[440px] bg-gradient-to-br from-[#17324D] via-[#102438] to-[#0B1A2A] flex flex-col items-center justify-center p-8 pb-28 text-center">
-                    <div className="w-16 h-16 rounded-2xl border border-[#2864A5] bg-[#17324D] flex items-center justify-center mb-3 text-[#7FD4D7]">
+                  <div className="w-full h-full min-h-[300px] lg:min-h-[440px] bg-gradient-to-br from-[#0B1F33] via-[#102438] to-[#0B1A2A] flex flex-col items-center justify-center p-8 pb-28 text-center">
+                    <div className="w-16 h-16 rounded-2xl border border-[#1D5CA4] bg-[#0B1F33] flex items-center justify-center mb-3 text-[#7FD4D7]">
                       <Store className="w-8 h-8" />
                     </div>
                     <p className="text-sm font-display font-bold text-white">
@@ -469,30 +469,30 @@ export const PublicLanding: React.FC<Props> = ({
       </section>
 
       {/* C. Présentation des fonctionnalités */}
-      <section id="fonctionnalites" className="bg-white border-b border-[#E1E8EF]">
+      <section id="fonctionnalites" className="bg-white border-b border-[#DCE4ED]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-20 space-y-10">
           <div className="max-w-2xl space-y-3">
-            <p className="text-xs font-semibold text-[#087E83]">Fonctionnalités métier</p>
-            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#17324D] [text-wrap:balance]">
+            <p className="text-xs font-semibold text-[#1D5CA4]">Fonctionnalités métier</p>
+            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#0B1F33] [text-wrap:balance]">
               Conçue pour le rythme réel des commerçants, sans complexité technique.
             </h2>
-            <p className="text-sm sm:text-base text-[#617282] leading-relaxed">
+            <p className="text-sm sm:text-base text-[#5A6B7C] leading-relaxed">
               Fini les cahiers perdus et les calculs approximatifs. Chaque vente, dépense et entrée de stock est structurée automatiquement.
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-            <div className="md:col-span-7 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] p-6 sm:p-7 space-y-4">
-              <div className="w-10 h-10 rounded-xl bg-[#17324D] text-[#7FD4D7] flex items-center justify-center">
+            <div className="md:col-span-7 rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-6 sm:p-7 space-y-4">
+              <div className="w-10 h-10 rounded-xl bg-[#0B1F33] text-[#7FD4D7] flex items-center justify-center">
                 <Bot className="w-5 h-5" />
               </div>
-              <h3 className="text-lg font-display font-bold text-[#17324D]">
+              <h3 className="text-lg font-display font-bold text-[#0B1F33]">
                 Assistant commercial en langage naturel
               </h3>
-              <p className="text-sm text-[#617282] leading-relaxed">
+              <p className="text-sm text-[#5A6B7C] leading-relaxed">
                 Parlez à BOUTIKA-GESTION comme à un gérant adjoint : « Ajoute 10 pagnes à 12 000 F », « Combien de sacs reste-t-il ? » ou « Fais-moi le bilan de la journée ». L’assistant vérifie toujours vos chiffres réels et demande confirmation avant de modifier votre stock.
               </p>
-              <div className="pt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-[#617282]">
+              <div className="pt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-[#5A6B7C]">
                 <span>Français actif</span>
                 <span aria-hidden="true">·</span>
                 <span>Mooré prévu</span>
@@ -501,31 +501,31 @@ export const PublicLanding: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className="md:col-span-5 rounded-xl border border-[#E1E8EF] bg-white p-6 sm:p-7 shadow-xs space-y-4">
-              <div className="w-10 h-10 rounded-xl bg-[#EEF5FC] text-[#2864A5] border border-[#C4D9EE] flex items-center justify-center">
+            <div className="md:col-span-5 rounded-xl border border-[#DCE4ED] bg-white p-6 sm:p-7 shadow-xs space-y-4">
+              <div className="w-10 h-10 rounded-xl bg-[#EDF4FC] text-[#1D5CA4] border border-[#C1D7EE] flex items-center justify-center">
                 <PackageCheck className="w-5 h-5" />
               </div>
-              <h3 className="text-lg font-display font-bold text-[#17324D]">
+              <h3 className="text-lg font-display font-bold text-[#0B1F33]">
                 Produits, entrées/sorties &amp; alertes
               </h3>
-              <p className="text-sm text-[#617282] leading-relaxed">
+              <p className="text-sm text-[#5A6B7C] leading-relaxed">
                 Chaque article possède son prix d’achat, son prix de vente et son seuil d’alerte. Le stock n’est déduit qu’après validation réelle de la vente ou commande.
               </p>
             </div>
 
-            <div className="md:col-span-5 rounded-xl border border-[#E1E8EF] bg-white p-6 sm:p-7 shadow-xs space-y-4">
-              <div className="w-10 h-10 rounded-xl bg-[#EDF8F2] text-[#218653] border border-[#BCE3CE] flex items-center justify-center">
+            <div className="md:col-span-5 rounded-xl border border-[#DCE4ED] bg-white p-6 sm:p-7 shadow-xs space-y-4">
+              <div className="w-10 h-10 rounded-xl bg-[#ECF7F1] text-[#16794B] border border-[#B6DFCA] flex items-center justify-center">
                 <Wallet className="w-5 h-5" />
               </div>
-              <h3 className="text-lg font-display font-bold text-[#17324D]">
+              <h3 className="text-lg font-display font-bold text-[#0B1F33]">
                 Caisse multi-paiements Burkina Faso
               </h3>
-              <p className="text-sm text-[#617282] leading-relaxed">
+              <p className="text-sm text-[#5A6B7C] leading-relaxed">
                 Enregistrez vos encaissements en Espèces, Orange Money, Moov Money ou Carte bancaire avec suivi des remises et annulations tracées.
               </p>
             </div>
 
-            <div className="md:col-span-7 rounded-xl border border-[#25476B] bg-[#17324D] text-white p-6 sm:p-7 space-y-4">
+            <div className="md:col-span-7 rounded-xl border border-[#25476B] bg-[#0B1F33] text-white p-6 sm:p-7 space-y-4">
               <div className="w-10 h-10 rounded-xl bg-[#102438] text-[#7FD4D7] border border-[#25476B] flex items-center justify-center">
                 <ShieldCheck className="w-5 h-5" />
               </div>
@@ -541,15 +541,15 @@ export const PublicLanding: React.FC<Props> = ({
       </section>
 
       {/* D. Aperçu visuel du tableau de bord */}
-      <section id="apercu" className="bg-[#F4F7FA] border-b border-[#E1E8EF] py-16 lg:py-20">
+      <section id="apercu" className="bg-[#F1F5F9] border-b border-[#DCE4ED] py-16 lg:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
             <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-semibold text-[#2864A5]">Aperçu de l’interface commerçant</p>
-              <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#17324D]">
+              <p className="text-xs font-semibold text-[#1D5CA4]">Aperçu de l’interface commerçant</p>
+              <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#0B1F33]">
                 Exemple d’organisation d’une boutique sur BOUTIKA-GESTION
               </h2>
-              <p className="text-sm text-[#617282]">
+              <p className="text-sm text-[#5A6B7C]">
                 À l’inscription, vous choisissez votre numéro et votre code PIN personnel pour ouvrir un espace vierge (0 produit, 0 vente) enregistré directement sur votre appareil.
               </p>
             </div>
@@ -558,22 +558,22 @@ export const PublicLanding: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
-                className="px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl transition-colors whitespace-nowrap"
+                className="px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] rounded-xl transition-colors whitespace-nowrap"
               >
                 Créer ma boutique vierge
               </button>
               <button
                 type="button"
                 onClick={() => onStartAuth('login')}
-                className="px-4 py-2.5 min-h-[44px] text-sm font-semibold text-[#17324D] bg-white border border-[#E1E8EF] hover:bg-[#EEF5FC] rounded-xl transition-colors whitespace-nowrap"
+                className="px-4 py-2.5 min-h-[44px] text-sm font-semibold text-[#0B1F33] bg-white border border-[#DCE4ED] hover:bg-[#EDF4FC] rounded-xl transition-colors whitespace-nowrap"
               >
                 Connexion commerçant
               </button>
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
-            <div className="bg-[#17324D] text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden">
+            <div className="bg-[#0B1F33] text-white px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <p className="text-sm font-display font-bold">Exemple · Boutique connectée</p>
                 <p className="text-xs text-[#C6DAEE]">
@@ -585,7 +585,7 @@ export const PublicLanding: React.FC<Props> = ({
                   type="button"
                   onClick={() => setPreviewTab('overview')}
                   className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors ${
-                    previewTab === 'overview' ? 'bg-[#087E83] text-white' : 'text-[#C6DAEE] hover:text-white'
+                    previewTab === 'overview' ? 'bg-[#1D5CA4] text-white' : 'text-[#C6DAEE] hover:text-white'
                   }`}
                 >
                   Chiffres du jour
@@ -594,7 +594,7 @@ export const PublicLanding: React.FC<Props> = ({
                   type="button"
                   onClick={() => setPreviewTab('ai')}
                   className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors ${
-                    previewTab === 'ai' ? 'bg-[#087E83] text-white' : 'text-[#C6DAEE] hover:text-white'
+                    previewTab === 'ai' ? 'bg-[#1D5CA4] text-white' : 'text-[#C6DAEE] hover:text-white'
                   }`}
                 >
                   Assistant IA
@@ -603,7 +603,7 @@ export const PublicLanding: React.FC<Props> = ({
                   type="button"
                   onClick={() => setPreviewTab('pos')}
                   className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors ${
-                    previewTab === 'pos' ? 'bg-[#087E83] text-white' : 'text-[#C6DAEE] hover:text-white'
+                    previewTab === 'pos' ? 'bg-[#1D5CA4] text-white' : 'text-[#C6DAEE] hover:text-white'
                   }`}
                 >
                   Caisse &amp; Stock
@@ -615,33 +615,33 @@ export const PublicLanding: React.FC<Props> = ({
               {previewTab === 'overview' && (
                 <div className="space-y-6">
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="p-4 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA]">
-                      <p className="text-xs text-[#617282]">Chiffre d’affaires du jour</p>
-                      <p className="text-xl font-display font-bold text-[#17324D] font-mono tabular-nums mt-1">
+                    <div className="p-4 rounded-xl border border-[#DCE4ED] bg-[#F1F5F9]">
+                      <p className="text-xs text-[#5A6B7C]">Chiffre d’affaires du jour</p>
+                      <p className="text-xl font-display font-bold text-[#0B1F33] font-mono tabular-nums mt-1">
                         45 000 F CFA
                       </p>
-                      <p className="text-xs text-[#218653] font-medium mt-1">2 ventes validées</p>
+                      <p className="text-xs text-[#16794B] font-medium mt-1">2 ventes validées</p>
                     </div>
-                    <div className="p-4 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA]">
-                      <p className="text-xs text-[#617282]">Marge brute du jour</p>
-                      <p className="text-xl font-display font-bold text-[#218653] font-mono tabular-nums mt-1">
+                    <div className="p-4 rounded-xl border border-[#DCE4ED] bg-[#F1F5F9]">
+                      <p className="text-xs text-[#5A6B7C]">Marge brute du jour</p>
+                      <p className="text-xl font-display font-bold text-[#16794B] font-mono tabular-nums mt-1">
                         +13 500 F CFA
                       </p>
-                      <p className="text-xs text-[#617282] mt-1">CA 45 000 − Coût d’achat 31 500 F CFA</p>
+                      <p className="text-xs text-[#5A6B7C] mt-1">CA 45 000 − Coût d’achat 31 500 F CFA</p>
                     </div>
-                    <div className="p-4 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA]">
-                      <p className="text-xs text-[#617282]">Commandes en cours</p>
-                      <p className="text-xl font-display font-bold text-[#17324D] font-mono tabular-nums mt-1">
+                    <div className="p-4 rounded-xl border border-[#DCE4ED] bg-[#F1F5F9]">
+                      <p className="text-xs text-[#5A6B7C]">Commandes en cours</p>
+                      <p className="text-xl font-display font-bold text-[#0B1F33] font-mono tabular-nums mt-1">
                         2
                       </p>
-                      <p className="text-xs text-[#617282] mt-1">1 en préparation · 1 en attente</p>
+                      <p className="text-xs text-[#5A6B7C] mt-1">1 en préparation · 1 en attente</p>
                     </div>
-                    <div className="p-4 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA]">
-                      <p className="text-xs text-[#617282]">Alertes de stock</p>
-                      <p className="text-xl font-display font-bold text-[#B7791F] font-mono tabular-nums mt-1">
+                    <div className="p-4 rounded-xl border border-[#DCE4ED] bg-[#F1F5F9]">
+                      <p className="text-xs text-[#5A6B7C]">Alertes de stock</p>
+                      <p className="text-xl font-display font-bold text-[#A67617] font-mono tabular-nums mt-1">
                         2 produits
                       </p>
-                      <p className="text-xs text-[#617282] mt-1">Boubou Brodé, Sac Cabas</p>
+                      <p className="text-xs text-[#5A6B7C] mt-1">Boubou Brodé, Sac Cabas</p>
                     </div>
                   </div>
                 </div>
@@ -650,12 +650,12 @@ export const PublicLanding: React.FC<Props> = ({
               {previewTab === 'ai' && (
                 <div className="space-y-3 max-w-2xl">
                   <div className="flex justify-end">
-                    <div className="bg-[#17324D] text-white text-sm px-4 py-2.5 rounded-xl">
+                    <div className="bg-[#0B1F33] text-white text-sm px-4 py-2.5 rounded-xl">
                       « Quels produits sont presque terminés et quelles sont mes ventes aujourd’hui ? »
                     </div>
                   </div>
-                  <div className="bg-[#F4F7FA] border border-[#E1E8EF] text-[#172B3A] text-sm px-4 py-3 rounded-xl space-y-2">
-                    <p className="font-semibold text-[#17324D]">BOUTIKA-GESTION (exemple de réponse sur votre boutique) :</p>
+                  <div className="bg-[#F1F5F9] border border-[#DCE4ED] text-[#0F2336] text-sm px-4 py-3 rounded-xl space-y-2">
+                    <p className="font-semibold text-[#0B1F33]">BOUTIKA-GESTION (exemple de réponse sur votre boutique) :</p>
                     <p>
                       Aujourd’hui, vous avez réalisé 2 ventes pour un total de <strong>45 000 F CFA</strong> (30 000 F CFA via Orange Money et 15 000 F CFA via Moov Money).
                     </p>
@@ -668,20 +668,20 @@ export const PublicLanding: React.FC<Props> = ({
 
               {previewTab === 'pos' && (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-                  <div className="p-4 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] space-y-1">
-                    <p className="font-semibold text-[#17324D]">Pagne Wax Prestige</p>
-                    <p className="text-xs text-[#617282]">Tissus &amp; Pagnes · 28 en stock</p>
-                    <p className="font-mono font-bold text-[#2864A5] tabular-nums pt-1">12 000 F CFA</p>
+                  <div className="p-4 rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] space-y-1">
+                    <p className="font-semibold text-[#0B1F33]">Pagne Wax Prestige</p>
+                    <p className="text-xs text-[#5A6B7C]">Tissus &amp; Pagnes · 28 en stock</p>
+                    <p className="font-mono font-bold text-[#1D5CA4] tabular-nums pt-1">12 000 F CFA</p>
                   </div>
-                  <div className="p-4 rounded-xl border border-[#E1E8EF] bg-[#F4F7FA] space-y-1">
-                    <p className="font-semibold text-[#17324D]">Sac à main Élégance</p>
-                    <p className="text-xs text-[#617282]">Maroquinerie · 6 en stock</p>
-                    <p className="font-mono font-bold text-[#2864A5] tabular-nums pt-1">15 000 F CFA</p>
+                  <div className="p-4 rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] space-y-1">
+                    <p className="font-semibold text-[#0B1F33]">Sac à main Élégance</p>
+                    <p className="text-xs text-[#5A6B7C]">Maroquinerie · 6 en stock</p>
+                    <p className="font-mono font-bold text-[#1D5CA4] tabular-nums pt-1">15 000 F CFA</p>
                   </div>
-                  <div className="p-4 rounded-xl border border-[#EDD4A2] bg-[#FDF7EC] space-y-1">
-                    <p className="font-semibold text-[#17324D]">Boubou Brodé Royal</p>
-                    <p className="text-xs text-[#B7791F] font-semibold">Stock faible · 4 restants</p>
-                    <p className="font-mono font-bold text-[#2864A5] tabular-nums pt-1">28 000 F CFA</p>
+                  <div className="p-4 rounded-xl border border-[#EAD3A1] bg-[#FCF6EA] space-y-1">
+                    <p className="font-semibold text-[#0B1F33]">Boubou Brodé Royal</p>
+                    <p className="text-xs text-[#A67617] font-semibold">Stock faible · 4 restants</p>
+                    <p className="font-mono font-bold text-[#1D5CA4] tabular-nums pt-1">28 000 F CFA</p>
                   </div>
                 </div>
               )}
@@ -691,18 +691,18 @@ export const PublicLanding: React.FC<Props> = ({
       </section>
 
       {/* E. Section des tarifs */}
-      <section id="tarifs" className="bg-white border-b border-[#E1E8EF]">
+      <section id="tarifs" className="bg-white border-b border-[#DCE4ED]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-20 space-y-10">
           <div className="max-w-2xl space-y-3">
-            <p className="text-xs font-semibold text-[#087E83]">
+            <p className="text-xs font-semibold text-[#1D5CA4]">
               {tariffSummary.trialAvailable
                 ? `Abonnements SaaS · Essai gratuit ${tariffSummary.trialDays} jours`
                 : `Abonnements SaaS · Dès ${tariffSummary.entryPaidPriceFormatted}`}
             </p>
-            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#17324D] [text-wrap:balance]">
+            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#0B1F33] [text-wrap:balance]">
               Des formules transparentes en F CFA, adaptées à chaque taille de boutique.
             </h2>
-            <p className="text-sm sm:text-base text-[#617282]">
+            <p className="text-sm sm:text-base text-[#5A6B7C]">
               {tariffSummary.trialAvailable
                 ? `Testez gratuitement pendant ${tariffSummary.trialDays} jours (${tariffSummary.trialMaxDailySales} ventes/jour max), puis activez une formule mensuelle dès ${tariffSummary.entryPaidPriceFormatted}.`
                 : `Choisissez une formule mensuelle transparente en F CFA dès ${tariffSummary.entryPaidPriceFormatted}.`}
@@ -717,8 +717,8 @@ export const PublicLanding: React.FC<Props> = ({
                   key={plan.id}
                   className={`rounded-xl p-6 flex flex-col justify-between border shadow-xs ${
                     isHighlighted
-                      ? 'bg-[#17324D] text-white border-[#087E83]'
-                      : 'bg-white text-[#172B3A] border-[#E1E8EF]'
+                      ? 'bg-[#0B1F33] text-white border-[#1D5CA4]'
+                      : 'bg-white text-[#0F2336] border-[#DCE4ED]'
                   }`}
                 >
                   <div className="space-y-4">
@@ -729,16 +729,16 @@ export const PublicLanding: React.FC<Props> = ({
                           <span className="text-xs font-semibold text-[#7FD4D7]">Recommandée</span>
                         )}
                       </div>
-                      <p className={`text-xs leading-relaxed ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#617282]'}`}>
+                      <p className={`text-xs leading-relaxed ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#5A6B7C]'}`}>
                         {plan.tagline}
                       </p>
                     </div>
 
-                    <div className={`pt-3 border-t ${isHighlighted ? 'border-[#25476B]' : 'border-[#E1E8EF]'}`}>
+                    <div className={`pt-3 border-t ${isHighlighted ? 'border-[#25476B]' : 'border-[#DCE4ED]'}`}>
                       <p className="text-2xl font-display font-bold font-mono tabular-nums">
                         {formatFCFA(plan.priceFCFA)}
                       </p>
-                      <p className={`text-xs mt-0.5 ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#617282]'}`}>
+                      <p className={`text-xs mt-0.5 ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#5A6B7C]'}`}>
                         {plan.priceFCFA === 0
                           ? plan.dashboardAccess
                             ? `${plan.durationDays} jours gratuits · ${plan.maxDailySales ?? 100} ventes/jour max`
@@ -753,13 +753,13 @@ export const PublicLanding: React.FC<Props> = ({
                           {plan.dashboardAccess ? (
                             <Check
                               className={`w-4 h-4 shrink-0 mt-0.5 ${
-                                isHighlighted ? 'text-[#7FD4D7]' : 'text-[#218653]'
+                                isHighlighted ? 'text-[#7FD4D7]' : 'text-[#16794B]'
                               }`}
                             />
                           ) : (
-                            <Lock className="w-4 h-4 text-[#617282] shrink-0 mt-0.5" />
+                            <Lock className="w-4 h-4 text-[#5A6B7C] shrink-0 mt-0.5" />
                           )}
-                          <span className={isHighlighted ? 'text-[#E1E8EF]' : 'text-[#172B3A]'}>{feat}</span>
+                          <span className={isHighlighted ? 'text-[#DCE4ED]' : 'text-[#0F2336]'}>{feat}</span>
                         </li>
                       ))}
                     </ul>
@@ -772,8 +772,8 @@ export const PublicLanding: React.FC<Props> = ({
                         onClick={() => onStartAuth('register', plan.id)}
                         className={`w-full py-2.5 min-h-[44px] text-sm font-semibold rounded-xl transition-colors ${
                           isHighlighted
-                            ? 'bg-[#087E83] hover:bg-[#06696D] text-white'
-                            : 'bg-[#17324D] hover:bg-[#1E4163] text-white'
+                            ? 'bg-[#1D5CA4] hover:bg-[#06696D] text-white'
+                            : 'bg-[#0B1F33] hover:bg-[#1E4163] text-white'
                         }`}
                       >
                         {plan.priceFCFA === 0
@@ -783,7 +783,7 @@ export const PublicLanding: React.FC<Props> = ({
                     ) : (
                       <a
                         href="#apercu"
-                        className="w-full py-2.5 min-h-[44px] text-sm font-semibold rounded-xl border border-[#E1E8EF] text-[#17324D] hover:bg-[#F4F7FA] flex items-center justify-center"
+                        className="w-full py-2.5 min-h-[44px] text-sm font-semibold rounded-xl border border-[#DCE4ED] text-[#0B1F33] hover:bg-[#F1F5F9] flex items-center justify-center"
                       >
                         Voir l’aperçu public
                       </a>
@@ -797,24 +797,24 @@ export const PublicLanding: React.FC<Props> = ({
       </section>
 
       {/* F. Section des avantages & Comment ça marche */}
-      <section id="comment-ca-marche" className="bg-[#F4F7FA] border-b border-[#E1E8EF] py-16 lg:py-20">
+      <section id="comment-ca-marche" className="bg-[#F1F5F9] border-b border-[#DCE4ED] py-16 lg:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
             <div className="lg:col-span-5 space-y-4">
-              <p className="text-xs font-semibold text-[#2864A5]">Comment ça marche</p>
-              <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#17324D]">
+              <p className="text-xs font-semibold text-[#1D5CA4]">Comment ça marche</p>
+              <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#0B1F33]">
                 Ouvrez votre boutique en 4 étapes claires.
               </h2>
-              <p className="text-sm text-[#617282] leading-relaxed">
+              <p className="text-sm text-[#5A6B7C] leading-relaxed">
                 Un parcours pensé pour aller vite sur téléphone Android comme sur ordinateur, avec validation fiable du paiement avant ouverture de l’espace privé.
               </p>
-              <div className="pt-2 space-y-3 text-sm text-[#172B3A]">
+              <div className="pt-2 space-y-3 text-sm text-[#0F2336]">
                 <div className="flex items-center gap-2.5">
-                  <Smartphone className="w-4 h-4 text-[#2864A5] shrink-0" />
+                  <Smartphone className="w-4 h-4 text-[#1D5CA4] shrink-0" />
                   <span>Ergonomie tactile pensée pour les smartphones des gérants</span>
                 </div>
                 <div className="flex items-center gap-2.5">
-                  <TrendingUp className="w-4 h-4 text-[#218653] shrink-0" />
+                  <TrendingUp className="w-4 h-4 text-[#16794B] shrink-0" />
                   <span>Calcul automatique du bénéfice estimé et des alertes stock</span>
                 </div>
               </div>
@@ -841,9 +841,9 @@ export const PublicLanding: React.FC<Props> = ({
                   desc: 'Vos données restent privées sur votre appareil et peuvent être exportées à tout moment dans un fichier .boutika protégé par mot de passe.',
                 },
               ].map((item) => (
-                <div key={item.step} className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-2">
-                  <h3 className="text-sm font-display font-bold text-[#17324D]">{item.step}</h3>
-                  <p className="text-xs text-[#617282] leading-relaxed">{item.desc}</p>
+                <div key={item.step} className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 space-y-2">
+                  <h3 className="text-sm font-display font-bold text-[#0B1F33]">{item.step}</h3>
+                  <p className="text-xs text-[#5A6B7C] leading-relaxed">{item.desc}</p>
                 </div>
               ))}
             </div>
@@ -855,13 +855,13 @@ export const PublicLanding: React.FC<Props> = ({
       <section className="bg-white">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 py-16 lg:py-20 space-y-8">
           <div className="space-y-2">
-            <p className="text-xs font-semibold text-[#087E83]">Questions fréquentes</p>
-            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#17324D]">
+            <p className="text-xs font-semibold text-[#1D5CA4]">Questions fréquentes</p>
+            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#0B1F33]">
               Tout savoir avant de démarrer
             </h2>
           </div>
 
-          <div className="divide-y divide-[#E1E8EF] border-y border-[#E1E8EF]">
+          <div className="divide-y divide-[#DCE4ED] border-y border-[#DCE4ED]">
             {faqItems.map((item, idx) => {
               const open = openFaq === idx;
               return (
@@ -871,15 +871,15 @@ export const PublicLanding: React.FC<Props> = ({
                     onClick={() => setOpenFaq(open ? null : idx)}
                     className="w-full min-h-[44px] flex items-center justify-between gap-4 text-left py-1"
                   >
-                    <span className="text-sm sm:text-base font-semibold text-[#17324D]">{item.q}</span>
+                    <span className="text-sm sm:text-base font-semibold text-[#0B1F33]">{item.q}</span>
                     <ChevronDown
-                      className={`w-4 h-4 text-[#617282] shrink-0 transition-transform ${
+                      className={`w-4 h-4 text-[#5A6B7C] shrink-0 transition-transform ${
                         open ? 'rotate-180' : ''
                       }`}
                     />
                   </button>
                   {open && (
-                    <p className="pt-2.5 text-sm text-[#617282] leading-relaxed">{item.a}</p>
+                    <p className="pt-2.5 text-sm text-[#5A6B7C] leading-relaxed">{item.a}</p>
                   )}
                 </div>
               );
@@ -889,7 +889,7 @@ export const PublicLanding: React.FC<Props> = ({
       </section>
 
       {/* H. Pied de page */}
-      <footer className="bg-[#17324D] text-[#D5E1EC] border-t border-[#25476B]">
+      <footer className="bg-[#0B1F33] text-[#D5E1EC] border-t border-[#25476B]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-12 gap-8">
           <div className="md:col-span-5 space-y-3">
             <BoutikaLogo dark />

@@ -120,14 +120,58 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAccessStatus(val) {
+      return val in [
+        'INSCRIPTION_EN_ATTENTE', 'ESSAI_EN_ATTENTE', 'ESSAI_ACTIF', 'ESSAI_EXPIRE',
+        'ABONNEMENT_EN_ATTENTE', 'PAIEMENT_EN_VERIFICATION', 'ABONNEMENT_ACTIF',
+        'ABONNEMENT_EXPIRE', 'COMPTE_SUSPENDU', 'COMPTE_REFUSE'
+      ];
+    }
+
+    function isValidMerchantIdFormat(val) {
+      return val is string && val.size() >= 12 && val.size() <= 40 && val.matches('^MCH-BTK-[0-9]{4}-[A-Z0-9]{6}$');
+    }
+
+    function isValidPaymentRequestIdFormat(val) {
+      return val is string && val.size() >= 12 && val.size() <= 40 && val.matches('^PAY-BTK-[0-9]{4}-[A-Z0-9]{6}$');
+    }
+
+    function isValidTransactionIdFormat(val) {
+      return val is string && val.size() >= 12 && val.size() <= 40 && val.matches('^TXN-BTK-[0-9]{4}-[A-Z0-9]{6}$');
+    }
+
+    function isValidSubscriptionHistoryIdFormat(val) {
+      return val is string && val.size() >= 12 && val.size() <= 40 && val.matches('^SUB-BTK-[0-9]{4}-[A-Z0-9]{6}$');
+    }
+
+    function isValidOperatorConfig(op) {
+      return op is map
+        && op.keys().hasAll(['number', 'beneficiaryName', 'active'])
+        && op.keys().hasOnly(['number', 'beneficiaryName', 'active'])
+        && op.number is string && op.number.size() <= 32
+        && op.beneficiaryName is string && op.beneficiaryName.size() <= 120
+        && op.active is bool;
+    }
+
+    function isValidPublicPaymentOperators(ops) {
+      return ops is map
+        && ops.keys().hasAll(['orangeMoney', 'moovMoney', 'paymentSystemActive'])
+        && ops.keys().hasOnly(['orangeMoney', 'moovMoney', 'paymentSystemActive', 'instructions'])
+        && isValidOperatorConfig(ops.orangeMoney)
+        && isValidOperatorConfig(ops.moovMoney)
+        && ops.paymentSystemActive is bool
+        && (!('instructions' in ops) || (ops.instructions is string && ops.instructions.size() <= 500));
+    }
+
     function isValidPublicPlatformConfig(data) {
       return data.keys().hasAll(['plans', 'latestAppVersion', 'apkDownloadUrl', 'updatedByUid', 'updatedAt'])
-        && data.keys().hasOnly(['plans', 'latestAppVersion', 'apkDownloadUrl', 'releaseNotes', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['plans', 'latestAppVersion', 'apkDownloadUrl', 'releaseNotes', 'paymentOperators', 'updatedByUid', 'updatedAt'])
         && data.plans is list && data.plans.size() >= 1 && data.plans.size() <= 10 && data.plans[0] is map
         && data.latestAppVersion is string && data.latestAppVersion.size() >= 1 && data.latestAppVersion.size() <= 24
         && data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 1500
         && (data.apkDownloadUrl.size() == 0 || data.apkDownloadUrl.matches('^https?://.*'))
         && (!('releaseNotes' in data) || (data.releaseNotes is string && data.releaseNotes.size() <= 300))
+        && (!('paymentOperators' in data) || isValidPublicPaymentOperators(data.paymentOperators))
         && isValidId(data.updatedByUid)
         && data.updatedAt is timestamp;
     }
@@ -156,7 +200,7 @@ service cloud.firestore {
           'boutiqueId', 'ownerUid', 'ownerEmail', 'subdomainSlug', 'name',
           'logoPreset', 'ownerName', 'phone', 'city', 'address',
           'openingHours', 'category', 'acceptedPayments', 'currency',
-          'planId', 'subscriptionStatus', 'subscriptionStartDate',
+          'planId', 'merchantId', 'accessStatus', 'subscriptionStatus', 'subscriptionStartDate',
           'subscriptionExpirationDate', 'autoRenew', 'monthlyRevenueFCFA',
           'productsCount', 'salesCount', 'createdAt', 'updatedAt'
         ])
@@ -175,6 +219,8 @@ service cloud.firestore {
         && data.acceptedPayments is list && data.acceptedPayments.size() >= 1 && data.acceptedPayments.size() <= 6 && isPaymentMethod(data.acceptedPayments[0])
         && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 24
         && isValidPlanId(data.planId)
+        && (!('merchantId' in data) || (isValidId(data.merchantId) && data.merchantId.size() <= 40))
+        && (!('accessStatus' in data) || isValidAccessStatus(data.accessStatus))
         && data.subscriptionStatus in ['En attente de paiement', 'Actif', 'Expiré', 'Suspendu', 'Annulé']
         && data.subscriptionStartDate is string && data.subscriptionStartDate.size() <= 32
         && data.subscriptionExpirationDate is string && data.subscriptionExpirationDate.size() <= 32
@@ -492,7 +538,11 @@ service cloud.firestore {
         && data.action in [
           'admin_console_opened', 'admin_shop_inspected', 'admin_shop_status_changed',
           'admin_alert_updated', 'admin_shop_note_saved', 'admin_platform_config_updated',
-          'admin_payment_reviewed', 'admin_passcode_updated', 'admin_access_denied'
+          'admin_payment_reviewed', 'admin_passcode_updated', 'admin_access_denied',
+          'admin_payment_settings_updated', 'admin_trial_approved', 'admin_trial_rejected',
+          'admin_trial_info_requested', 'admin_payment_requested_check', 'admin_payment_confirmed',
+          'admin_payment_rejected', 'admin_merchant_duplicate_flagged',
+          'admin_merchant_phone_changed', 'admin_merchant_status_changed'
         ]
         && isValidId(data.actorUid)
         && data.actorEmailMasked is string && data.actorEmailMasked.size() >= 1 && data.actorEmailMasked.size() <= 120
@@ -500,6 +550,217 @@ service cloud.firestore {
         && (!('targetAlertId' in data) || isValidId(data.targetAlertId))
         && (!('reason' in data) || (data.reason is string && data.reason.size() <= 300))
         && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPaymentSettings(data) {
+      return data.keys().hasAll([
+          'id', 'orangeMoney', 'moovMoney', 'instructions',
+          'paymentSystemEnabled', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orangeMoney', 'moovMoney', 'instructions',
+          'paymentSystemEnabled', 'updatedByUid', 'updatedAt'
+        ])
+        && data.id in ['current', 'public']
+        && isValidOperatorConfig(data.orangeMoney)
+        && isValidOperatorConfig(data.moovMoney)
+        && data.instructions is string && data.instructions.size() <= 500
+        && data.paymentSystemEnabled is bool
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentSettingsHistory(data) {
+      return data.keys().hasAll([
+          'id', 'orangeMoney', 'moovMoney', 'paymentSystemEnabled',
+          'changeSummary', 'changedByUid', 'changedByEmailMasked', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orangeMoney', 'moovMoney', 'paymentSystemEnabled',
+          'changeSummary', 'changedByUid', 'changedByEmailMasked', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidOperatorConfig(data.orangeMoney)
+        && isValidOperatorConfig(data.moovMoney)
+        && data.paymentSystemEnabled is bool
+        && data.changeSummary is string && data.changeSummary.size() >= 1 && data.changeSummary.size() <= 300
+        && isValidId(data.changedByUid)
+        && data.changedByEmailMasked is string && data.changedByEmailMasked.size() >= 1 && data.changedByEmailMasked.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMerchant(data) {
+      return data.keys().hasAll([
+          'merchantId', 'phoneE164', 'phoneDisplay', 'ownerName', 'city',
+          'primaryBoutiqueId', 'primaryBoutiqueName', 'accessStatus',
+          'hasUsedFreeTrial', 'duplicateFlagged', 'firstRegisteredAt',
+          'phoneChangedCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'merchantId', 'ownerUid', 'localAccountId', 'phoneE164', 'phoneDisplay',
+          'ownerName', 'city', 'primaryBoutiqueId', 'primaryBoutiqueName',
+          'accessStatus', 'hasUsedFreeTrial', 'trialId', 'duplicateFlagged',
+          'duplicateMatchedMerchantId', 'firstRegisteredAt', 'phoneChangedCount',
+          'lastDecisionNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidMerchantIdFormat(data.merchantId)
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && (!('localAccountId' in data) || (data.localAccountId is string && data.localAccountId.size() <= 80))
+        && data.phoneE164 is string && data.phoneE164.size() >= 8 && data.phoneE164.size() <= 20
+        && data.phoneDisplay is string && data.phoneDisplay.size() >= 8 && data.phoneDisplay.size() <= 32
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && isValidId(data.primaryBoutiqueId) && data.primaryBoutiqueId.size() <= 80
+        && data.primaryBoutiqueName is string && data.primaryBoutiqueName.size() >= 1 && data.primaryBoutiqueName.size() <= 120
+        && isValidAccessStatus(data.accessStatus)
+        && data.hasUsedFreeTrial is bool
+        && (!('trialId' in data) || (isValidId(data.trialId) && data.trialId.size() <= 64))
+        && data.duplicateFlagged is bool
+        && (!('duplicateMatchedMerchantId' in data) || (data.duplicateMatchedMerchantId is string && data.duplicateMatchedMerchantId.size() <= 40))
+        && data.firstRegisteredAt is string && data.firstRegisteredAt.size() <= 32
+        && data.phoneChangedCount is number && data.phoneChangedCount >= 0 && data.phoneChangedCount <= 100
+        && (!('lastDecisionNote' in data) || (data.lastDecisionNote is string && data.lastDecisionNote.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMerchantTrial(data) {
+      return data.keys().hasAll([
+          'trialId', 'merchantId', 'boutiqueId', 'status', 'requestedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'trialId', 'merchantId', 'boutiqueId', 'ownerUid', 'status', 'requestedAt',
+          'approvedByUid', 'approvedByEmailMasked', 'trialStartedAt', 'trialExpiresAt',
+          'decisionNote', 'updatedAt'
+        ])
+        && isValidId(data.trialId) && data.trialId.size() <= 64 && data.trialId.matches('^TRL-[A-Z0-9_\\-]+$')
+        && isValidMerchantIdFormat(data.merchantId)
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && data.status in ['EN_ATTENTE', 'ACTIF', 'EXPIRE', 'REFUSE', 'INFO_DEMANDEE']
+        && data.requestedAt is timestamp
+        && (!('approvedByUid' in data) || isValidId(data.approvedByUid))
+        && (!('approvedByEmailMasked' in data) || (data.approvedByEmailMasked is string && data.approvedByEmailMasked.size() <= 120))
+        && (!('trialStartedAt' in data) || data.trialStartedAt is timestamp)
+        && (!('trialExpiresAt' in data) || data.trialExpiresAt is timestamp)
+        && (!('decisionNote' in data) || (data.decisionNote is string && data.decisionNote.size() <= 400))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBillingSubscription(data) {
+      return data.keys().hasAll([
+          'subscriptionId', 'merchantId', 'boutiqueId', 'planId', 'planName',
+          'status', 'startDate', 'expirationDate', 'activatedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'subscriptionId', 'merchantId', 'boutiqueId', 'ownerUid', 'planId',
+          'planName', 'sourceRequestId', 'sourceTrialId', 'status',
+          'startDate', 'expirationDate', 'activatedByUid', 'createdAt'
+        ])
+        && isValidSubscriptionHistoryIdFormat(data.subscriptionId)
+        && isValidMerchantIdFormat(data.merchantId)
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && isValidPlanId(data.planId)
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && (!('sourceRequestId' in data) || (data.sourceRequestId is string && data.sourceRequestId.size() <= 40))
+        && (!('sourceTrialId' in data) || (data.sourceTrialId is string && data.sourceTrialId.size() <= 64))
+        && data.status in ['ACTIF', 'EXPIRE', 'SUSPENDU']
+        && data.startDate is string && data.startDate.size() >= 10 && data.startDate.size() <= 32
+        && data.expirationDate is string && data.expirationDate.size() >= 10 && data.expirationDate.size() <= 32
+        && isValidId(data.activatedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPaymentRequest(data) {
+      return data.keys().hasAll([
+          'requestId', 'merchantId', 'boutiqueId', 'boutiqueName',
+          'merchantPhoneE164', 'merchantPhoneDisplay', 'planId', 'planName',
+          'expectedAmountFCFA', 'declaredAmountFCFA', 'provider',
+          'transactionReference', 'normalizedReference', 'declaredPaymentDate',
+          'status', 'idempotencyKey', 'source', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'requestId', 'merchantId', 'boutiqueId', 'boutiqueName', 'ownerUid',
+          'merchantPhoneE164', 'merchantPhoneDisplay', 'planId', 'planName',
+          'expectedAmountFCFA', 'declaredAmountFCFA', 'provider',
+          'transactionReference', 'normalizedReference', 'declaredPaymentDate',
+          'status', 'idempotencyKey', 'source', 'reviewedByUid',
+          'reviewedByEmailMasked', 'reviewedAt', 'validatedAmountFCFA',
+          'decisionNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidPaymentRequestIdFormat(data.requestId)
+        && isValidMerchantIdFormat(data.merchantId)
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && data.merchantPhoneE164 is string && data.merchantPhoneE164.size() >= 8 && data.merchantPhoneE164.size() <= 20
+        && data.merchantPhoneDisplay is string && data.merchantPhoneDisplay.size() >= 8 && data.merchantPhoneDisplay.size() <= 32
+        && isValidPlanId(data.planId)
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && data.expectedAmountFCFA is number && data.expectedAmountFCFA > 0 && data.expectedAmountFCFA <= 10000000
+        && data.declaredAmountFCFA is number && data.declaredAmountFCFA > 0 && data.declaredAmountFCFA <= 10000000
+        && data.provider in ['Orange Money', 'Moov Money']
+        && data.transactionReference is string && data.transactionReference.size() >= 4 && data.transactionReference.size() <= 64
+        && data.normalizedReference is string && data.normalizedReference.size() >= 4 && data.normalizedReference.size() <= 64
+        && data.declaredPaymentDate is string && data.declaredPaymentDate.size() >= 8 && data.declaredPaymentDate.size() <= 32
+        && data.status in ['EN_ATTENTE', 'EN_VERIFICATION', 'CONFIRME', 'REFUSE']
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128
+        && data.source in ['merchant_declaration', 'admin_sms_import', 'api_webhook']
+        && (!('reviewedByUid' in data) || isValidId(data.reviewedByUid))
+        && (!('reviewedByEmailMasked' in data) || (data.reviewedByEmailMasked is string && data.reviewedByEmailMasked.size() <= 120))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && (!('validatedAmountFCFA' in data) || (data.validatedAmountFCFA is number && data.validatedAmountFCFA > 0 && data.validatedAmountFCFA <= 10000000))
+        && (!('decisionNote' in data) || (data.decisionNote is string && data.decisionNote.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentTransaction(data) {
+      return data.keys().hasAll([
+          'transactionId', 'requestId', 'merchantId', 'boutiqueId', 'boutiqueName',
+          'planId', 'planName', 'provider', 'normalizedReference',
+          'validatedAmountFCFA', 'validatedByUid', 'validatedByEmailMasked',
+          'validatedAt', 'newExpirationDate', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'transactionId', 'requestId', 'merchantId', 'boutiqueId', 'boutiqueName',
+          'ownerUid', 'planId', 'planName', 'provider', 'normalizedReference',
+          'validatedAmountFCFA', 'validatedByUid', 'validatedByEmailMasked',
+          'validatedAt', 'previousExpirationDate', 'newExpirationDate', 'createdAt'
+        ])
+        && isValidTransactionIdFormat(data.transactionId)
+        && isValidPaymentRequestIdFormat(data.requestId)
+        && isValidMerchantIdFormat(data.merchantId)
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && isValidPlanId(data.planId)
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && data.provider in ['Orange Money', 'Moov Money']
+        && data.normalizedReference is string && data.normalizedReference.size() >= 4 && data.normalizedReference.size() <= 64
+        && data.validatedAmountFCFA is number && data.validatedAmountFCFA > 0 && data.validatedAmountFCFA <= 10000000
+        && isValidId(data.validatedByUid)
+        && data.validatedByEmailMasked is string && data.validatedByEmailMasked.size() >= 1 && data.validatedByEmailMasked.size() <= 120
+        && data.validatedAt is timestamp
+        && (!('previousExpirationDate' in data) || (data.previousExpirationDate is string && data.previousExpirationDate.size() <= 32))
+        && data.newExpirationDate is string && data.newExpirationDate.size() >= 10 && data.newExpirationDate.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPaymentReferenceLock(data) {
+      return data.keys().hasAll([
+          'refKey', 'requestId', 'transactionId', 'provider', 'lockedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'refKey', 'requestId', 'transactionId', 'provider', 'lockedByUid', 'createdAt'
+        ])
+        && isValidId(data.refKey) && data.refKey.size() >= 6 && data.refKey.size() <= 128
+        && isValidPaymentRequestIdFormat(data.requestId)
+        && isValidTransactionIdFormat(data.transactionId)
+        && data.provider in ['Orange Money', 'Moov Money']
+        && isValidId(data.lockedByUid)
         && data.createdAt is timestamp;
     }
 
@@ -624,6 +885,7 @@ service cloud.firestore {
       allow update: if isValidId(txId)
         && isAdmin()
         && isValidAdminPayment(incoming())
+        && !(existing().status in ['Confirmé', 'Refusé'])
         && incoming().id == existing().id
         && incoming().boutiqueId == existing().boutiqueId
         && incoming().ownerUid == existing().ownerUid
@@ -778,8 +1040,12 @@ service cloud.firestore {
         && incoming().boutiqueId == boutiqueId
         && incoming().ownerUid == request.auth.uid
         && (
-          (incoming().planId == 'decouverte' && incoming().subscriptionStatus == 'Actif')
-          || (incoming().planId != 'decouverte' && isValidPlanId(incoming().planId) && incoming().subscriptionStatus == 'En attente de paiement')
+          isAdmin()
+          || (
+            isValidPlanId(incoming().planId)
+            && incoming().subscriptionStatus == 'En attente de paiement'
+            && (!('accessStatus' in incoming()) || incoming().accessStatus in ['INSCRIPTION_EN_ATTENTE', 'ESSAI_EN_ATTENTE'])
+          )
         )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -975,6 +1241,7 @@ service cloud.firestore {
         allow update: if isValidId(paymentId)
           && isAdmin()
           && isValidSubscriptionPayment(incoming())
+          && !(existing().status in ['Confirmé', 'Échoué'])
           && incoming().id == existing().id
           && incoming().boutiqueId == existing().boutiqueId
           && incoming().ownerUid == existing().ownerUid
@@ -1000,6 +1267,221 @@ service cloud.firestore {
           );
         allow update, delete: if false;
       }
+    }
+
+    // =========================================================================
+    // Centralized Billing & Access Control Collections
+    // =========================================================================
+    match /paymentSettings/{settingId} {
+      allow get: if settingId == 'public' || (isValidId(settingId) && isAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update: if settingId in ['current', 'public']
+        && isAdmin()
+        && isValidPaymentSettings(incoming())
+        && incoming().id == settingId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /history/{entryId} {
+        allow get: if isValidId(entryId) && isAdmin();
+        allow list: if isSuperAdmin();
+        allow create: if isValidId(entryId)
+          && isAdmin()
+          && isValidPaymentSettingsHistory(incoming())
+          && incoming().id == entryId
+          && incoming().changedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /merchants/{merchantId} {
+      allow get: if isValidMerchantIdFormat(merchantId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidMerchantIdFormat(merchantId)
+        && isVerifiedSignedIn()
+        && isValidMerchant(incoming())
+        && incoming().merchantId == merchantId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().ownerUid == request.auth.uid
+            && incoming().accessStatus in ['INSCRIPTION_EN_ATTENTE', 'ESSAI_EN_ATTENTE']
+            && incoming().hasUsedFreeTrial == false
+            && incoming().duplicateFlagged == false
+            && incoming().phoneChangedCount == 0
+          )
+        );
+      allow update: if isValidMerchantIdFormat(merchantId)
+        && isVerifiedSignedIn()
+        && isValidMerchant(incoming())
+        && incoming().merchantId == existing().merchantId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'city', 'primaryBoutiqueName', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /merchantTrials/{trialId} {
+      allow get: if isValidId(trialId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(trialId)
+        && isVerifiedSignedIn()
+        && isValidMerchantTrial(incoming())
+        && incoming().trialId == trialId
+        && incoming().trialId == 'TRL-' + incoming().merchantId
+        && incoming().requestedAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/merchants/$(incoming().merchantId))
+        && (
+          isAdmin()
+          || (
+            incoming().ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/merchants/$(incoming().merchantId)).data.ownerUid == request.auth.uid
+            && incoming().status == 'EN_ATTENTE'
+            && !('approvedByUid' in incoming())
+            && !('approvedByEmailMasked' in incoming())
+            && !('trialStartedAt' in incoming())
+            && !('trialExpiresAt' in incoming())
+          )
+        );
+      allow update: if isValidId(trialId)
+        && isAdmin()
+        && isValidMerchantTrial(incoming())
+        && !(existing().status in ['EXPIRE', 'REFUSE'])
+        && incoming().trialId == existing().trialId
+        && incoming().merchantId == existing().merchantId
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().requestedAt == existing().requestedAt
+        && (
+          !('trialStartedAt' in incoming())
+          || !('trialExpiresAt' in incoming())
+          || (
+            incoming().trialExpiresAt > incoming().trialStartedAt
+            && incoming().trialExpiresAt <= incoming().trialStartedAt + duration.value(48, 'h')
+          )
+        )
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /subscriptions/{subscriptionId} {
+      allow get: if isValidSubscriptionHistoryIdFormat(subscriptionId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidSubscriptionHistoryIdFormat(subscriptionId)
+        && isAdmin()
+        && isValidBillingSubscription(incoming())
+        && incoming().subscriptionId == subscriptionId
+        && incoming().activatedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidSubscriptionHistoryIdFormat(subscriptionId)
+        && isAdmin()
+        && isValidBillingSubscription(incoming())
+        && incoming().subscriptionId == existing().subscriptionId
+        && incoming().merchantId == existing().merchantId
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    match /paymentRequests/{requestId} {
+      allow get: if isValidPaymentRequestIdFormat(requestId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidPaymentRequestIdFormat(requestId)
+        && isVerifiedSignedIn()
+        && isValidPaymentRequest(incoming())
+        && incoming().requestId == requestId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId))
+        && (
+          isAdmin()
+          || (
+            incoming().ownerUid == request.auth.uid
+            && isBoutiqueOwner(incoming().boutiqueId)
+            && incoming().status == 'EN_ATTENTE'
+            && incoming().source == 'merchant_declaration'
+            && !('reviewedByUid' in incoming())
+            && !('reviewedByEmailMasked' in incoming())
+            && !('reviewedAt' in incoming())
+            && !('validatedAmountFCFA' in incoming())
+          )
+        );
+      allow update: if isValidPaymentRequestIdFormat(requestId)
+        && isAdmin()
+        && isValidPaymentRequest(incoming())
+        && !(existing().status in ['CONFIRME', 'REFUSE'])
+        && incoming().requestId == existing().requestId
+        && incoming().merchantId == existing().merchantId
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().provider == existing().provider
+        && incoming().normalizedReference == existing().normalizedReference
+        && incoming().declaredAmountFCFA == existing().declaredAmountFCFA
+        && incoming().idempotencyKey == existing().idempotencyKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().reviewedByUid == request.auth.uid
+        && incoming().reviewedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (existing().status == 'EN_ATTENTE' && incoming().status in ['EN_VERIFICATION', 'CONFIRME', 'REFUSE'])
+          || (existing().status == 'EN_VERIFICATION' && incoming().status in ['CONFIRME', 'REFUSE'])
+        )
+        && (incoming().status != 'CONFIRME' || ('validatedAmountFCFA' in incoming()))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedByUid', 'reviewedByEmailMasked',
+          'reviewedAt', 'validatedAmountFCFA', 'decisionNote', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /paymentTransactions/{txId} {
+      allow get: if isValidTransactionIdFormat(txId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidTransactionIdFormat(txId)
+        && isAdmin()
+        && isValidPaymentTransaction(incoming())
+        && incoming().transactionId == txId
+        && incoming().validatedByUid == request.auth.uid
+        && incoming().validatedAt == request.time
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/paymentRequests/$(incoming().requestId))
+        && getAfter(/databases/$(database)/documents/paymentRequests/$(incoming().requestId)).data.status == 'CONFIRME'
+        && getAfter(/databases/$(database)/documents/paymentRequests/$(incoming().requestId)).data.normalizedReference == incoming().normalizedReference;
+      allow update, delete: if false;
+    }
+
+    match /paymentReferenceLocks/{refKey} {
+      allow get: if isValidId(refKey) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(refKey)
+        && isAdmin()
+        && isValidPaymentReferenceLock(incoming())
+        && incoming().refKey == refKey
+        && incoming().lockedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/paymentTransactions/$(incoming().transactionId));
+      allow update, delete: if false;
     }
   }
 }

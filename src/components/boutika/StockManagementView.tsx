@@ -59,7 +59,7 @@ export const StockManagementView: React.FC<Props> = ({
           icon={<AlertTriangle className="w-4 h-4" />}
           title={`${lowStock.length} produit${lowStock.length > 1 ? 's' : ''} sous le seuil d’alerte`}
         >
-          <p className="text-xs text-[#617282]">
+          <p className="text-xs text-[#5A6B7C]">
             {lowStock.map((p) => `${p.name} (${p.quantity} u)`).join(' · ')}
           </p>
         </TrustCallout>
@@ -68,18 +68,18 @@ export const StockManagementView: React.FC<Props> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <form
           onSubmit={handleSubmit}
-          className="lg:col-span-5 rounded-xl border border-[#E1E8EF] bg-white shadow-xs p-5 space-y-4"
+          className="lg:col-span-5 rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 space-y-4"
         >
-          <h2 className="text-base font-display font-bold text-[#17324D]">
+          <h2 className="text-base font-display font-bold text-[#0B1F33]">
             Enregistrer un mouvement de stock
           </h2>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Produit</label>
+            <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Produit</label>
             <select
               value={productId}
               onChange={(e) => setProductId(e.target.value)}
-              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
             >
               {products.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -98,8 +98,8 @@ export const StockManagementView: React.FC<Props> = ({
               }}
               className={`py-2.5 min-h-[44px] text-xs font-semibold rounded-lg border inline-flex items-center justify-center gap-1.5 transition-colors ${
                 type === 'Entrée'
-                  ? 'bg-[#218653] text-white border-[#218653]'
-                  : 'bg-white text-[#172B3A] border-[#E1E8EF] hover:bg-[#F4F7FA]'
+                  ? 'bg-[#16794B] text-white border-[#16794B]'
+                  : 'bg-white text-[#0F2336] border-[#DCE4ED] hover:bg-[#F1F5F9]'
               }`}
             >
               <ArrowDownLeft className="w-4 h-4" />
@@ -113,8 +113,8 @@ export const StockManagementView: React.FC<Props> = ({
               }}
               className={`py-2.5 min-h-[44px] text-xs font-semibold rounded-lg border inline-flex items-center justify-center gap-1.5 transition-colors ${
                 type === 'Sortie'
-                  ? 'bg-[#17324D] text-white border-[#17324D]'
-                  : 'bg-white text-[#172B3A] border-[#E1E8EF] hover:bg-[#F4F7FA]'
+                  ? 'bg-[#0B1F33] text-white border-[#0B1F33]'
+                  : 'bg-white text-[#0F2336] border-[#DCE4ED] hover:bg-[#F1F5F9]'
               }`}
             >
               <ArrowUpRight className="w-4 h-4" />
@@ -123,24 +123,24 @@ export const StockManagementView: React.FC<Props> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Quantité</label>
+            <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Quantité</label>
             <input
               type="number"
               min={1}
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">Motif</label>
+            <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">Motif</label>
             <input
               type="text"
               required
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+              className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
             />
           </div>
 
@@ -153,7 +153,7 @@ export const StockManagementView: React.FC<Props> = ({
           <button
             type="submit"
             disabled={isPendingKey('stock-movement') || products.length === 0}
-            className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
+            className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg inline-flex items-center justify-center gap-2 transition-colors"
           >
             {isPendingKey('stock-movement') ? (
               <>
@@ -166,18 +166,18 @@ export const StockManagementView: React.FC<Props> = ({
           </button>
         </form>
 
-        <section className="lg:col-span-7 rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E1E8EF]">
-            <h2 className="text-base font-display font-bold text-[#17324D]">
+        <section className="lg:col-span-7 rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#DCE4ED]">
+            <h2 className="text-base font-display font-bold text-[#0B1F33]">
               Historique des mouvements
             </h2>
           </div>
 
-          <div className="sm:hidden divide-y divide-[#E1E8EF]">
+          <div className="sm:hidden divide-y divide-[#DCE4ED]">
             {movements.map((m) => (
               <div key={m.id} className="p-4 flex items-start justify-between gap-3">
                 <div className="min-w-0 space-y-1">
-                  <p className="text-sm font-semibold text-[#172B3A] break-words">{m.productName}</p>
+                  <p className="text-sm font-semibold text-[#0F2336] break-words">{m.productName}</p>
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusBadge
                       tone={m.quantityDelta > 0 ? 'success' : 'neutral'}
@@ -190,13 +190,13 @@ export const StockManagementView: React.FC<Props> = ({
                         )
                       }
                     />
-                    <span className="text-xs text-[#617282] break-words">{m.reason}</span>
+                    <span className="text-xs text-[#5A6B7C] break-words">{m.reason}</span>
                   </div>
-                  <p className="text-xs font-mono text-[#617282]">{m.createdAt}</p>
+                  <p className="text-xs font-mono text-[#5A6B7C]">{m.createdAt}</p>
                 </div>
                 <span
                   className="font-mono text-sm font-bold tabular-nums shrink-0"
-                  style={{ color: m.quantityDelta > 0 ? '#218653' : '#172B3A' }}
+                  style={{ color: m.quantityDelta > 0 ? '#16794B' : '#0F2336' }}
                 >
                   {m.quantityDelta > 0 ? `+${m.quantityDelta}` : m.quantityDelta}
                 </span>
@@ -207,7 +207,7 @@ export const StockManagementView: React.FC<Props> = ({
           <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-sm text-left">
               <thead>
-                <tr className="border-b border-[#E1E8EF] text-xs font-semibold text-[#617282] bg-[#F4F7FA]">
+                <tr className="border-b border-[#DCE4ED] text-xs font-semibold text-[#5A6B7C] bg-[#F1F5F9]">
                   <th className="py-3 px-4">Date</th>
                   <th className="py-3 px-4">Produit</th>
                   <th className="py-3 px-4">Type</th>
@@ -215,13 +215,13 @@ export const StockManagementView: React.FC<Props> = ({
                   <th className="py-3 px-4 text-right">Variation</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E1E8EF]">
+              <tbody className="divide-y divide-[#DCE4ED]">
                 {movements.map((m) => (
-                  <tr key={m.id} className="hover:bg-[#F4F7FA]">
-                    <td className="py-3 px-4 font-mono text-xs text-[#617282] whitespace-nowrap">
+                  <tr key={m.id} className="hover:bg-[#F1F5F9]">
+                    <td className="py-3 px-4 font-mono text-xs text-[#5A6B7C] whitespace-nowrap">
                       {m.createdAt}
                     </td>
-                    <td className="py-3 px-4 font-semibold text-[#172B3A]">{m.productName}</td>
+                    <td className="py-3 px-4 font-semibold text-[#0F2336]">{m.productName}</td>
                     <td className="py-3 px-4">
                       <StatusBadge
                         tone={m.quantityDelta > 0 ? 'success' : 'neutral'}
@@ -235,10 +235,10 @@ export const StockManagementView: React.FC<Props> = ({
                         }
                       />
                     </td>
-                    <td className="py-3 px-4 text-xs text-[#617282]">{m.reason}</td>
+                    <td className="py-3 px-4 text-xs text-[#5A6B7C]">{m.reason}</td>
                     <td
                       className="py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap"
-                      style={{ color: m.quantityDelta > 0 ? '#218653' : '#172B3A' }}
+                      style={{ color: m.quantityDelta > 0 ? '#16794B' : '#0F2336' }}
                     >
                       {m.quantityDelta > 0 ? `+${m.quantityDelta}` : m.quantityDelta}
                     </td>

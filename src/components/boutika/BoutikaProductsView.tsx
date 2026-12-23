@@ -134,27 +134,27 @@ export const BoutikaProductsView: React.FC<Props> = ({
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#617282] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#5A6B7C] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Rechercher un produit par nom ou identifiant…"
-            className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#E1E8EF] bg-white text-[#172B3A] placeholder:text-[#617282] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+            className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] placeholder:text-[#5A6B7C] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
           />
         </div>
 
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl shadow-xs whitespace-nowrap transition-colors"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] rounded-xl shadow-xs whitespace-nowrap transition-colors"
         >
           <Plus className="w-4 h-4" />
           <span>Ajouter un produit</span>
         </button>
       </div>
 
-      <div className="flex items-center gap-1 p-1 bg-white border border-[#E1E8EF] rounded-xl overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 bg-white border border-[#DCE4ED] rounded-xl overflow-x-auto">
         {categories.map((cat) => (
           <button
             key={cat}
@@ -162,8 +162,8 @@ export const BoutikaProductsView: React.FC<Props> = ({
             onClick={() => setCategoryFilter(cat)}
             className={`px-3.5 py-2 min-h-[40px] text-xs font-semibold rounded-lg whitespace-nowrap shrink-0 transition-colors ${
               categoryFilter === cat
-                ? 'bg-[#17324D] text-white shadow-xs'
-                : 'text-[#617282] hover:text-[#17324D] hover:bg-[#F4F7FA]'
+                ? 'bg-[#0B1F33] text-white shadow-xs'
+                : 'text-[#5A6B7C] hover:text-[#0B1F33] hover:bg-[#F1F5F9]'
             }`}
           >
             {cat}
@@ -172,10 +172,10 @@ export const BoutikaProductsView: React.FC<Props> = ({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-[#E1E8EF] bg-white p-8 text-center space-y-2">
-          <Package className="w-8 h-8 text-[#617282] mx-auto" />
-          <p className="text-sm font-semibold text-[#172B3A]">Aucun article trouvé</p>
-          <p className="text-xs text-[#617282]">
+        <div className="rounded-xl border border-[#DCE4ED] bg-white p-8 text-center space-y-2">
+          <Package className="w-8 h-8 text-[#5A6B7C] mx-auto" />
+          <p className="text-sm font-semibold text-[#0F2336]">Aucun article trouvé</p>
+          <p className="text-xs text-[#5A6B7C]">
             Essayez un autre mot-clé ou ajoutez un nouveau produit au catalogue.
           </p>
         </div>
@@ -188,10 +188,10 @@ export const BoutikaProductsView: React.FC<Props> = ({
             return (
               <div
                 key={p.id}
-                className="rounded-xl border border-[#E1E8EF] bg-white shadow-xs overflow-hidden flex flex-col justify-between"
+                className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden flex flex-col justify-between"
               >
                 <div>
-                  <div className="aspect-[16/10] bg-[#F4F7FA] relative overflow-hidden border-b border-[#E1E8EF]">
+                  <div className="aspect-[16/10] bg-[#F1F5F9] relative overflow-hidden border-b border-[#DCE4ED]">
                     {(() => {
                       const resolvedSrc = resolveBoutikaImageUrl(p.imageUrl);
                       const hasValidSrc = Boolean(resolvedSrc) && !failedImageIds[p.id];
@@ -210,9 +210,9 @@ export const BoutikaProductsView: React.FC<Props> = ({
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-[#617282] bg-[#F4F7FA]">
-                          <Package className="w-8 h-8 text-[#2864A5]/70" />
-                          <span className="text-xs font-medium text-[#617282] px-3 truncate max-w-full">
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-[#5A6B7C] bg-[#F1F5F9]">
+                          <Package className="w-8 h-8 text-[#1D5CA4]/70" />
+                          <span className="text-xs font-medium text-[#5A6B7C] px-3 truncate max-w-full">
                             {p.category || 'Produit'}
                           </span>
                         </div>
@@ -232,19 +232,19 @@ export const BoutikaProductsView: React.FC<Props> = ({
                   <div className="p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-xs text-[#617282] font-mono">
+                        <p className="text-xs text-[#5A6B7C] font-mono">
                           {p.id} · {p.category}
                         </p>
-                        <h3 className="text-base font-display font-bold text-[#172B3A] truncate">
+                        <h3 className="text-base font-display font-bold text-[#0F2336] truncate">
                           {p.name}
                         </h3>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="font-mono text-sm font-bold text-[#2864A5] tabular-nums block">
+                        <span className="font-mono text-sm font-bold text-[#1D5CA4] tabular-nums block">
                           {formatFCFA(p.sellingPrice)}
                         </span>
                         {typeof p.wholesalePrice === 'number' && p.wholesalePrice > 0 && (
-                          <span className="text-xs font-mono font-semibold text-[#087E83] tabular-nums block">
+                          <span className="text-xs font-mono font-semibold text-[#1D5CA4] tabular-nums block">
                             Gros : {formatFCFA(p.wholesalePrice)}
                             {typeof p.wholesaleMinQty === 'number' && p.wholesaleMinQty > 0
                               ? ` (≥${p.wholesaleMinQty})`
@@ -255,31 +255,31 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     </div>
 
                     {p.description && (
-                      <p className="text-xs text-[#617282] line-clamp-2">{p.description}</p>
+                      <p className="text-xs text-[#5A6B7C] line-clamp-2">{p.description}</p>
                     )}
 
-                    <div className="pt-2.5 border-t border-[#E1E8EF] grid grid-cols-3 gap-2 text-xs">
+                    <div className="pt-2.5 border-t border-[#DCE4ED] grid grid-cols-3 gap-2 text-xs">
                       <div>
-                        <p className="text-[#617282]">Achat</p>
-                        <p className="font-mono font-semibold tabular-nums text-[#172B3A]">
+                        <p className="text-[#5A6B7C]">Achat</p>
+                        <p className="font-mono font-semibold tabular-nums text-[#0F2336]">
                           {formatFCFA(p.costPrice)}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[#617282]">Marge</p>
+                        <p className="text-[#5A6B7C]">Marge</p>
                         <p
                           className="font-mono font-semibold tabular-nums"
-                          style={{ color: margin >= 0 ? '#218653' : '#C34242' }}
+                          style={{ color: margin >= 0 ? '#16794B' : '#B83737' }}
                         >
                           {margin >= 0 ? `+${formatFCFA(margin)}` : formatFCFA(margin)}
                         </p>
                       </div>
                       <div>
-                        <p className="text-[#617282]">Stock</p>
+                        <p className="text-[#5A6B7C]">Stock</p>
                         <p
                           className="font-mono font-semibold tabular-nums"
                           style={{
-                            color: isOut ? '#C34242' : isLow ? '#B7791F' : '#172B3A',
+                            color: isOut ? '#B83737' : isLow ? '#A67617' : '#0F2336',
                           }}
                         >
                           {p.quantity} u (seuil {p.alertThreshold})
@@ -289,13 +289,13 @@ export const BoutikaProductsView: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="px-4 py-3 bg-[#F4F7FA] border-t border-[#E1E8EF] flex items-center justify-between gap-2 text-xs">
-                  <span className="text-[#617282] font-mono">Ajouté le {p.createdAt}</span>
+                <div className="px-4 py-3 bg-[#F1F5F9] border-t border-[#DCE4ED] flex items-center justify-between gap-2 text-xs">
+                  <span className="text-[#5A6B7C] font-mono">Ajouté le {p.createdAt}</span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => openEdit(p)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] font-medium hover:border-[#2864A5] hover:text-[#2864A5] transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] font-medium hover:border-[#1D5CA4] hover:text-[#1D5CA4] transition-colors"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>Modifier</span>
@@ -310,7 +310,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
                             setConfirmDeleteId(null);
                           })
                         }
-                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg bg-[#C34242] text-white font-semibold disabled:opacity-75"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg bg-[#B83737] text-white font-semibold disabled:opacity-75"
                       >
                         {isPendingKey(`delete-${p.id}`) ? (
                           <>
@@ -325,7 +325,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(p.id)}
-                        className="p-2 min-w-[44px] min-h-[44px] rounded-lg text-[#617282] hover:text-[#C34242] hover:bg-[#FDF1F1] transition-colors inline-flex items-center justify-center"
+                        className="p-2 min-w-[44px] min-h-[44px] rounded-lg text-[#5A6B7C] hover:text-[#B83737] hover:bg-[#FDF1F1] transition-colors inline-flex items-center justify-center"
                         aria-label="Supprimer le produit"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -344,9 +344,9 @@ export const BoutikaProductsView: React.FC<Props> = ({
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(23, 50, 77, 0.58)' }}
         >
-          <div className="w-full max-w-lg rounded-xl bg-white border border-[#E1E8EF] shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#E1E8EF] pb-3">
-              <h2 className="text-lg font-display font-bold text-[#17324D]">
+          <div className="w-full max-w-lg rounded-xl bg-white border border-[#DCE4ED] shadow-xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#DCE4ED] pb-3">
+              <h2 className="text-lg font-display font-bold text-[#0B1F33]">
                 {editing ? 'Modifier le produit' : `Nouveau produit · ${boutique.name}`}
               </h2>
               <button
@@ -354,7 +354,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
                 disabled={isPendingKey('save-product')}
                 onClick={() => setModalOpen(false)}
                 aria-label="Fermer"
-                className="p-2 min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[#617282] hover:text-[#172B3A] hover:bg-[#F4F7FA] disabled:opacity-40"
+                className="p-2 min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-lg text-[#5A6B7C] hover:text-[#0F2336] hover:bg-[#F1F5F9] disabled:opacity-40"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -362,7 +362,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                   Nom du produit *
                 </label>
                 <input
@@ -370,42 +370,42 @@ export const BoutikaProductsView: React.FC<Props> = ({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                  className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                   Description
                 </label>
                 <textarea
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Catégorie
                   </label>
                   <input
                     type="text"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Photo (présélections)
                   </label>
                   <select
                     value={imageUrl}
                     onChange={(e) => setImageUrl(e.target.value)}
-                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                   >
                     <option value={IMG_PAGNE_WAX}>Pagne Wax</option>
                     <option value={IMG_SAC_ELEGANCE}>Sac Élégance</option>
@@ -417,7 +417,7 @@ export const BoutikaProductsView: React.FC<Props> = ({
 
               <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Prix d’achat ({boutique.currency})
                   </label>
                   <input
@@ -425,11 +425,11 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     min={0}
                     value={costPrice}
                     onChange={(e) => setCostPrice(e.target.value)}
-                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Prix détail ({boutique.currency})
                   </label>
                   <input
@@ -437,14 +437,14 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     min={0}
                     value={sellingPrice}
                     onChange={(e) => setSellingPrice(e.target.value)}
-                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Prix en gros (optionnel)
                   </label>
                   <input
@@ -453,11 +453,11 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     value={wholesalePrice}
                     onChange={(e) => setWholesalePrice(e.target.value)}
                     placeholder="Ex. 10500"
-                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Qté min. gros auto
                   </label>
                   <input
@@ -466,14 +466,14 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     value={wholesaleMinQty}
                     onChange={(e) => setWholesaleMinQty(e.target.value)}
                     placeholder="Ex. 5"
-                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Quantité disponible
                   </label>
                   <input
@@ -481,11 +481,11 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     min={0}
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
-                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#172B3A] mb-1.5">
+                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
                     Seuil d’alerte
                   </label>
                   <input
@@ -493,24 +493,24 @@ export const BoutikaProductsView: React.FC<Props> = ({
                     min={0}
                     value={alertThreshold}
                     onChange={(e) => setAlertThreshold(e.target.value)}
-                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#E1E8EF] bg-white text-[#172B3A] focus:outline-none focus:border-[#2864A5] focus:ring-2 focus:ring-[#2864A5]"
+                    className="w-full px-3.5 py-2.5 min-h-[44px] text-sm font-mono tabular-nums rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:border-[#1D5CA4] focus:ring-2 focus:ring-[#1D5CA4]"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#E1E8EF]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#DCE4ED]">
                 <button
                   type="button"
                   disabled={isPendingKey('save-product')}
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2.5 min-h-[44px] text-sm font-semibold border border-[#E1E8EF] text-[#172B3A] bg-white hover:bg-[#F4F7FA] rounded-lg disabled:opacity-50"
+                  className="px-4 py-2.5 min-h-[44px] text-sm font-semibold border border-[#DCE4ED] text-[#0F2336] bg-white hover:bg-[#F1F5F9] rounded-lg disabled:opacity-50"
                 >
                   Annuler
                 </button>
                 <button
                   type="submit"
                   disabled={isPendingKey('save-product')}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-75 rounded-lg"
                 >
                   {isPendingKey('save-product') ? (
                     <>
