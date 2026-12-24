@@ -436,24 +436,29 @@ export default defineConfig(() => {
       },
     },
     build: {
-      target: ['es2020', 'chrome88', 'safari14'],
+      target: ['es2018', 'chrome68', 'safari12'],
       cssTarget: 'chrome88',
       rolldownOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/')) {
+            const norm = id.replace(/\\/g, '/');
+            if (
+              norm.includes('/node_modules/react/') ||
+              norm.includes('/node_modules/react-dom/') ||
+              norm.includes('/node_modules/scheduler/')
+            ) {
               return 'react-vendor';
             }
-            if (id.includes('node_modules/@firebase/firestore')) {
+            if (norm.includes('/node_modules/@firebase/firestore')) {
               return 'firebase-firestore';
             }
-            if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
+            if (norm.includes('/node_modules/firebase/') || norm.includes('/node_modules/@firebase/')) {
               return 'firebase-core';
             }
-            if (id.includes('node_modules/lucide-react/')) {
+            if (norm.includes('/node_modules/lucide-react/')) {
               return 'lucide-vendor';
             }
-            if (id.includes('node_modules/@capacitor')) {
+            if (norm.includes('/node_modules/@capacitor')) {
               return 'capacitor-vendor';
             }
             return undefined;

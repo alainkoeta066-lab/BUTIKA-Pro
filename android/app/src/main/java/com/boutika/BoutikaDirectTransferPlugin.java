@@ -108,11 +108,18 @@ public class BoutikaDirectTransferPlugin extends Plugin {
 
     @Override
     public void load() {
-        Context ctx = getContext();
-        nsdManager = (NsdManager) ctx.getSystemService(Context.NSD_SERVICE);
-        p2pManager = (WifiP2pManager) ctx.getSystemService(Context.WIFI_P2P_SERVICE);
-        if (p2pManager != null) {
-            p2pChannel = p2pManager.initialize(ctx, Looper.getMainLooper(), null);
+        try {
+            Context ctx = getContext();
+            if (ctx == null) return;
+            nsdManager = (NsdManager) ctx.getSystemService(Context.NSD_SERVICE);
+            p2pManager = (WifiP2pManager) ctx.getSystemService(Context.WIFI_P2P_SERVICE);
+            if (p2pManager != null) {
+                p2pChannel = p2pManager.initialize(ctx, Looper.getMainLooper(), null);
+            }
+        } catch (Throwable ignored) {
+            nsdManager = null;
+            p2pManager = null;
+            p2pChannel = null;
         }
     }
 

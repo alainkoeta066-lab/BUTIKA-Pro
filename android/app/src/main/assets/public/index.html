@@ -18,16 +18,134 @@
     <meta name="apple-mobile-web-app-title" content="BOUTIKA-GESTION" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <script type="module" crossorigin src="/assets/index-EYBvkzc0.js"></script>
+    <script>
+      (function () {
+        if (typeof globalThis === 'undefined') {
+          try {
+            window.globalThis = window;
+          } catch (e) {}
+        }
+        if (typeof Object.hasOwn !== 'function') {
+          Object.hasOwn = function (obj, prop) {
+            return Object.prototype.hasOwnProperty.call(obj, prop);
+          };
+        }
+        if (typeof Promise === 'function' && typeof Promise.allSettled !== 'function') {
+          Promise.allSettled = function (promises) {
+            return Promise.all(
+              Array.prototype.slice.call(promises).map(function (p) {
+                return Promise.resolve(p).then(
+                  function (value) { return { status: 'fulfilled', value: value }; },
+                  function (reason) { return { status: 'rejected', reason: reason }; }
+                );
+              })
+            );
+          };
+        }
+        if (typeof String.prototype.replaceAll !== 'function') {
+          String.prototype.replaceAll = function (search, replacement) {
+            if (search instanceof RegExp) {
+              return this.replace(search, replacement);
+            }
+            return this.split(String(search)).join(String(replacement));
+          };
+        }
+
+        window.__BTK_APP_MOUNTED__ = false;
+        window.__BTK_BOOT_ERRORS__ = [];
+
+        function getChromeInfo() {
+          try {
+            var m = /Chrome\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent || '');
+            return m ? 'WebView Chrome ' + m[1] : (navigator.userAgent || 'navigateur inconnu').slice(0, 80);
+          } catch (e) {
+            return 'WebView';
+          }
+        }
+
+        function escapeHtml(str) {
+          return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        }
+
+        window.__BTK_SHOW_BOOT_ERROR__ = function (msg) {
+          if (window.__BTK_APP_MOUNTED__) return;
+          var root = document.getElementById('root');
+          if (!root) return;
+          var detail = msg || (window.__BTK_BOOT_ERRORS__.join(' | ')) || 'Le chargement de l’application a pris trop de temps.';
+          root.innerHTML =
+            '<div style="min-height:100vh;background:#F4F7FA;color:#172B3A;font-family:system-ui,-apple-system,sans-serif;padding:24px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">' +
+              '<div style="max-width:420px;width:100%;background:#FFFFFF;border:1px solid #DCE4ED;border-radius:14px;padding:20px;box-sizing:border-box;">' +
+                '<div style="font-size:17px;font-weight:700;color:#17324D;margin-bottom:8px;">BOUTIKA-GESTION — Chargement interrompu</div>' +
+                '<div style="font-size:13px;line-height:1.5;color:#5A6B7C;margin-bottom:12px;">' +
+                  'L’application n’a pas pu démarrer sur cet appareil. Si votre téléphone est ancien, mettez à jour <b>Android System WebView</b> depuis le Play Store puis réessayez.' +
+                '</div>' +
+                '<div style="font-size:11px;line-height:1.4;background:#F7F9FC;border:1px solid #DCE4ED;border-radius:8px;padding:10px;color:#172B3A;word-break:break-word;margin-bottom:14px;">' +
+                  escapeHtml(detail) + '<br><span style="color:#5A6B7C;">' + escapeHtml(getChromeInfo()) + '</span>' +
+                '</div>' +
+                '<button type="button" onclick="window.location.reload()" style="width:100%;min-height:44px;background:#17324D;color:#FFFFFF;border:0;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">Recharger l’application</button>' +
+              '</div>' +
+            '</div>';
+        };
+
+        window.addEventListener('error', function (ev) {
+          var text = '';
+          if (ev && ev.message) {
+            text = ev.message + (ev.filename ? ' (' + ev.filename.split('/').pop() + ':' + (ev.lineno || 0) + ')' : '');
+          } else if (ev && ev.target && (ev.target.src || ev.target.href)) {
+            text = 'Impossible de charger : ' + (ev.target.src || ev.target.href);
+          }
+          if (text) {
+            window.__BTK_BOOT_ERRORS__.push(text);
+          }
+          if (!window.__BTK_APP_MOUNTED__) {
+            setTimeout(function () {
+              if (!window.__BTK_APP_MOUNTED__) {
+                window.__BTK_SHOW_BOOT_ERROR__(text);
+              }
+            }, 600);
+          }
+        }, true);
+
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (window.__BTK_APP_MOUNTED__) return;
+          var r = ev && ev.reason;
+          var text = r && r.message ? r.message : String(r || '');
+          if (text) {
+            window.__BTK_BOOT_ERRORS__.push(text);
+            setTimeout(function () {
+              if (!window.__BTK_APP_MOUNTED__) {
+                window.__BTK_SHOW_BOOT_ERROR__(text);
+              }
+            }, 600);
+          }
+        });
+
+        setTimeout(function () {
+          if (!window.__BTK_APP_MOUNTED__) {
+            window.__BTK_SHOW_BOOT_ERROR__(window.__BTK_BOOT_ERRORS__[0] || 'Délai de démarrage dépassé (module JS non exécuté ou WebView incompatible).');
+          }
+        }, 10000);
+      })();
+    </script>
+    <script type="module" crossorigin src="/assets/index-CHodlBFp.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BLXQ4ufn.js">
-    <link rel="modulepreload" crossorigin href="/assets/capacitor-vendor-CxTkK19e.js">
-    <link rel="modulepreload" crossorigin href="/assets/lucide-vendor-BOonrMz2.js">
-    <link rel="modulepreload" crossorigin href="/assets/react-vendor-DuRX0fBE.js">
-    <link rel="modulepreload" crossorigin href="/assets/firebase-core-CJPet-pG.js">
-    <link rel="modulepreload" crossorigin href="/assets/bilan-DRYppNjK.js">
+    <link rel="modulepreload" crossorigin href="/assets/capacitor-vendor-D96xGTQ6.js">
+    <link rel="modulepreload" crossorigin href="/assets/lucide-vendor-vldt3HkY.js">
+    <link rel="modulepreload" crossorigin href="/assets/react-vendor-D4d2uTdk.js">
+    <link rel="modulepreload" crossorigin href="/assets/firebase-core-l29zsrY9.js">
+    <link rel="modulepreload" crossorigin href="/assets/bilan-Ddz39Yag.js">
     <link rel="stylesheet" crossorigin href="/assets/index-SKRgbrgn.css">
   <link rel="manifest" href="/manifest.webmanifest"></head>
   <body class="bg-[#F4F7FA] text-[#172B3A] antialiased selection:bg-[#2864A5] selection:text-white">
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100vh;background:#17324D;color:#FFFFFF;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:24px;box-sizing:border-box;text-align:center;">
+        <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em;margin-bottom:8px;">BOUTIKA<span style="color:#DFBE6D;"> AI</span></div>
+        <div style="font-size:13px;color:#CBD5E1;">Chargement de votre boutique…</div>
+      </div>
+    </div>
   </body>
 </html>
