@@ -20,7 +20,6 @@ import android.net.wifi.p2p.WifiP2pDevice;
 import android.net.wifi.p2p.WifiP2pDeviceList;
 import android.net.wifi.p2p.WifiP2pInfo;
 import android.net.wifi.p2p.WifiP2pManager;
-import android.net.wifi.p2p.WpsInfo;
 import android.os.Build;
 import android.os.Looper;
 import android.os.StatFs;
@@ -481,7 +480,6 @@ public class BoutikaDirectTransferPlugin extends Plugin {
 
             WifiP2pConfig config = new WifiP2pConfig();
             config.deviceAddress = deviceAddress;
-            config.wps.setup = WpsInfo.PBC;
             p2pManager.connect(p2pChannel, config, new WifiP2pManager.ActionListener() {
                 @Override
                 public void onSuccess() {
