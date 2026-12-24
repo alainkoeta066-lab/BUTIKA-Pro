@@ -42,4 +42,24 @@ describe('Visibilité des boutiques dans la console administrateur', () => {
     expect(adminViewText).toContain('mode local (téléphone/PIN stocké sur l’appareil)');
     expect(adminViewText).toContain('identité vérifiable');
   });
+
+  it('permet de distinguer les formules standard, promotionnelles et personnalisées', () => {
+    const typesText = readFileSync(resolve(process.cwd(), 'src/types/boutika.ts'), 'utf8');
+    expect(typesText).toContain("export type SubscriptionPlanKind = 'standard' | 'promotion' | 'custom'");
+    expect(typesText).toContain('originalPriceFCFA?: number');
+    expect(adminViewText).toContain('Nature de l\'offre');
+    expect(adminViewText).toContain("kind: newPlanDraft.kind");
+    expect(adminViewText).toContain('originalPriceFCFA: originalPrice');
+  });
+
+  it('exige un tarif de référence supérieur au tarif réduit pour une promotion', () => {
+    expect(adminViewText).toContain('originalPrice <= Math.round(Number(newPlanDraft.priceFCFA)');
+    expect(adminViewText).toContain('tarif de référence doit être supérieur au prix promotionnel');
+    expect(adminViewText).toContain('doit avoir un tarif de référence supérieur au tarif réduit');
+  });
+
+  it('conserve la catégorie promotionnelle et son tarif de référence lors de la sauvegarde', () => {
+    expect(adminViewText).toContain('const kind = p.kind ?? (isBuiltInPlanId(p.id) ? \'standard\' : \'custom\')');
+    expect(adminViewText).toContain('originalPriceFCFA: Math.max(0, Math.round(Number(originalPriceFCFA) || 0))');
+  });
 });
