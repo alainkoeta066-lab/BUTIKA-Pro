@@ -362,9 +362,1444 @@ service cloud.firestore {
         && data.totalSpent is number && data.totalSpent >= 0
         && data.ordersCount is number && data.ordersCount >= 0
         && (!('creditBalance' in data) || (data.creditBalance is number && data.creditBalance >= 0))
-        && data.lastVisit is string && data.lastVisit.size() <= 32
+        && data.lastVisit is string && data.lastVisit.size() <= 24
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'label',
+          'category', 'amount', 'date', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'label',
+          'category', 'amount', 'date', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.amount is number && data.amount >= 0
+        && data.date is string && data.date.size() <= 24
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMemory(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'category', 'title',
+          'content', 'sourceLabel', 'confidence', 'archived',
+          'createdAtStr', 'updatedAtStr', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'category', 'title',
+          'content', 'sourceLabel', 'confidence', 'archived',
+          'createdAtStr', 'updatedAtStr', 'documentMeta', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.category in ['preferences', 'conversational', 'documentary']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.sourceLabel is string && data.sourceLabel.size() <= 120
+        && data.confidence in ['Confirmé par le commerçant', 'Document importé']
+        && data.archived is bool
+        && data.createdAtStr is string && data.createdAtStr.size() <= 24
+        && data.updatedAtStr is string && data.updatedAtStr.size() <= 24
+        && (!('documentMeta' in data) || data.documentMeta is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriptionPayment(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'date', 'planName',
+          'amountFCFA', 'provider', 'reference', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'date', 'planId', 'planName',
+          'amountFCFA', 'provider', 'reference', 'status', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.date is string && data.date.size() <= 24
+        && (!('planId' in data) || isValidPlanId(data.planId))
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && data.amountFCFA is number && data.amountFCFA >= 0
+        && isProviderBF(data.provider)
+        && data.reference is string && data.reference.size() >= 2 && data.reference.size() <= 80
+        && data.status in ['Confirmé (Démo)', 'Confirmé', 'En attente', 'Échoué']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminPayment(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'boutiqueName', 'ownerName',
+          'planName', 'amountFCFA', 'provider', 'reference', 'date',
+          'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'paymentId', 'ownerUid', 'boutiqueName', 'ownerName',
+          'planId', 'planName', 'amountFCFA', 'provider', 'reference', 'date',
+          'status', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && (!('paymentId' in data) || (isValidId(data.paymentId) && data.paymentId.size() <= 80))
+        && isValidId(data.ownerUid)
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && (!('planId' in data) || isValidPlanId(data.planId))
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && data.amountFCFA is number && data.amountFCFA >= 0
+        && isProviderBF(data.provider)
+        && data.reference is string && data.reference.size() >= 2 && data.reference.size() <= 80
+        && data.date is string && data.date.size() <= 24
+        && data.status in ['Confirmé (Démo)', 'Confirmé', 'En attente', 'Suspendu', 'Refusé']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUnsupportedQuestion(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'boutiqueName', 'ownerUid',
+          'text', 'createdAtLabel', 'closestSamples', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'boutiqueName', 'ownerUid',
+          'text', 'createdAtLabel', 'closestSamples', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && isValidId(data.ownerUid)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAtLabel is string && data.createdAtLabel.size() <= 32
+        && data.closestSamples is list && data.closestSamples.size() <= 3
+        && (data.closestSamples.size() == 0 || data.closestSamples[0] is string)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPlatformEvent(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'boutiqueName', 'type', 'severity',
+          'actorRole', 'actorMasked', 'message', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'boutiqueName', 'ownerUid', 'type', 'severity',
+          'actorRole', 'actorMasked', 'message', 'detail', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && data.type in [
+          'shop_created', 'login_success', 'login_failed', 'unauthorized_admin_attempt',
+          'settings_changed', 'pin_changed', 'sync_error', 'quota_alert',
+          'shop_status_changed', 'subscription_updated', 'rule_anomaly', 'admin_console_accessed'
+        ]
+        && data.severity in ['info', 'warning', 'critical']
+        && data.actorRole in ['platform_owner', 'merchant', 'employee', 'unauthenticated']
+        && data.actorMasked is string && data.actorMasked.size() >= 1 && data.actorMasked.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 280
+        && (!('detail' in data) || (data.detail is string && data.detail.size() <= 350))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminAlert(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'boutiqueName', 'code', 'category',
+          'severity', 'title', 'detail', 'recommendedAction',
+          'status', 'internalNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'boutiqueName', 'code', 'category',
+          'severity', 'title', 'detail', 'recommendedAction',
+          'status', 'internalNote', 'updatedByMasked', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 120
+        && isValidId(data.boutiqueId)
+        && data.boutiqueName is string && data.boutiqueName.size() <= 120
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.severity in ['critical', 'high', 'medium', 'low']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.detail is string && data.detail.size() <= 400
+        && data.recommendedAction is string && data.recommendedAction.size() <= 300
+        && data.status in ['nouvelle', 'en_examen', 'resolue', 'classee']
+        && data.internalNote is string && data.internalNote.size() <= 500
+        && (!('updatedByMasked' in data) || (data.updatedByMasked is string && data.updatedByMasked.size() <= 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll(['id', 'action', 'actorUid', 'actorEmailMasked', 'detail', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'action', 'actorUid', 'actorEmailMasked',
+          'targetBoutiqueId', 'targetAlertId', 'reason', 'detail', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && data.action in [
+          'admin_console_opened', 'admin_shop_inspected', 'admin_shop_status_changed',
+          'admin_alert_updated', 'admin_shop_note_saved', 'admin_platform_config_updated',
+          'admin_payment_reviewed', 'admin_passcode_updated', 'admin_access_denied',
+          'admin_payment_settings_updated', 'admin_trial_approved', 'admin_trial_rejected',
+          'admin_trial_info_requested', 'admin_payment_requested_check', 'admin_payment_confirmed',
+          'admin_payment_rejected', 'admin_merchant_duplicate_flagged',
+          'admin_merchant_phone_changed', 'admin_merchant_status_changed'
+        ]
+        && isValidId(data.actorUid)
+        && data.actorEmailMasked is string && data.actorEmailMasked.size() >= 1 && data.actorEmailMasked.size() <= 120
+        && (!('targetBoutiqueId' in data) || isValidId(data.targetBoutiqueId))
+        && (!('targetAlertId' in data) || isValidId(data.targetAlertId))
+        && (!('reason' in data) || (data.reason is string && data.reason.size() <= 300))
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPaymentSettings(data) {
+      return data.keys().hasAll([
+          'id', 'orangeMoney', 'moovMoney', 'instructions',
+          'paymentSystemEnabled', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orangeMoney', 'moovMoney', 'instructions',
+          'paymentSystemEnabled', 'updatedByUid', 'updatedAt'
+        ])
+        && data.id in ['current', 'public']
+        && isValidOperatorConfig(data.orangeMoney)
+        && isValidOperatorConfig(data.moovMoney)
+        && data.instructions is string && data.instructions.size() <= 500
+        && data.paymentSystemEnabled is bool
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentSettingsHistory(data) {
+      return data.keys().hasAll([
+          'id', 'orangeMoney', 'moovMoney', 'paymentSystemEnabled',
+          'changeSummary', 'changedByUid', 'changedByEmailMasked', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'orangeMoney', 'moovMoney', 'paymentSystemEnabled',
+          'changeSummary', 'changedByUid', 'changedByEmailMasked', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidOperatorConfig(data.orangeMoney)
+        && isValidOperatorConfig(data.moovMoney)
+        && data.paymentSystemEnabled is bool
+        && data.changeSummary is string && data.changeSummary.size() >= 1 && data.changeSummary.size() <= 300
+        && isValidId(data.changedByUid)
+        && data.changedByEmailMasked is string && data.changedByEmailMasked.size() >= 1 && data.changedByEmailMasked.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMerchant(data) {
+      return data.keys().hasAll([
+          'merchantId', 'phoneE164', 'phoneDisplay', 'ownerName', 'city',
+          'primaryBoutiqueId', 'primaryBoutiqueName', 'accessStatus',
+          'hasUsedFreeTrial', 'duplicateFlagged', 'firstRegisteredAt',
+          'phoneChangedCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'merchantId', 'ownerUid', 'localAccountId', 'phoneE164', 'phoneDisplay',
+          'ownerName', 'city', 'primaryBoutiqueId', 'primaryBoutiqueName',
+          'accessStatus', 'hasUsedFreeTrial', 'trialId', 'duplicateFlagged',
+          'duplicateMatchedMerchantId', 'firstRegisteredAt', 'phoneChangedCount',
+          'lastDecisionNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidMerchantIdFormat(data.merchantId)
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && (!('localAccountId' in data) || (data.localAccountId is string && data.localAccountId.size() <= 80))
+        && data.phoneE164 is string && data.phoneE164.size() >= 8 && data.phoneE164.size() <= 20
+        && data.phoneDisplay is string && data.phoneDisplay.size() >= 8 && data.phoneDisplay.size() <= 32
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && isValidId(data.primaryBoutiqueId) && data.primaryBoutiqueId.size() <= 80
+        && data.primaryBoutiqueName is string && data.primaryBoutiqueName.size() >= 1 && data.primaryBoutiqueName.size() <= 120
+        && isValidAccessStatus(data.accessStatus)
+        && data.hasUsedFreeTrial is bool
+        && (!('trialId' in data) || (isValidId(data.trialId) && data.trialId.size() <= 64))
+        && data.duplicateFlagged is bool
+        && (!('duplicateMatchedMerchantId' in data) || (data.duplicateMatchedMerchantId is string && data.duplicateMatchedMerchantId.size() <= 40))
+        && data.firstRegisteredAt is string && data.firstRegisteredAt.size() <= 32
+        && data.phoneChangedCount is number && data.phoneChangedCount >= 0 && data.phoneChangedCount <= 100
+        && (!('lastDecisionNote' in data) || (data.lastDecisionNote is string && data.lastDecisionNote.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMerchantTrial(data) {
+      return data.keys().hasAll([
+          'trialId', 'merchantId', 'boutiqueId', 'status', 'requestedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'trialId', 'merchantId', 'boutiqueId', 'ownerUid', 'status', 'requestedAt',
+          'approvedByUid', 'approvedByEmailMasked', 'trialStartedAt', 'trialExpiresAt',
+          'decisionNote', 'updatedAt'
+        ])
+        && isValidId(data.trialId) && data.trialId.size() <= 64 && data.trialId.matches('^TRL-[A-Z0-9_\\-]+$')
+        && isValidMerchantIdFormat(data.merchantId)
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && data.status in ['EN_ATTENTE', 'ACTIF', 'EXPIRE', 'REFUSE', 'INFO_DEMANDEE']
+        && data.requestedAt is timestamp
+        && (!('approvedByUid' in data) || isValidId(data.approvedByUid))
+        && (!('approvedByEmailMasked' in data) || (data.approvedByEmailMasked is string && data.approvedByEmailMasked.size() <= 120))
+        && (!('trialStartedAt' in data) || data.trialStartedAt is timestamp)
+        && (!('trialExpiresAt' in data) || data.trialExpiresAt is timestamp)
+        && (!('decisionNote' in data) || (data.decisionNote is string && data.decisionNote.size() <= 400))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBillingSubscription(data) {
+      return data.keys().hasAll([
+          'subscriptionId', 'merchantId', 'boutiqueId', 'planId', 'planName',
+          'status', 'startDate', 'expirationDate', 'activatedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'subscriptionId', 'merchantId', 'boutiqueId', 'ownerUid', 'planId',
+          'planName', 'sourceRequestId', 'sourceTrialId', 'status',
+          'startDate', 'expirationDate', 'activatedByUid', 'createdAt'
+        ])
+        && isValidSubscriptionHistoryIdFormat(data.subscriptionId)
+        && isValidMerchantIdFormat(data.merchantId)
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && isValidPlanId(data.planId)
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && (!('sourceRequestId' in data) || (data.sourceRequestId is string && data.sourceRequestId.size() <= 40))
+        && (!('sourceTrialId' in data) || (data.sourceTrialId is string && data.sourceTrialId.size() <= 64))
+        && data.status in ['ACTIF', 'EXPIRE', 'SUSPENDU']
+        && data.startDate is string && data.startDate.size() >= 10 && data.startDate.size() <= 32
+        && data.expirationDate is string && data.expirationDate.size() >= 10 && data.expirationDate.size() <= 32
+        && isValidId(data.activatedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPaymentRequest(data) {
+      return data.keys().hasAll([
+          'requestId', 'merchantId', 'boutiqueId', 'boutiqueName',
+          'merchantPhoneE164', 'merchantPhoneDisplay', 'planId', 'planName',
+          'expectedAmountFCFA', 'declaredAmountFCFA', 'provider',
+          'transactionReference', 'normalizedReference', 'declaredPaymentDate',
+          'status', 'idempotencyKey', 'source', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'requestId', 'merchantId', 'boutiqueId', 'boutiqueName', 'ownerUid',
+          'merchantPhoneE164', 'merchantPhoneDisplay', 'planId', 'planName',
+          'expectedAmountFCFA', 'declaredAmountFCFA', 'provider',
+          'transactionReference', 'normalizedReference', 'declaredPaymentDate',
+          'status', 'idempotencyKey', 'source', 'reviewedByUid',
+          'reviewedByEmailMasked', 'reviewedAt', 'validatedAmountFCFA',
+          'decisionNote', 'createdAt', 'updatedAt'
+        ])
+        && isValidPaymentRequestIdFormat(data.requestId)
+        && isValidMerchantIdFormat(data.merchantId)
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && data.merchantPhoneE164 is string && data.merchantPhoneE164.size() >= 8 && data.merchantPhoneE164.size() <= 20
+        && data.merchantPhoneDisplay is string && data.merchantPhoneDisplay.size() >= 8 && data.merchantPhoneDisplay.size() <= 32
+        && isValidPlanId(data.planId)
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && data.expectedAmountFCFA is number && data.expectedAmountFCFA > 0 && data.expectedAmountFCFA <= 10000000
+        && data.declaredAmountFCFA is number && data.declaredAmountFCFA > 0 && data.declaredAmountFCFA <= 10000000
+        && data.provider in ['Orange Money', 'Moov Money']
+        && data.transactionReference is string && data.transactionReference.size() >= 4 && data.transactionReference.size() <= 64
+        && data.normalizedReference is string && data.normalizedReference.size() >= 4 && data.normalizedReference.size() <= 64
+        && data.declaredPaymentDate is string && data.declaredPaymentDate.size() >= 8 && data.declaredPaymentDate.size() <= 32
+        && data.status in ['EN_ATTENTE', 'EN_VERIFICATION', 'CONFIRME', 'REFUSE']
+        && data.idempotencyKey is string && data.idempotencyKey.size() >= 8 && data.idempotencyKey.size() <= 128
+        && data.source in ['merchant_declaration', 'admin_sms_import', 'api_webhook']
+        && (!('reviewedByUid' in data) || isValidId(data.reviewedByUid))
+        && (!('reviewedByEmailMasked' in data) || (data.reviewedByEmailMasked is string && data.reviewedByEmailMasked.size() <= 120))
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp)
+        && (!('validatedAmountFCFA' in data) || (data.validatedAmountFCFA is number && data.validatedAmountFCFA > 0 && data.validatedAmountFCFA <= 10000000))
+        && (!('decisionNote' in data) || (data.decisionNote is string && data.decisionNote.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentTransaction(data) {
+      return data.keys().hasAll([
+          'transactionId', 'requestId', 'merchantId', 'boutiqueId', 'boutiqueName',
+          'planId', 'planName', 'provider', 'normalizedReference',
+          'validatedAmountFCFA', 'validatedByUid', 'validatedByEmailMasked',
+          'validatedAt', 'newExpirationDate', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'transactionId', 'requestId', 'merchantId', 'boutiqueId', 'boutiqueName',
+          'ownerUid', 'planId', 'planName', 'provider', 'normalizedReference',
+          'validatedAmountFCFA', 'validatedByUid', 'validatedByEmailMasked',
+          'validatedAt', 'previousExpirationDate', 'newExpirationDate', 'createdAt'
+        ])
+        && isValidTransactionIdFormat(data.transactionId)
+        && isValidPaymentRequestIdFormat(data.requestId)
+        && isValidMerchantIdFormat(data.merchantId)
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && (!('ownerUid' in data) || isValidId(data.ownerUid))
+        && isValidPlanId(data.planId)
+        && data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 80
+        && data.provider in ['Orange Money', 'Moov Money']
+        && data.normalizedReference is string && data.normalizedReference.size() >= 4 && data.normalizedReference.size() <= 64
+        && data.validatedAmountFCFA is number && data.validatedAmountFCFA > 0 && data.validatedAmountFCFA <= 10000000
+        && isValidId(data.validatedByUid)
+        && data.validatedByEmailMasked is string && data.validatedByEmailMasked.size() >= 1 && data.validatedByEmailMasked.size() <= 120
+        && data.validatedAt is timestamp
+        && (!('previousExpirationDate' in data) || (data.previousExpirationDate is string && data.previousExpirationDate.size() <= 32))
+        && data.newExpirationDate is string && data.newExpirationDate.size() >= 10 && data.newExpirationDate.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPaymentReferenceLock(data) {
+      return data.keys().hasAll([
+          'refKey', 'requestId', 'transactionId', 'provider', 'lockedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'refKey', 'requestId', 'transactionId', 'provider', 'lockedByUid', 'createdAt'
+        ])
+        && isValidId(data.refKey) && data.refKey.size() >= 6 && data.refKey.size() <= 128
+        && isValidPaymentRequestIdFormat(data.requestId)
+        && isValidTransactionIdFormat(data.transactionId)
+        && data.provider in ['Orange Money', 'Moov Money']
+        && isValidId(data.lockedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBoutiqueAdminMeta(data) {
+      return data.keys().hasAll(['boutiqueId', 'internalNote', 'updatedAt', 'updatedByUid'])
+        && data.keys().hasOnly([
+          'boutiqueId', 'internalNote', 'authorizedUsersCount',
+          'lastActivityAt', 'lastSyncStatus', 'lastStatusReason', 'updatedAt', 'updatedByUid'
+        ])
+        && isValidId(data.boutiqueId)
+        && data.internalNote is string && data.internalNote.size() <= 800
+        && (!('authorizedUsersCount' in data) || (data.authorizedUsersCount is number && data.authorizedUsersCount >= 0))
+        && (!('lastActivityAt' in data) || (data.lastActivityAt is string && data.lastActivityAt.size() <= 40))
+        && (!('lastSyncStatus' in data) || data.lastSyncStatus in ['ok', 'degraded', 'offline'])
+        && (!('lastStatusReason' in data) || (data.lastStatusReason is string && data.lastStatusReason.size() <= 300))
+        && data.updatedAt is timestamp
+        && isValidId(data.updatedByUid);
+    }
+
+    function isValidSupportThread(data) {
+      return data.keys().hasAll([
+          'boutiqueId', 'boutiqueName', 'ownerUid', 'ownerName',
+          'lastMessagePreview', 'lastSenderRole', 'lastMessageAtStr',
+          'unreadByAdmin', 'unreadByMerchant', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'boutiqueId', 'boutiqueName', 'ownerUid', 'ownerName',
+          'lastMessagePreview', 'lastSenderRole', 'lastMessageAtStr',
+          'unreadByAdmin', 'unreadByMerchant', 'updatedAt'
+        ])
+        && isValidId(data.boutiqueId) && data.boutiqueId.size() <= 80
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && isValidId(data.ownerUid)
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 200
+        && data.lastSenderRole in ['admin', 'merchant']
+        && data.lastMessageAtStr is string && data.lastMessageAtStr.size() <= 32
+        && data.unreadByAdmin is number && data.unreadByAdmin >= 0 && data.unreadByAdmin <= 999
+        && data.unreadByMerchant is number && data.unreadByMerchant >= 0 && data.unreadByMerchant <= 999
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data) {
+      return data.keys().hasAll([
+          'id', 'boutiqueId', 'ownerUid', 'senderRole',
+          'senderUid', 'senderLabel', 'body', 'topic',
+          'createdAtStr', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'boutiqueId', 'ownerUid', 'senderRole',
+          'senderUid', 'senderLabel', 'body', 'topic',
+          'createdAtStr', 'createdAt'
+        ])
+        && isValidId(data.id) && data.id.size() <= 80
+        && isValidId(data.boutiqueId)
+        && isValidId(data.ownerUid)
+        && data.senderRole in ['admin', 'merchant']
+        && isValidId(data.senderUid)
+        && data.senderLabel is string && data.senderLabel.size() >= 1 && data.senderLabel.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 1500
+        && data.topic in ['general', 'trial_limit', 'payment', 'bug', 'subscription']
+        && data.createdAtStr is string && data.createdAtStr.size() <= 32
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collections & Master Gate Rules
+    // =========================================================================
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(uid)
+        && isSuperAdmin()
+        && isValidAdminUser(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(uid)
+        && isSuperAdmin()
+        && isValidAdminUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(uid) && isSuperAdmin();
+    }
+
+    match /platformConfig/{configId} {
+      allow get: if configId == 'public' || (isValidId(configId) && isVerifiedSignedIn());
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(configId)
+        && isAdmin()
+        && (
+          (configId == 'public' && isValidPublicPlatformConfig(incoming()))
+          || (configId != 'public' && isValidPlatformConfig(incoming()))
+        )
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /appReleases/{releaseId} {
+      allow get: if releaseId == 'latest';
+      allow list: if isSuperAdmin();
+      allow create, update: if releaseId == 'latest'
+        && isAdmin()
+        && isValidAppRelease(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /adminPayments/{txId} {
+      allow get: if isValidId(txId) && isVerifiedSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(txId)
+        && isVerifiedSignedIn()
+        && isValidAdminPayment(incoming())
+        && incoming().id == txId
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'En attente'
+        && existsAfter(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId))
+        && getAfter(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId)).data.ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(txId)
+        && isAdmin()
+        && isValidAdminPayment(incoming())
+        && !(existing().status in ['Confirmé', 'Refusé'])
+        && incoming().id == existing().id
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    match /unsupportedQuestions/{entryId} {
+      allow get: if isValidId(entryId) && isVerifiedSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(entryId)
+        && isVerifiedSignedIn()
+        && isValidUnsupportedQuestion(incoming())
+        && incoming().id == entryId
+        && incoming().ownerUid == request.auth.uid
+        && exists(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId))
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(entryId) && isAdmin();
+    }
+
+    match /platformEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(eventId)
+        && isVerifiedSignedIn()
+        && isValidPlatformEvent(incoming())
+        && incoming().id == eventId
+        && (
+          isAdmin()
+          || (
+            incoming().actorRole != 'platform_owner'
+            && incoming().type in [
+              'shop_created', 'login_success', 'login_failed', 'unauthorized_admin_attempt',
+              'settings_changed', 'pin_changed', 'sync_error', 'quota_alert'
+            ]
+            && (!('ownerUid' in incoming()) || incoming().ownerUid == request.auth.uid)
+            && (incoming().boutiqueId == 'platform' || isBoutiqueOwner(incoming().boutiqueId))
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    match /adminAlerts/{alertId} {
+      allow get: if isValidId(alertId) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(alertId)
+        && isAdmin()
+        && isValidAdminAlert(incoming())
+        && incoming().id == alertId;
+      allow delete: if false;
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(logId)
+        && isAdmin()
+        && isValidAdminAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actorUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    match /boutiqueAdminMeta/{boutiqueId} {
+      allow get: if isValidId(boutiqueId) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(boutiqueId)
+        && isAdmin()
+        && isValidBoutiqueAdminMeta(incoming())
+        && incoming().boutiqueId == boutiqueId
+        && incoming().updatedByUid == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /supportThreads/{boutiqueId} {
+      allow get: if isValidId(boutiqueId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+      allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(boutiqueId)
+        && isValidSupportThread(incoming())
+        && incoming().boutiqueId == boutiqueId
+        && exists(/databases/$(database)/documents/boutiques/$(boutiqueId))
+        && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isBoutiqueOwner(boutiqueId)
+            && isSupportOpenUtc()
+            && incoming().lastSenderRole == 'merchant'
+            && incoming().unreadByAdmin >= 1
+            && incoming().unreadByMerchant == 0
+          )
+          || (
+            isAdmin()
+            && incoming().lastSenderRole == 'admin'
+            && incoming().unreadByMerchant >= 1
+            && incoming().unreadByAdmin == 0
+          )
+        );
+      allow update: if isValidId(boutiqueId)
+        && isValidSupportThread(incoming())
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isBoutiqueOwner(boutiqueId)
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['unreadByMerchant', 'updatedAt'])
+                && incoming().unreadByMerchant == 0
+              )
+              || (
+                isSupportOpenUtc()
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'boutiqueName', 'ownerName', 'lastMessagePreview', 'lastSenderRole',
+                  'lastMessageAtStr', 'unreadByAdmin', 'unreadByMerchant', 'updatedAt'
+                ])
+                && incoming().lastSenderRole == 'merchant'
+                && incoming().unreadByAdmin >= 1
+              )
+            )
+          )
+          || (
+            isAdmin()
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['unreadByAdmin', 'updatedAt'])
+                && incoming().unreadByAdmin == 0
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'boutiqueName', 'ownerName', 'lastMessagePreview', 'lastSenderRole',
+                  'lastMessageAtStr', 'unreadByAdmin', 'unreadByMerchant', 'updatedAt'
+                ])
+                && incoming().lastSenderRole == 'admin'
+                && incoming().unreadByMerchant >= 1
+              )
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /boutiques/{boutiqueId} {
+      allow get: if isValidId(boutiqueId) && isVerifiedSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(boutiqueId)
+        && isVerifiedSignedIn()
+        && isValidBoutique(incoming())
+        && incoming().boutiqueId == boutiqueId
+        && incoming().ownerUid == request.auth.uid
+        && (
+          isAdmin()
+          || (
+            isValidPlanId(incoming().planId)
+            && incoming().subscriptionStatus == 'En attente de paiement'
+            && (!('accessStatus' in incoming()) || incoming().accessStatus in ['INSCRIPTION_EN_ATTENTE', 'ESSAI_EN_ATTENTE'])
+          )
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(boutiqueId)
+        && isVerifiedSignedIn()
+        && isValidBoutique(incoming())
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'subdomainSlug', 'name', 'logoPreset', 'ownerName', 'phone',
+              'city', 'address', 'openingHours', 'category', 'acceptedPayments',
+              'currency', 'autoRenew', 'monthlyRevenueFCFA', 'productsCount', 'salesCount', 'updatedAt'
+            ])
+          )
+          || (
+            existing().ownerUid == request.auth.uid
+            && existing().subscriptionStatus == 'Actif'
+            && incoming().subscriptionStatus == 'Expiré'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'subscriptionStatus', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+
+      match /products/{productId} {
+        allow get: if isValidId(productId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(productId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidProduct(incoming())
+          && incoming().id == productId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(productId)
+          && isValidProduct(incoming())
+          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAtStr == existing().createdAtStr
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'imageUrl', 'category',
+            'costPrice', 'sellingPrice', 'wholesalePrice', 'wholesaleMinQty',
+            'quantity', 'alertThreshold', 'updatedAt'
+          ]);
+        allow delete: if isValidId(productId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+      }
+
+      match /movements/{movementId} {
+        allow get: if isValidId(movementId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(movementId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidStockMovement(incoming())
+          && incoming().id == movementId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /sales/{saleId} {
+        allow get: if isValidId(saleId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(saleId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidSale(incoming())
+          && incoming().id == saleId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(saleId)
+          && isValidSale(incoming())
+          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && (existing().status != 'Annulée' || isAdmin())
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /orders/{orderId} {
+        allow get: if isValidId(orderId) && isBoutiqueOwner(boutiqueId);
+        allow list: if isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(orderId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidOrder(incoming())
+          && incoming().id == orderId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(orderId)
+          && isValidOrder(incoming())
+          && isBoutiqueOwner(boutiqueId)
+          && !(existing().status in ['Livrée', 'Annulée'])
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /clients/{clientId} {
+        allow get: if isValidId(clientId) && isBoutiqueOwner(boutiqueId);
+        allow list: if isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid;
+        allow create: if isValidId(clientId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidClient(incoming())
+          && incoming().id == clientId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(clientId)
+          && isValidClient(incoming())
+          && isBoutiqueOwner(boutiqueId)
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'phone', 'city', 'totalSpent', 'ordersCount', 'creditBalance', 'lastVisit', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(expenseId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(expenseId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidExpense(incoming())
+          && incoming().id == expenseId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /memories/{memoryId} {
+        allow get: if isValidId(memoryId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(memoryId)
+          && isBoutiqueOwner(boutiqueId)
+          && isValidMemory(incoming())
+          && incoming().id == memoryId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(memoryId)
+          && isValidMemory(incoming())
+          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'content', 'archived', 'updatedAtStr', 'updatedAt'
+          ]);
+        allow delete: if isValidId(memoryId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+      }
+
+      match /subscriptionPayments/{paymentId} {
+        allow get: if isValidId(paymentId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(paymentId)
+          && isBoutiqueOwnerAfter(boutiqueId)
+          && isValidSubscriptionPayment(incoming())
+          && incoming().id == paymentId
+          && incoming().boutiqueId == boutiqueId
+          && incoming().ownerUid == boutiqueOwnerUidAfter(boutiqueId)
+          && incoming().status == 'En attente'
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(paymentId)
+          && isAdmin()
+          && isValidSubscriptionPayment(incoming())
+          && !(existing().status in ['Confirmé', 'Échoué'])
+          && incoming().id == existing().id
+          && incoming().boutiqueId == existing().boutiqueId
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+        allow delete: if false;
+      }
+
+      match /supportMessages/{messageId} {
+        allow get: if isValidId(messageId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidId(messageId)
+          && isValidSupportMessage(incoming())
+          && incoming().id == messageId
+          && incoming().boutiqueId == boutiqueId
+          && exists(/databases/$(database)/documents/boutiques/$(boutiqueId))
+          && incoming().ownerUid == boutiqueOwnerUid(boutiqueId)
+          && incoming().senderUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            (isBoutiqueOwner(boutiqueId) && isSupportOpenUtc() && incoming().senderRole == 'merchant')
+            || (isAdmin() && incoming().senderRole == 'admin')
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // =========================================================================
+    // Centralized Billing & Access Control Collections
+    // =========================================================================
+    match /paymentSettings/{settingId} {
+      allow get: if settingId == 'public' || (isValidId(settingId) && isAdmin());
+      allow list: if isSuperAdmin();
+      allow create, update: if settingId in ['current', 'public']
+        && isAdmin()
+        && isValidPaymentSettings(incoming())
+        && incoming().id == settingId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /history/{entryId} {
+        allow get: if isValidId(entryId) && isAdmin();
+        allow list: if isSuperAdmin();
+        allow create: if isValidId(entryId)
+          && isAdmin()
+          && isValidPaymentSettingsHistory(incoming())
+          && incoming().id == entryId
+          && incoming().changedByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /merchants/{merchantId} {
+      allow get: if isValidMerchantIdFormat(merchantId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidMerchantIdFormat(merchantId)
+        && isVerifiedSignedIn()
+        && isValidMerchant(incoming())
+        && incoming().merchantId == merchantId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().ownerUid == request.auth.uid
+            && incoming().accessStatus in ['INSCRIPTION_EN_ATTENTE', 'ESSAI_EN_ATTENTE']
+            && incoming().hasUsedFreeTrial == false
+            && incoming().duplicateFlagged == false
+            && incoming().phoneChangedCount == 0
+          )
+        );
+      allow update: if isValidMerchantIdFormat(merchantId)
+        && isVerifiedSignedIn()
+        && isValidMerchant(incoming())
+        && incoming().merchantId == existing().merchantId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'city', 'primaryBoutiqueName', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /merchantTrials/{trialId} {
+      allow get: if isValidId(trialId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidId(trialId)
+        && isVerifiedSignedIn()
+        && isValidMerchantTrial(incoming())
+        && incoming().trialId == trialId
+        && incoming().trialId == 'TRL-' + incoming().merchantId
+        && incoming().requestedAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/merchants/$(incoming().merchantId))
+        && (
+          isAdmin()
+          || (
+            incoming().ownerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/merchants/$(incoming().merchantId)).data.ownerUid == request.auth.uid
+            && incoming().status == 'EN_ATTENTE'
+            && !('approvedByUid' in incoming())
+            && !('approvedByEmailMasked' in incoming())
+            && !('trialStartedAt' in incoming())
+            && !('trialExpiresAt' in incoming())
+          )
+        );
+      allow update: if isValidId(trialId)
+        && isAdmin()
+        && isValidMerchantTrial(incoming())
+        && !(existing().status in ['EXPIRE', 'REFUSE'])
+        && incoming().trialId == existing().trialId
+        && incoming().merchantId == existing().merchantId
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().requestedAt == existing().requestedAt
+        && (
+          !('trialStartedAt' in incoming())
+          || !('trialExpiresAt' in incoming())
+          || (
+            incoming().trialExpiresAt > incoming().trialStartedAt
+            && incoming().trialExpiresAt <= incoming().trialStartedAt + duration.value(48, 'h')
+          )
+        )
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /subscriptions/{subscriptionId} {
+      allow get: if isValidSubscriptionHistoryIdFormat(subscriptionId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidSubscriptionHistoryIdFormat(subscriptionId)
+        && isAdmin()
+        && isValidBillingSubscription(incoming())
+        && incoming().subscriptionId == subscriptionId
+        && incoming().activatedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidSubscriptionHistoryIdFormat(subscriptionId)
+        && isAdmin()
+        && isValidBillingSubscription(incoming())
+        && incoming().subscriptionId == existing().subscriptionId
+        && incoming().merchantId == existing().merchantId
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
+
+    match /paymentRequests/{requestId} {
+      allow get: if isValidPaymentRequestIdFormat(requestId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidPaymentRequestIdFormat(requestId)
+        && isVerifiedSignedIn()
+        && isValidPaymentRequest(incoming())
+        && incoming().requestId == requestId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/boutiques/$(incoming().boutiqueId))
+        && (
+          isAdmin()
+          || (
+            incoming().ownerUid == request.auth.uid
+            && isBoutiqueOwner(incoming().boutiqueId)
+            && incoming().status == 'EN_ATTENTE'
+            && incoming().source == 'merchant_declaration'
+            && !('reviewedByUid' in incoming())
+            && !('reviewedByEmailMasked' in incoming())
+            && !('reviewedAt' in incoming())
+            && !('validatedAmountFCFA' in incoming())
+          )
+        );
+      allow update: if isValidPaymentRequestIdFormat(requestId)
+        && isAdmin()
+        && isValidPaymentRequest(incoming())
+        && !(existing().status in ['CONFIRME', 'REFUSE'])
+        && incoming().requestId == existing().requestId
+        && incoming().merchantId == existing().merchantId
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().provider == existing().provider
+        && incoming().normalizedReference == existing().normalizedReference
+        && incoming().declaredAmountFCFA == existing().declaredAmountFCFA
+        && incoming().idempotencyKey == existing().idempotencyKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().reviewedByUid == request.auth.uid
+        && incoming().reviewedAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (existing().status == 'EN_ATTENTE' && incoming().status in ['EN_VERIFICATION', 'CONFIRME', 'REFUSE'])
+          || (existing().status == 'EN_VERIFICATION' && incoming().status in ['CONFIRME', 'REFUSE'])
+        )
+        && (incoming().status != 'CONFIRME' || ('validatedAmountFCFA' in incoming()))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedByUid', 'reviewedByEmailMasked',
+          'reviewedAt', 'validatedAmountFCFA', 'decisionNote', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /paymentTransactions/{txId} {
+      allow get: if isValidTransactionIdFormat(txId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidTransactionIdFormat(txId)
+        && isAdmin()
+        && isValidPaymentTransaction(incoming())
+        && incoming().transactionId == txId
+        && incoming().validatedByUid == request.auth.uid
+        && incoming().validatedAt == request.time
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/paymentRequests/$(incoming().requestId))
+        && getAfter(/databases/$(database)/documents/paymentRequests/$(incoming().requestId)).data.status == 'CONFIRME'
+        && getAfter(/databases/$(database)/documents/paymentRequests/$(incoming().requestId)).data.normalizedReference == incoming().normalizedReference;
+      allow update, delete: if false;
+    }
+
+    match /paymentReferenceLocks/{refKey} {
+      allow get: if isValidId(refKey) && isAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(refKey)
+        && isAdmin()
+        && isValidPaymentReferenceLock(incoming())
+        && incoming().refKey == refKey
+        && incoming().lockedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/paymentTransactions/$(incoming().transactionId));
+      allow update, delete: if false;
+    }
+
+    // =========================================================================
+    // Remote Admin Control, Global Config, Devices & Allowlisted Commands
+    // =========================================================================
+    function isValidFeatureFlagsMap(flags) {
+      return flags is map
+        && flags.keys().hasOnly([
+          'salesEnabled', 'productsEnabled', 'stockEnabled', 'ordersEnabled',
+          'clientsEnabled', 'expensesEnabled', 'reportsEnabled',
+          'assistantEnabled', 'cloudSyncEnabled', 'paymentsEnabled'
+        ])
+        && (!('salesEnabled' in flags) || flags.salesEnabled is bool)
+        && (!('productsEnabled' in flags) || flags.productsEnabled is bool)
+        && (!('stockEnabled' in flags) || flags.stockEnabled is bool)
+        && (!('ordersEnabled' in flags) || flags.ordersEnabled is bool)
+        && (!('clientsEnabled' in flags) || flags.clientsEnabled is bool)
+        && (!('expensesEnabled' in flags) || flags.expensesEnabled is bool)
+        && (!('reportsEnabled' in flags) || flags.reportsEnabled is bool)
+        && (!('assistantEnabled' in flags) || flags.assistantEnabled is bool)
+        && (!('cloudSyncEnabled' in flags) || flags.cloudSyncEnabled is bool)
+        && (!('paymentsEnabled' in flags) || flags.paymentsEnabled is bool);
+    }
+
+    function isValidGlobalRemoteConfig(data) {
+      return data.keys().hasAll([
+          'id', 'welcomeMessage', 'announcementActive', 'announcementTitle',
+          'announcementMessage', 'announcementSeverity', 'maintenanceMode',
+          'maintenanceMessage', 'featureFlags', 'aiGlobalEnabled',
+          'aiDailyQuotaHint', 'aiNoticeMessage', 'minSupportedVersion',
+          'onlineServicesAvailable', 'configVersion', 'updatedByUid',
+          'updatedByEmailMasked', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'welcomeMessage', 'announcementActive', 'announcementTitle',
+          'announcementMessage', 'announcementSeverity', 'maintenanceMode',
+          'maintenanceMessage', 'featureFlags', 'aiGlobalEnabled',
+          'aiDailyQuotaHint', 'aiNoticeMessage', 'minSupportedVersion',
+          'onlineServicesAvailable', 'configVersion', 'updatedByUid',
+          'updatedByEmailMasked', 'updatedAt'
+        ])
+        && data.id == 'global'
+        && data.welcomeMessage is string && data.welcomeMessage.size() <= 400
+        && data.announcementActive is bool
+        && data.announcementTitle is string && data.announcementTitle.size() <= 120
+        && data.announcementMessage is string && data.announcementMessage.size() <= 600
+        && data.announcementSeverity in ['info', 'warning', 'critical']
+        && data.maintenanceMode is bool
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500
+        && isValidFeatureFlagsMap(data.featureFlags)
+        && data.featureFlags.keys().size() == 10
+        && data.aiGlobalEnabled is bool
+        && data.aiDailyQuotaHint is number && data.aiDailyQuotaHint >= 0 && data.aiDailyQuotaHint <= 10000
+        && data.aiNoticeMessage is string && data.aiNoticeMessage.size() <= 300
+        && data.minSupportedVersion is string && data.minSupportedVersion.size() >= 1 && data.minSupportedVersion.size() <= 32
+        && data.minSupportedVersion.matches('^[0-9]+(\\.[0-9]+){0,2}$')
+        && data.onlineServicesAvailable is bool
+        && data.configVersion is number && data.configVersion >= 1
+        && isValidId(data.updatedByUid)
+        && data.updatedByEmailMasked is string && data.updatedByEmailMasked.size() >= 1 && data.updatedByEmailMasked.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBoutiqueRemoteOverride(data) {
+      return data.keys().hasAll(['boutiqueId', 'enabled', 'updatedByUid', 'updatedByEmailMasked', 'updatedAt'])
+        && data.keys().hasOnly([
+          'boutiqueId', 'enabled', 'welcomeMessageOverride',
+          'announcementActiveOverride', 'announcementTitleOverride', 'announcementMessageOverride',
+          'maintenanceModeOverride', 'maintenanceMessageOverride',
+          'featureFlagsOverride', 'aiEnabledOverride', 'notes',
+          'updatedByUid', 'updatedByEmailMasked', 'updatedAt'
+        ])
+        && isValidId(data.boutiqueId)
+        && data.enabled is bool
+        && (!('welcomeMessageOverride' in data) || (data.welcomeMessageOverride is string && data.welcomeMessageOverride.size() <= 400))
+        && (!('announcementActiveOverride' in data) || data.announcementActiveOverride is bool)
+        && (!('announcementTitleOverride' in data) || (data.announcementTitleOverride is string && data.announcementTitleOverride.size() <= 120))
+        && (!('announcementMessageOverride' in data) || (data.announcementMessageOverride is string && data.announcementMessageOverride.size() <= 600))
+        && (!('maintenanceModeOverride' in data) || data.maintenanceModeOverride is bool)
+        && (!('maintenanceMessageOverride' in data) || (data.maintenanceMessageOverride is string && data.maintenanceMessageOverride.size() <= 500))
+        && (!('featureFlagsOverride' in data) || isValidFeatureFlagsMap(data.featureFlagsOverride))
+        && (!('aiEnabledOverride' in data) || data.aiEnabledOverride is bool)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 400))
+        && isValidId(data.updatedByUid)
+        && data.updatedByEmailMasked is string && data.updatedByEmailMasked.size() >= 1 && data.updatedByEmailMasked.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDeviceId(val) {
+      return val is string && val.size() >= 6 && val.size() <= 96 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRegisteredDevice(data) {
+      return data.keys().hasAll([
+          'deviceId', 'boutiqueId', 'boutiqueName', 'ownerUid', 'deviceName',
+          'platform', 'appVersion', 'userAgentSummary', 'lastSeenAt',
+          'syncErrorCount', 'revoked', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'deviceId', 'boutiqueId', 'boutiqueName', 'ownerUid', 'deviceName',
+          'platform', 'appVersion', 'userAgentSummary', 'lastSeenAt', 'lastSyncedAt',
+          'syncErrorCount', 'lastSyncError', 'revoked', 'revokedAt', 'revokedReason',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidDeviceId(data.deviceId)
+        && isValidId(data.boutiqueId)
+        && data.boutiqueName is string && data.boutiqueName.size() >= 1 && data.boutiqueName.size() <= 120
+        && isValidId(data.ownerUid)
+        && data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 120
+        && data.platform in ['web', 'pwa', 'android', 'ios', 'desktop']
+        && data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32
+        && data.userAgentSummary is string && data.userAgentSummary.size() <= 180
+        && data.lastSeenAt is timestamp
+        && (!('lastSyncedAt' in data) || data.lastSyncedAt is timestamp)
+        && data.syncErrorCount is number && data.syncErrorCount >= 0 && data.syncErrorCount <= 100000
+        && (!('lastSyncError' in data) || (data.lastSyncError is string && data.lastSyncError.size() <= 300))
+        && data.revoked is bool
+        && (!('revokedAt' in data) || data.revokedAt is timestamp)
+        && (!('revokedReason' in data) || (data.revokedReason is string && data.revokedReason.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isAllowedRemoteCommandType(val) {
+      return val in [
+        'refresh_config', 'show_announcement', 'set_maintenance',
+        'toggle_feature', 'revoke_session', 'request_diagnostic', 'request_sync'
+      ];
+    }
+
+    function isValidCommandPayload(payload) {
+      return payload is map
+        && payload.keys().size() <= 6
+        && payload.keys().hasOnly(['title', 'message', 'severity', 'maintenanceMode', 'featureKey', 'featureEnabled'])
+        && (!('title' in payload) || (payload.title is string && payload.title.size() <= 120))
+        && (!('message' in payload) || (payload.message is string && payload.message.size() <= 600))
+        && (!('severity' in payload) || payload.severity in ['info', 'warning', 'critical'])
+        && (!('maintenanceMode' in payload) || payload.maintenanceMode is bool)
+        && (!('featureKey' in payload) || payload.featureKey in [
+          'salesEnabled', 'productsEnabled', 'stockEnabled', 'ordersEnabled',
+          'clientsEnabled', 'expensesEnabled', 'reportsEnabled',
+          'assistantEnabled', 'cloudSyncEnabled', 'paymentsEnabled'
+        ])
+        && (!('featureEnabled' in payload) || payload.featureEnabled is bool);
+    }
+
+    function isValidRemoteCommandId(val) {
+      return val is string && val.size() >= 6 && val.size() <= 80 && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRemoteCommand(data) {
+      return data.keys().hasAll([
+          'commandId', 'type', 'targetScope', 'payload', 'reason', 'status',
+          'createdByUid', 'createdByEmailMasked', 'createdAt', 'expiresAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'commandId', 'type', 'targetScope', 'targetBoutiqueId', 'targetDeviceId',
+          'payload', 'reason', 'status', 'createdByUid', 'createdByEmailMasked',
+          'createdAt', 'expiresAt', 'updatedAt'
+        ])
+        && isValidRemoteCommandId(data.commandId)
+        && isAllowedRemoteCommandType(data.type)
+        && data.targetScope in ['all', 'boutique']
+        && (data.targetScope == 'all' || ('targetBoutiqueId' in data && isValidId(data.targetBoutiqueId)))
+        && (!('targetBoutiqueId' in data) || isValidId(data.targetBoutiqueId))
+        && (!('targetDeviceId' in data) || isValidDeviceId(data.targetDeviceId))
+        && isValidCommandPayload(data.payload)
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 300
+        && data.status in ['en_attente', 'recue', 'executee', 'refusee', 'expiree']
+        && isValidId(data.createdByUid)
+        && data.createdByEmailMasked is string && data.createdByEmailMasked.size() >= 1 && data.createdByEmailMasked.size() <= 120
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommandReceipt(data) {
+      return data.keys().hasAll(['receiptId', 'commandId', 'boutiqueId', 'deviceId', 'ownerUid', 'status', 'resultMessage', 'executedAt'])
+        && data.keys().hasOnly(['receiptId', 'commandId', 'boutiqueId', 'deviceId', 'ownerUid', 'status', 'resultMessage', 'diagnosticSummary', 'executedAt'])
+        && data.receiptId is string && data.receiptId.size() >= 6 && data.receiptId.size() <= 128 && data.receiptId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidRemoteCommandId(data.commandId)
+        && isValidId(data.boutiqueId)
+        && isValidDeviceId(data.deviceId)
+        && isValidId(data.ownerUid)
+        && data.status in ['recue', 'executee', 'refusee', 'expiree']
+        && data.resultMessage is string && data.resultMessage.size() >= 1 && data.resultMessage.size() <= 400
+        && (!('diagnosticSummary' in data) || (data.diagnosticSummary is string && data.diagnosticSummary.size() <= 800))
+        && data.executedAt is timestamp;
+    }
+
+    match /remoteConfig/{configId} {
+      allow get: if configId == 'global';
+      allow list: if isSuperAdmin();
+      allow create, update: if configId == 'global'
+        && isAdmin()
+        && isValidGlobalRemoteConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /boutiqueOverrides/{boutiqueId} {
+      allow get: if isValidId(boutiqueId) && (isAdmin() || isBoutiqueOwner(boutiqueId));
+      allow list: if isSuperAdmin();
+      allow create, update: if isValidId(boutiqueId)
+        && isAdmin()
+        && isValidBoutiqueRemoteOverride(incoming())
+        && incoming().boutiqueId == boutiqueId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /registeredDevices/{deviceId} {
+      allow get: if isValidDeviceId(deviceId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isValidDeviceId(deviceId)
+        && isVerifiedSignedIn()
+        && isValidRegisteredDevice(incoming())
+        && incoming().deviceId == deviceId
+        && incoming().ownerUid == request.auth.uid
+        && isBoutiqueOwner(incoming().boutiqueId)
+        && incoming().revoked == false
+        && !('revokedAt' in incoming())
+        && !('revokedReason' in incoming())
+        && incoming().lastSeenAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDeviceId(deviceId)
+        && isVerifiedSignedIn()
+        && isValidRegisteredDevice(incoming())
+        && incoming().deviceId == existing().deviceId
+        && incoming().boutiqueId == existing().boutiqueId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['revoked', 'revokedAt', 'revokedReason', 'updatedAt'])
+          )
+          || (
+            existing().ownerUid == request.auth.uid
+            && incoming().revoked == existing().revoked
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'boutiqueName', 'deviceName', 'platform', 'appVersion',
+              'userAgentSummary', 'lastSeenAt', 'lastSyncedAt',
+              'syncErrorCount', 'lastSyncError', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /remoteCommands/{commandId} {
+      allow get: if isValidRemoteCommandId(commandId)
+        && (
+          isAdmin()
+          || (
+            isVerifiedSignedIn()
+            && (
+              existing().targetScope == 'all'
+              || (existing().targetScope == 'boutique' && isBoutiqueOwner(existing().targetBoutiqueId))
+            )
+          )
+        );
+      allow list: if isSuperAdmin()
+        || (isVerifiedSignedIn() && resource.data.targetScope == 'all')
+        || (isVerifiedSignedIn() && resource.data.targetScope == 'boutique' && isBoutiqueOwner(resource.data.targetBoutiqueId));
+      allow create: if isValidRemoteCommandId(commandId)
+        && isAdmin()
+        && isValidRemoteCommand(incoming())
+        && incoming().commandId == commandId
+        && incoming().status == 'en_attente'
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().expiresAt > request.time;
+      allow update: if isValidRemoteCommandId(commandId)
+        && isAdmin()
+        && isValidRemoteCommand(incoming())
+        && incoming().commandId == existing().commandId
+        && incoming().type == existing().type
+        && incoming().targetScope == existing().targetScope
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().expiresAt == existing().expiresAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if false;
+
+      match /receipts/{receiptId} {
+        allow get: if isValidRemoteCommandId(commandId)
+          && receiptId.size() >= 6 && receiptId.size() <= 128 && receiptId.matches('^[a-zA-Z0-9_\\-]+$')
+          && (isAdmin() || (isVerifiedSignedIn() && existing().ownerUid == request.auth.uid));
+        allow list: if isSuperAdmin()
+          || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
+        allow create: if isValidRemoteCommandId(commandId)
+          && receiptId.size() >= 6 && receiptId.size() <= 128 && receiptId.matches('^[a-zA-Z0-9_\\-]+$')
+          && isVerifiedSignedIn()
+          && isValidCommandReceipt(incoming())
+          && incoming().receiptId == receiptId
+          && incoming().commandId == commandId
+          && incoming().ownerUid == request.auth.uid
+          && isBoutiqueOwner(incoming().boutiqueId)
+          && incoming().receiptId == incoming().boutiqueId + '_' + incoming().deviceId
+          && incoming().executedAt == request.time;
+        allow update, delete: if false;
+      }
     }
   }
 }
