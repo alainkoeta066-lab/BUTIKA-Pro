@@ -35,4 +35,11 @@ describe('Visibilité des boutiques dans la console administrateur', () => {
     expect(cloudServiceText).toMatch(/onSnapshot\(\s*collection\(db, 'boutiques'\)/);
     expect(cloudServiceText).toContain('Do not use Firestore orderBy here');
   });
+
+  
+  it('explique pourquoi les boutiques strictement locales ne sont pas visibles', () => {
+    expect(adminViewText).toContain('Aucune boutique Cloud enregistrée dans Firestore.');
+    expect(adminViewText).toContain('mode local (téléphone/PIN stocké sur l’appareil)');
+    expect(adminViewText).toContain('identité vérifiable');
+  });
 });
