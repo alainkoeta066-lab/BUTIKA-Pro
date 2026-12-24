@@ -1211,40 +1211,72 @@ export default function App() {
     // Aucun appel Google OAuth / getRedirectResult au démarrage de l'application.
     clearPendingGoogleAuthDraft();
 
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
-      if (merchantUnsubRef.current) {
-        merchantUnsubRef.current();
-        merchantUnsubRef.current = null;
-      }
+    const canSubscribeAuth =
+      Boolean(auth) &&
+      typeof (auth as unknown as { onAuthStateChanged?: unknown }).onAuthStateChanged === 'function';
 
-      setFirebaseUser(user);
+    const resetToSignedOutLocalState = () => {
+      setFirebaseUser(null);
       setAuthReady(true);
-      if (!user) {
-        setMerchantCloud(emptyMerchantCloudState());
-        setLastCloudSyncedAt(null);
-        setAdminCloud(emptyAdminCloudState());
-        setAdminSession(null);
-        setServerAdminAuth({ status: 'denied', role: 'unauthenticated' });
-        setCloudConversations([]);
-        setCloudUsageLogs([]);
-        return;
-      }
+      setMerchantCloud({ ...emptyMerchantCloudState(), loading: false });
+      setLastCloudSyncedAt(null);
+      setAdminCloud(emptyAdminCloudState());
+      setAdminSession(null);
+      setServerAdminAuth({ status: 'denied', role: 'unauthenticated' });
+      setCloudConversations([]);
+      setCloudUsageLogs([]);
+    };
 
-      if (!user.emailVerified) {
-        setMerchantCloud({
-          ...emptyMerchantCloudState(),
-          loading: false,
-          error:
-            'Votre adresse Google n’est pas vérifiée. Utilisez un compte Gmail vérifié pour accéder à votre boutique Cloud.',
-        });
-        return;
-      }
+    if (!canSubscribeAuth) {
+      resetToSignedOutLocalState();
+      return () => {
+        if (merchantUnsubRef.current) {
+          merchantUnsubRef.current();
+          merchantUnsubRef.current = null;
+        }
+      };
+    }
 
-      startMerchantCloudSubscription(user.uid);
-    });
+    let unsubAuth: (() => void) | null = null;
+    try {
+      unsubAuth = onAuthStateChanged(auth, (user) => {
+        if (merchantUnsubRef.current) {
+          merchantUnsubRef.current();
+          merchantUnsubRef.current = null;
+        }
+
+        setFirebaseUser(user);
+        setAuthReady(true);
+        if (!user) {
+          setMerchantCloud(emptyMerchantCloudState());
+          setLastCloudSyncedAt(null);
+          setAdminCloud(emptyAdminCloudState());
+          setAdminSession(null);
+          setServerAdminAuth({ status: 'denied', role: 'unauthenticated' });
+          setCloudConversations([]);
+          setCloudUsageLogs([]);
+          return;
+        }
+
+        if (!user.emailVerified) {
+          setMerchantCloud({
+            ...emptyMerchantCloudState(),
+            loading: false,
+            error:
+              'Votre adresse Google n’est pas vérifiée. Utilisez un compte Gmail vérifié pour accéder à votre boutique Cloud.',
+          });
+          return;
+        }
+
+        startMerchantCloudSubscription(user.uid);
+      });
+    } catch (err) {
+      console.warn('[auth] Impossible d’écouter l’état Firebase Auth, démarrage en mode local :', err);
+      resetToSignedOutLocalState();
+    }
 
     return () => {
-      unsubAuth();
+      if (unsubAuth) unsubAuth();
       if (merchantUnsubRef.current) {
         merchantUnsubRef.current();
         merchantUnsubRef.current = null;
@@ -1253,7 +1285,7 @@ export default function App() {
   }, [startMerchantCloudSubscription]);
 
   const handleRetryMerchantCloudLookup = useCallback(() => {
-    const uid = (firebaseUser ?? auth.currentUser)?.uid;
+    const uid = (firebaseUser ?? auth?.currentUser)?.uid;
     if (!uid) return;
     startMerchantCloudSubscription(uid);
   }, [firebaseUser, startMerchantCloudSubscription]);
@@ -4779,7 +4811,7 @@ export default function App() {
       };
     }
     try {
-      const user = firebaseUser ?? auth.currentUser;
+      const user = firebaseUser ?? auth?.currentUser;
       if (!user) {
         return {
           ok: false,

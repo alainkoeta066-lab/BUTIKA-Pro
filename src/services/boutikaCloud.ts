@@ -299,6 +299,9 @@ export async function signInAdminOwnerWithGoogle(emailHint?: string): Promise<Us
 }
 
 export async function signOutCloud(): Promise<void> {
+  if (!auth || typeof (auth as unknown as { onAuthStateChanged?: unknown }).onAuthStateChanged !== 'function') {
+    return;
+  }
   await signOut(auth);
 }
 
@@ -1884,7 +1887,7 @@ export function subscribePublicPlatformConfig(
     doc(db, 'platformConfig', 'public'),
     (snap) => {
       if (!snap.exists()) {
-        if (!publicLoaded && auth.currentUser?.emailVerified) {
+        if (!publicLoaded && auth?.currentUser?.emailVerified) {
           void getDoc(doc(db, 'platformConfig', 'settings'))
             .then((settingsSnap) => {
               if (!settingsSnap.exists() || publicLoaded) return;

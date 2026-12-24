@@ -25,18 +25,59 @@ import firebaseConfig from '../firebase-applet-config.json';
 export const SUPER_ADMIN_EMAIL = 'alainkoeta066@gmail.com';
 
 let firestoreInitError: string | null = null;
+let authInitError: string | null = null;
+let authServiceReady = false;
+
+function hasValidFirebaseConfig(): boolean {
+  const projectId = typeof firebaseConfig?.projectId === 'string' ? firebaseConfig.projectId.trim() : '';
+  const apiKey = typeof firebaseConfig?.apiKey === 'string' ? firebaseConfig.apiKey.trim() : '';
+  return Boolean(projectId && apiKey && !apiKey.includes(':'));
+}
+
+function isValidFirebaseApp(candidate: unknown): candidate is FirebaseApp {
+  return Boolean(
+    candidate &&
+      typeof candidate === 'object' &&
+      'options' in candidate &&
+      (candidate as { options?: unknown }).options &&
+      typeof (candidate as { options?: unknown }).options === 'object',
+  );
+}
+
+function isUsableAuthInstance(candidate: unknown): candidate is Auth {
+  return Boolean(
+    candidate &&
+      typeof candidate === 'object' &&
+      typeof (candidate as { onAuthStateChanged?: unknown }).onAuthStateChanged === 'function',
+  );
+}
+
+function createDegradedAuth(): Auth {
+  return { currentUser: null } as unknown as Auth;
+}
 
 function createFirebaseApp(): FirebaseApp {
   try {
     const existing = typeof getApps === 'function' ? getApps() : [];
-    if (existing.length > 0 && existing[0]) {
+    if (existing.length > 0 && isValidFirebaseApp(existing[0])) {
       return existing[0];
+    }
+    if (!hasValidFirebaseConfig()) {
+      const reason = 'Configuration Firebase absente ou invalide (projectId / apiKey).';
+      firestoreInitError = reason;
+      authInitError = reason;
+      if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+        console.warn('[firebase]', reason);
+      }
+      return {} as FirebaseApp;
     }
     return initializeApp(firebaseConfig);
   } catch (err) {
-    firestoreInitError = err instanceof Error ? err.message : String(err);
+    const reason = err instanceof Error ? err.message : String(err);
+    firestoreInitError = reason;
+    authInitError = reason;
     if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-      console.warn('[firebase] Initialisation de l’application Firebase impossible :', firestoreInitError);
+      console.warn('[firebase] Initialisation de l’application Firebase impossible :', reason);
     }
     return {} as FirebaseApp;
   }
@@ -50,6 +91,14 @@ export function isFirestoreServiceAvailable(): boolean {
 
 export function getFirestoreInitError(): string | null {
   return firestoreInitError;
+}
+
+export function isAuthServiceAvailable(): boolean {
+  return authServiceReady;
+}
+
+export function getAuthInitError(): string | null {
+  return authInitError;
 }
 
 function canUseIndexedDb(): boolean {
@@ -171,37 +220,84 @@ function buildRuntimeAuthPersistences(isNative: boolean): Persistence[] {
 }
 
 function createAuthInstance(): Auth {
-  if (typeof window === 'undefined' || typeof document === 'undefined' || typeof navigator === 'undefined') {
-    try {
-      return getAuth(app);
-    } catch {
-      return {} as Auth;
+  authServiceReady = false;
+  if (!isValidFirebaseApp(app)) {
+    authInitError = authInitError || 'Application Firebase non initialisée.';
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      console.warn(
+        '[firebase] Service Auth ignoré car l’application Firebase n’est pas valide :',
+        authInitError,
+      );
     }
+    return createDegradedAuth();
   }
+
+  const isNonBrowser =
+    typeof window === 'undefined' ||
+    typeof document === 'undefined' ||
+    typeof navigator === 'undefined';
+
+  if (isNonBrowser) {
+    try {
+      const candidate = getAuth(app);
+      if (isUsableAuthInstance(candidate)) {
+        authInitError = null;
+        authServiceReady = true;
+        return candidate;
+      }
+      authInitError = 'Instance Firebase Auth incomplète (onAuthStateChanged absent).';
+    } catch (err) {
+      authInitError = err instanceof Error ? err.message : String(err);
+    }
+    return createDegradedAuth();
+  }
+
   let isNative = false;
   try {
     isNative = typeof Capacitor?.isNativePlatform === 'function' && Capacitor.isNativePlatform();
   } catch {
     isNative = false;
   }
+
   const persistence = buildRuntimeAuthPersistences(isNative);
-  try {
-    return initializeAuth(
-      app,
-      isNative
-        ? { persistence }
-        : {
-            persistence,
-            popupRedirectResolver: browserPopupRedirectResolver,
-          },
-    );
-  } catch {
+  const attempts: Array<() => Auth> = [
+    () =>
+      initializeAuth(
+        app,
+        isNative
+          ? { persistence }
+          : {
+              persistence,
+              popupRedirectResolver: browserPopupRedirectResolver,
+            },
+      ),
+    () => getAuth(app),
+    () => initializeAuth(app, { persistence: [inMemoryPersistence] }),
+  ];
+
+  let lastError: string | null = null;
+  for (const attempt of attempts) {
     try {
-      return getAuth(app);
-    } catch {
-      return {} as Auth;
+      const candidate = attempt();
+      if (isUsableAuthInstance(candidate)) {
+        authInitError = null;
+        authServiceReady = true;
+        return candidate;
+      }
+      lastError = 'Instance Firebase Auth incomplète (onAuthStateChanged absent).';
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
     }
   }
+
+  authInitError = lastError || 'Impossible d’initialiser Firebase Auth.';
+  if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+    console.warn(
+      '[firebase] Service Auth indisponible dans cet environnement, bascule en mode local :',
+      authInitError,
+    );
+  }
+  return createDegradedAuth();
 }
 
 export const db = createFirestoreInstance();
@@ -238,16 +334,17 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null,
 ): never {
+  const currentUser = auth?.currentUser;
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: currentUser?.uid,
+      email: currentUser?.email,
+      emailVerified: currentUser?.emailVerified,
+      isAnonymous: currentUser?.isAnonymous,
+      tenantId: currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
