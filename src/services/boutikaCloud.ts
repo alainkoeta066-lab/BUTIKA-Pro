@@ -47,6 +47,7 @@ import {
   auth,
   db,
   handleFirestoreError,
+  isFirestoreServiceAvailable,
   OperationType,
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
@@ -975,6 +976,13 @@ export function subscribeMerchantCloudData(
     expenses: [],
     memories: [],
   };
+  if (!isFirestoreServiceAvailable()) {
+    current.loading = false;
+    current.error =
+      'La synchronisation Cloud est indisponible sur cet appareil. Vos données locales restent accessibles.';
+    onUpdate({ ...current });
+    return () => {};
+  }
   const RECOVERY_DELAYS_MS = [800, 1800, 3200];
   let subUnsubs: Unsubscribe[] = [];
   let unsubBoutique: Unsubscribe | null = null;
@@ -1843,6 +1851,7 @@ export async function markCloudBoutiqueExpired(boutiqueId: string): Promise<void
 export function subscribeAppRelease(
   onUpdate: (release: AppReleaseInfo | null) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) return () => {};
   return onSnapshot(
     doc(db, 'appReleases', 'latest'),
     (snap) => {
@@ -1878,6 +1887,7 @@ export function subscribePublicPlatformConfig(
     paymentOperators?: PublicPaymentConfig | null;
   }) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) return () => {};
   let publicLoaded = false;
 
   const unsubPublic = onSnapshot(
@@ -3388,6 +3398,7 @@ function parsePaymentSettingsDoc(raw: DocumentData): PaymentSettingsRecord {
 export function subscribePublicPaymentConfig(
   onUpdate: (config: PublicPaymentConfig | null) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) return () => {};
   return onSnapshot(
     doc(db, 'paymentSettings', 'public'),
     (snap) => {

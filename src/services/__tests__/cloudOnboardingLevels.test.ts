@@ -19,6 +19,8 @@ const onboardingMocks = vi.hoisted(() => {
   const getDocsFromServerMock = vi.fn();
   const getDocsMock = vi.fn();
   const setDocMock = vi.fn();
+  const onSnapshotMock = vi.fn();
+  const firestoreAvailability = { available: true };
   const enableNetworkMock = vi.fn(() => Promise.resolve());
   const serverTimestampMock = vi.fn(() => ({ __type: 'serverTimestamp' }));
 
@@ -33,6 +35,8 @@ const onboardingMocks = vi.hoisted(() => {
     getDocsFromServerMock,
     getDocsMock,
     setDocMock,
+    onSnapshotMock,
+    firestoreAvailability,
     enableNetworkMock,
     serverTimestampMock,
   };
@@ -64,7 +68,7 @@ vi.mock('firebase/firestore', () => ({
   getDocs: onboardingMocks.getDocsMock,
   getDocsFromServer: onboardingMocks.getDocsFromServerMock,
   limit: vi.fn(),
-  onSnapshot: vi.fn(),
+  onSnapshot: onboardingMocks.onSnapshotMock,
   orderBy: vi.fn(),
   query: onboardingMocks.queryMock,
   serverTimestamp: onboardingMocks.serverTimestampMock,
@@ -87,6 +91,7 @@ vi.mock('../../firebase', () => ({
     },
   },
   db: { __mockDb: true },
+  isFirestoreServiceAvailable: () => onboardingMocks.firestoreAvailability.available,
   OperationType: {
     CREATE: 'create',
     UPDATE: 'update',
@@ -105,7 +110,13 @@ vi.mock('../nativeGoogleAuth', () => ({
   signOutNativeGoogle: vi.fn(),
 }));
 
-import { createCloudBoutique } from '../boutikaCloud';
+import {
+  createCloudBoutique,
+  subscribeAppRelease,
+  subscribeMerchantCloudData,
+  subscribePublicPaymentConfig,
+  subscribePublicPlatformConfig,
+} from '../boutikaCloud';
 import {
   clearPendingGoogleAuthDraft,
   loadPendingGoogleAuthDraft,
@@ -146,11 +157,32 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
     onboardingMocks.getDocsMock.mockResolvedValue({ docs: [] });
     onboardingMocks.setDocMock.mockReset();
     onboardingMocks.setDocMock.mockResolvedValue(undefined);
+    onboardingMocks.onSnapshotMock.mockReset();
+    onboardingMocks.firestoreAvailability.available = true;
     onboardingMocks.enableNetworkMock.mockClear();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('laisse le démarrage local continuer si Firestore est indisponible', () => {
+    onboardingMocks.firestoreAvailability.available = false;
+
+    expect(subscribeAppRelease(vi.fn())).toBeTypeOf('function');
+    expect(subscribePublicPaymentConfig(vi.fn())).toBeTypeOf('function');
+    expect(subscribePublicPlatformConfig(vi.fn())).toBeTypeOf('function');
+    const onMerchantUpdate = vi.fn();
+    subscribeMerchantCloudData('owner-1', onMerchantUpdate);
+    expect(onboardingMocks.docMock).not.toHaveBeenCalled();
+    expect(onboardingMocks.onSnapshotMock).not.toHaveBeenCalled();
+    expect(onboardingMocks.collectionMock).not.toHaveBeenCalled();
+    expect(onMerchantUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        loading: false,
+        error: expect.stringContaining('indisponible'),
+      }),
+    );
   });
 
   it('Niveau 3A — gère le brouillon d’inscription Google (chargement, expiration 15 min, nettoyage)', () => {

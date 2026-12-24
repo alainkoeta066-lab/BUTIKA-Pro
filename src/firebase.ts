@@ -303,6 +303,9 @@ async function isFirestoreConfigInvalid(): Promise<boolean> {
 }
 
 export async function testConnection(): Promise<void> {
+  if (!isFirestoreServiceAvailable()) {
+    return;
+  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
   }

@@ -85,6 +85,7 @@ vi.mock('../../firebase', () => ({
     },
   },
   db: {},
+  isFirestoreServiceAvailable: () => true,
   OperationType: {
     CREATE: 'create',
     UPDATE: 'update',

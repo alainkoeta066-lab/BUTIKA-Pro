@@ -68,6 +68,7 @@ vi.mock('../../firebase', () => ({
   SUPER_ADMIN_EMAIL: 'alainkoeta066@gmail.com',
   auth: { currentUser: null },
   db: { __mockDb: true },
+  isFirestoreServiceAvailable: () => true,
   OperationType: {
     CREATE: 'create',
     UPDATE: 'update',
