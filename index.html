@@ -30,6 +30,43 @@
             return Object.prototype.hasOwnProperty.call(obj, prop);
           };
         }
+        if (typeof Object.fromEntries !== 'function') {
+          Object.fromEntries = function (entries) {
+            var out = {};
+            if (!entries) return out;
+            var arr = Array.prototype.slice.call(entries);
+            for (var i = 0; i < arr.length; i++) {
+              var entry = arr[i];
+              if (entry && entry.length >= 2) {
+                out[String(entry[0])] = entry[1];
+              }
+            }
+            return out;
+          };
+        }
+        if (typeof Array.prototype.flat !== 'function') {
+          Array.prototype.flat = function (depth) {
+            var d = depth === undefined ? 1 : Number(depth);
+            var flatten = function (arr, cur) {
+              var res = [];
+              for (var i = 0; i < arr.length; i++) {
+                var item = arr[i];
+                if (Array.isArray(item) && cur > 0) {
+                  res = res.concat(flatten(item, cur - 1));
+                } else {
+                  res.push(item);
+                }
+              }
+              return res;
+            };
+            return flatten(this, d);
+          };
+        }
+        if (typeof Array.prototype.flatMap !== 'function') {
+          Array.prototype.flatMap = function (callback, thisArg) {
+            return this.map(callback, thisArg).flat(1);
+          };
+        }
         if (typeof Promise === 'function' && typeof Promise.allSettled !== 'function') {
           Promise.allSettled = function (promises) {
             return Promise.all(
@@ -53,14 +90,65 @@
 
         window.__BTK_APP_MOUNTED__ = false;
         window.__BTK_BOOT_ERRORS__ = [];
+        window.__BTK_LAST_REPORT__ = '';
 
-        function getChromeInfo() {
+        function getEnvInfo() {
           try {
-            var m = /Chrome\/(\d+(?:\.\d+)*)/.exec(navigator.userAgent || '');
-            return m ? 'WebView Chrome ' + m[1] : (navigator.userAgent || 'navigateur inconnu').slice(0, 80);
+            var ua = navigator.userAgent || '';
+            var cm = /Chrome\/(\d+(?:\.\d+)*)/.exec(ua);
+            var am = /Android\s+([\d.]+)/.exec(ua);
+            var parts = [];
+            if (am) parts.push('Android ' + am[1]);
+            parts.push(cm ? 'WebView Chrome ' + cm[1] : ua.slice(0, 60) || 'WebView');
+            if (typeof navigator.onLine === 'boolean') {
+              parts.push(navigator.onLine ? 'En ligne' : 'Hors ligne');
+            }
+            return parts.join(' · ');
           } catch (e) {
-            return 'WebView';
+            return 'Android WebView';
           }
+        }
+
+        function sanitizeText(raw) {
+          return String(raw || '')
+            .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[CLE_MASQUEE]')
+            .replace(/eyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]*/g, '[JETON_MASQUE]')
+            .replace(/Bearer\s+[0-9A-Za-z._~+/-]+=*/gi, 'Bearer [JETON_MASQUE]')
+            .replace(/([?&](?:token|key|apiKey|idToken|access_token|secret|password|pin)=)[^&\s"'<>]+/gi, '$1[MASQUE]')
+            .replace(/((?:password|passwd|secret|apiKey|api_key|idToken|accessToken|refreshToken|pin)\s*[:=]\s*["']?)[^"',;\s}]+/gi, '$1[MASQUE]')
+            .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL_MASQUE]')
+            .replace(/(?:\+?\d[\d\s.-]{6,}\d)/g, function (m) {
+              return m.replace(/\D/g, '').length >= 8 ? '[NUMERO_MASQUE]' : m;
+            })
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 320);
+        }
+
+        function makeDiagnosticId(msg) {
+          var seed = msg || 'BTK_STARTUP';
+          var hash = 2166136261;
+          for (var i = 0; i < seed.length; i++) {
+            hash ^= seed.charCodeAt(i);
+            hash = (hash + ((hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24))) >>> 0;
+          }
+          var s = hash.toString(36).toUpperCase();
+          while (s.length < 6) s = '0' + s;
+          return 'BTK-BOOT-' + s.slice(0, 6);
+        }
+
+        function explainError(msg) {
+          var lower = String(msg || '').toLowerCase();
+          if (lower.indexOf('bigint') !== -1 || lower.indexOf('unexpected') !== -1 || lower.indexOf('syntaxerror') !== -1) {
+            return 'Le moteur web de ce téléphone (Android System WebView) est trop ancien pour cette version. Mettez à jour « Android System WebView » depuis le Play Store puis réessayez.';
+          }
+          if (lower.indexOf('impossible de charger') !== -1 || lower.indexOf('dynamically imported module') !== -1 || lower.indexOf('chunk') !== -1) {
+            return 'Un fichier nécessaire au démarrage n’a pas pu être chargé. Vérifiez que l’application est bien à jour puis appuyez sur « Réessayer ».';
+          }
+          if (lower.indexOf('indexeddb') !== -1 || lower.indexOf('quota') !== -1 || lower.indexOf('securityerror') !== -1) {
+            return 'Le stockage local du téléphone est temporairement bloqué ou saturé. Libérez un peu d’espace puis appuyez sur « Réessayer ».';
+          }
+          return 'Une erreur technique a interrompu le démarrage de l’interface. Vos données locales ne sont pas supprimées. Appuyez sur « Réessayer ».';
         }
 
         function escapeHtml(str) {
@@ -71,22 +159,78 @@
             .replace(/"/g, '&quot;');
         }
 
-        window.__BTK_SHOW_BOOT_ERROR__ = function (msg) {
-          if (window.__BTK_APP_MOUNTED__) return;
+        window.__BTK_COPY_BOOT_DIAG__ = function (btn) {
+          var report = window.__BTK_LAST_REPORT__ || '';
+          if (!report) return;
+          function mark(ok) {
+            if (btn) btn.textContent = ok ? 'Diagnostic copié' : 'Copie impossible';
+            setTimeout(function () {
+              if (btn) btn.textContent = 'Copier le diagnostic';
+            }, 3000);
+          }
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(report).then(function () { mark(true); }, function () {
+              fallbackCopy();
+            });
+            return;
+          }
+          fallbackCopy();
+          function fallbackCopy() {
+            try {
+              var ta = document.createElement('textarea');
+              ta.value = report;
+              ta.setAttribute('readonly', 'true');
+              ta.style.position = 'fixed';
+              ta.style.left = '-9999px';
+              ta.style.opacity = '0';
+              document.body.appendChild(ta);
+              ta.select();
+              ta.setSelectionRange(0, report.length);
+              var ok = document.execCommand('copy');
+              document.body.removeChild(ta);
+              mark(!!ok);
+            } catch (e) {
+              mark(false);
+            }
+          }
+        };
+
+        function isRootVisuallyEmpty(root) {
+          if (!root) return false;
+          if (!root.children || root.children.length === 0) return true;
+          var text = (root.textContent || '').replace(/\s+/g, '');
+          return text.length === 0 && root.querySelectorAll('svg,img,canvas,input,button').length === 0;
+        }
+
+        window.__BTK_SHOW_BOOT_ERROR__ = function (msg, stage) {
           var root = document.getElementById('root');
           if (!root) return;
-          var detail = msg || (window.__BTK_BOOT_ERRORS__.join(' | ')) || 'Le chargement de l’application a pris trop de temps.';
+          if (window.__BTK_APP_MOUNTED__ && !isRootVisuallyEmpty(root)) return;
+          var rawDetail = msg || (window.__BTK_BOOT_ERRORS__.join(' | ')) || 'Le chargement de l’application a pris trop de temps.';
+          var safeDetail = sanitizeText(rawDetail) || 'Erreur de démarrage inconnue.';
+          var diagId = makeDiagnosticId(safeDetail);
+          var envInfo = getEnvInfo();
+          var safeStage = sanitizeText(stage || 'startup');
+          window.__BTK_LAST_REPORT__ =
+            'BOUTIKA AI — Diagnostic de démarrage\n' +
+            'Identifiant : ' + diagId + '\n' +
+            'Étape : ' + safeStage + '\n' +
+            'Environnement : ' + envInfo + '\n' +
+            'Détail technique : ' + safeDetail;
+
           root.innerHTML =
-            '<div style="min-height:100vh;background:#F4F7FA;color:#172B3A;font-family:system-ui,-apple-system,sans-serif;padding:24px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">' +
-              '<div style="max-width:420px;width:100%;background:#FFFFFF;border:1px solid #DCE4ED;border-radius:14px;padding:20px;box-sizing:border-box;">' +
-                '<div style="font-size:17px;font-weight:700;color:#17324D;margin-bottom:8px;">BOUTIKA-GESTION — Chargement interrompu</div>' +
-                '<div style="font-size:13px;line-height:1.5;color:#5A6B7C;margin-bottom:12px;">' +
-                  'L’application n’a pas pu démarrer sur cet appareil. Si votre téléphone est ancien, mettez à jour <b>Android System WebView</b> depuis le Play Store puis réessayez.' +
+            '<div style="min-height:100vh;background:#F4F7FA;color:#172B3A;font-family:system-ui,-apple-system,sans-serif;padding:20px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">' +
+              '<div style="max-width:420px;width:100%;background:#FFFFFF;border:1px solid #DCE4ED;border-radius:16px;padding:22px;box-sizing:border-box;">' +
+                '<div style="font-size:17px;font-weight:700;color:#071B3A;margin-bottom:4px;">BOUTIKA AI rencontre un problème de démarrage</div>' +
+                '<div style="font-size:12px;font-family:monospace;color:#5A6B7C;margin-bottom:12px;">Diagnostic : <b style="color:#172B3A;">' + escapeHtml(diagId) + '</b></div>' +
+                '<div style="font-size:13px;line-height:1.5;color:#172B3A;margin-bottom:12px;">' + escapeHtml(explainError(safeDetail)) + '</div>' +
+                '<div style="font-size:11px;line-height:1.45;background:#F7F9FC;border:1px solid #DCE4ED;border-radius:10px;padding:10px;color:#172B3A;word-break:break-word;margin-bottom:14px;">' +
+                  escapeHtml(safeDetail) + '<br><span style="color:#5A6B7C;">' + escapeHtml(envInfo) + '</span>' +
                 '</div>' +
-                '<div style="font-size:11px;line-height:1.4;background:#F7F9FC;border:1px solid #DCE4ED;border-radius:8px;padding:10px;color:#172B3A;word-break:break-word;margin-bottom:14px;">' +
-                  escapeHtml(detail) + '<br><span style="color:#5A6B7C;">' + escapeHtml(getChromeInfo()) + '</span>' +
+                '<div style="display:flex;flex-direction:column;gap:8px;">' +
+                  '<button type="button" onclick="window.location.reload()" style="width:100%;min-height:44px;background:#071B3A;color:#FFFFFF;border:0;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;">Réessayer</button>' +
+                  '<button type="button" onclick="window.__BTK_COPY_BOOT_DIAG__(this)" style="width:100%;min-height:44px;background:#FFFFFF;color:#172B3A;border:1px solid #DCE4ED;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;">Copier le diagnostic</button>' +
                 '</div>' +
-                '<button type="button" onclick="window.location.reload()" style="width:100%;min-height:44px;background:#17324D;color:#FFFFFF;border:0;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;">Recharger l’application</button>' +
               '</div>' +
             '</div>';
         };
@@ -99,36 +243,39 @@
             text = 'Impossible de charger : ' + (ev.target.src || ev.target.href);
           }
           if (text) {
-            window.__BTK_BOOT_ERRORS__.push(text);
+            window.__BTK_BOOT_ERRORS__.push(sanitizeText(text));
           }
-          if (!window.__BTK_APP_MOUNTED__) {
-            setTimeout(function () {
-              if (!window.__BTK_APP_MOUNTED__) {
-                window.__BTK_SHOW_BOOT_ERROR__(text);
-              }
-            }, 600);
-          }
+          setTimeout(function () {
+            var root = document.getElementById('root');
+            if (!window.__BTK_APP_MOUNTED__ || isRootVisuallyEmpty(root)) {
+              window.__BTK_SHOW_BOOT_ERROR__(text, 'window-error');
+            }
+          }, 600);
         }, true);
 
         window.addEventListener('unhandledrejection', function (ev) {
-          if (window.__BTK_APP_MOUNTED__) return;
           var r = ev && ev.reason;
           var text = r && r.message ? r.message : String(r || '');
           if (text) {
-            window.__BTK_BOOT_ERRORS__.push(text);
+            window.__BTK_BOOT_ERRORS__.push(sanitizeText(text));
             setTimeout(function () {
-              if (!window.__BTK_APP_MOUNTED__) {
-                window.__BTK_SHOW_BOOT_ERROR__(text);
+              var root = document.getElementById('root');
+              if (!window.__BTK_APP_MOUNTED__ || isRootVisuallyEmpty(root)) {
+                window.__BTK_SHOW_BOOT_ERROR__(text, 'unhandled-rejection');
               }
             }, 600);
           }
         });
 
         setTimeout(function () {
-          if (!window.__BTK_APP_MOUNTED__) {
-            window.__BTK_SHOW_BOOT_ERROR__(window.__BTK_BOOT_ERRORS__[0] || 'Délai de démarrage dépassé (module JS non exécuté ou WebView incompatible).');
+          var root = document.getElementById('root');
+          if (!window.__BTK_APP_MOUNTED__ || isRootVisuallyEmpty(root)) {
+            window.__BTK_SHOW_BOOT_ERROR__(
+              window.__BTK_BOOT_ERRORS__[0] || 'Délai de démarrage dépassé (module JS non exécuté ou WebView incompatible).',
+              'watchdog'
+            );
           }
-        }, 10000);
+        }, 12000);
       })();
     </script>
   </head>

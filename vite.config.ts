@@ -373,6 +373,17 @@ export default defineConfig(() => {
             if (asset.type === 'asset' && asset.fileName.endsWith('.css') && typeof asset.source === 'string') {
               asset.source = patchCssForOlderAndroidWebView(asset.source);
             }
+            if (
+              asset.type === 'chunk' &&
+              asset.fileName.endsWith('.js') &&
+              typeof asset.code === 'string' &&
+              asset.code.includes('_fromEpochNanoseconds')
+            ) {
+              asset.code = asset.code.replace(
+                /(^|[=(+\-*/%,?:;!\s])(1000000000|0|1)n(?=[),;:\s+\-*/%}?]|$)/g,
+                '$1BigInt($2)',
+              );
+            }
           }
         },
       },

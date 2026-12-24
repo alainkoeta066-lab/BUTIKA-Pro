@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import { initializeApp } from 'firebase/app';
+import { type FirebaseApp, getApps, initializeApp } from 'firebase/app';
 import {
   type Auth,
   browserLocalPersistence,
@@ -24,9 +24,25 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 export const SUPER_ADMIN_EMAIL = 'alainkoeta066@gmail.com';
 
-const app = initializeApp(firebaseConfig);
-
 let firestoreInitError: string | null = null;
+
+function createFirebaseApp(): FirebaseApp {
+  try {
+    const existing = typeof getApps === 'function' ? getApps() : [];
+    if (existing.length > 0 && existing[0]) {
+      return existing[0];
+    }
+    return initializeApp(firebaseConfig);
+  } catch (err) {
+    firestoreInitError = err instanceof Error ? err.message : String(err);
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      console.warn('[firebase] Initialisation de l’application Firebase impossible :', firestoreInitError);
+    }
+    return {} as FirebaseApp;
+  }
+}
+
+const app = createFirebaseApp();
 
 export function isFirestoreServiceAvailable(): boolean {
   return firestoreInitError === null;

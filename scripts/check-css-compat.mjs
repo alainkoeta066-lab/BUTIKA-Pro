@@ -58,12 +58,32 @@ for (const fileName of cssFiles) {
   }
 }
 
+const jsFiles = fs
+  .readdirSync(ASSETS_DIR)
+  .filter((name) => name.endsWith('.js'))
+  .sort();
+
+const JS_BIGINT_LITERAL_RE = /(?:^|[=(+\-*/%,?:;!\s])(?:1000000000|0|1)n(?=[),;:\s+\-*/%}?]|$)/g;
+for (const fileName of jsFiles) {
+  const fullPath = path.join(ASSETS_DIR, fileName);
+  const content = fs.readFileSync(fullPath, 'utf8');
+  JS_BIGINT_LITERAL_RE.lastIndex = 0;
+  const matches = content.match(JS_BIGINT_LITERAL_RE);
+  if (matches && matches.length > 0) {
+    violations.push({
+      fileName,
+      label: 'littéral BigInt brut (incompatible WebView < Chrome 67)',
+      count: matches.length,
+    });
+  }
+}
+
 if (violations.length > 0) {
-  console.error(`[check-css-compat] Échec : CSS incompatible avec Chrome/WebView 88+ détecté dans ${cssFiles.length} fichier(s) vérifié(s) :`);
+  console.error(`[check-css-compat] Échec : incompatibilité Android WebView détectée dans ${cssFiles.length} CSS / ${jsFiles.length} JS vérifié(s) :`);
   for (const v of violations) {
     console.error(`  - ${v.fileName} : ${v.count} occurrence(s) de "${v.label}"`);
   }
   process.exit(1);
 }
 
-console.log(`[check-css-compat] OK : ${cssFiles.length} fichier(s) CSS vérifié(s), aucune syntaxe incompatible (oklch, dvh/svh/lvh, :has, :where, :is, ${AT_CONTAINER}, @layer, hex 4/8 chiffres, translate:, rotate:, inset, padding/margin-inline/block/start/end).`);
+console.log(`[check-css-compat] OK : ${cssFiles.length} fichier(s) CSS et ${jsFiles.length} fichier(s) JS vérifié(s), aucune syntaxe incompatible (oklch, dvh/svh/lvh, :has, :where, :is, ${AT_CONTAINER}, @layer, hex 4/8 chiffres, translate:, rotate:, inset, padding/margin-inline/block/start/end, littéraux BigInt bruts).`);

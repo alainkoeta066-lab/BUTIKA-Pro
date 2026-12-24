@@ -1,66 +1,149 @@
 import React from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Check, Copy, RotateCcw } from 'lucide-react';
+import {
+  buildBootDiagnosticPayload,
+  copyDiagnosticText,
+  type BootDiagnosticPayload,
+} from '../utils/bootDiagnostics';
 import { isDynamicImportError } from '../utils/lazyWithRetry';
+
+interface Props {
+  children: React.ReactNode;
+  stage?: string;
+}
 
 interface State {
   hasError: boolean;
-  message: string;
+  diagnostic: BootDiagnosticPayload | null;
   isModuleLoadError: boolean;
+  copied: boolean;
+  copyFailed: boolean;
 }
 
-export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
-  constructor(props: { children: React.ReactNode }) {
+export class ErrorBoundary extends React.Component<Props, State> {
+  private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(props: Props) {
     super(props);
-    this.state = { hasError: false, message: '', isModuleLoadError: false };
+    this.state = {
+      hasError: false,
+      diagnostic: null,
+      isModuleLoadError: false,
+      copied: false,
+      copyFailed: false,
+    };
   }
 
-  static getDerivedStateFromError(error: Error): State {
+  static getDerivedStateFromError(error: Error): Partial<State> {
+    const isModuleLoadError = isDynamicImportError(error);
     return {
       hasError: true,
-      message: error.message || 'Une erreur inattendue est survenue.',
-      isModuleLoadError: isDynamicImportError(error),
+      isModuleLoadError,
+      diagnostic: buildBootDiagnosticPayload(error, {
+        stage: 'render',
+        isModuleLoadError,
+      }),
+      copied: false,
+      copyFailed: false,
     };
   }
 
   componentDidCatch(error: Error) {
-    console.error('ErrorBoundary caught:', error);
+    const stage = this.props.stage || 'render';
+    const payload = buildBootDiagnosticPayload(error, {
+      stage,
+      isModuleLoadError: isDynamicImportError(error),
+    });
+    console.error(`[ErrorBoundary:${stage}] ${payload.diagnosticId}: ${payload.sanitizedMessage}`);
   }
 
-  render() {
-    if (this.state.hasError) {
-      let friendly = 'Une erreur technique est survenue lors de la communication avec la base de données.';
-      if (this.state.isModuleLoadError) {
-        friendly =
-          'Le chargement de cet écran a été interrompu (reconnexion ou mise à jour du serveur en cours). Appuyez sur « Recharger l’application » pour continuer.';
-      } else {
-        try {
-          const parsed = JSON.parse(this.state.message);
-          if (parsed?.error) {
-            friendly = `Accès ou opération refusée : ${parsed.error}`;
-          }
-        } catch {
-          friendly = this.state.message;
-        }
-      }
+  componentWillUnmount() {
+    if (this.copyResetTimer !== null) {
+      clearTimeout(this.copyResetTimer);
+      this.copyResetTimer = null;
+    }
+  }
 
+  private handleRetry = () => {
+    if (this.state.isModuleLoadError && typeof window !== 'undefined') {
+      window.location.reload();
+      return;
+    }
+    this.setState({
+      hasError: false,
+      diagnostic: null,
+      isModuleLoadError: false,
+      copied: false,
+      copyFailed: false,
+    });
+  };
+
+  private handleCopy = async () => {
+    if (!this.state.diagnostic) return;
+    const ok = await copyDiagnosticText(this.state.diagnostic.reportText);
+    this.setState({ copied: ok, copyFailed: !ok });
+    if (this.copyResetTimer !== null) {
+      clearTimeout(this.copyResetTimer);
+    }
+    this.copyResetTimer = setTimeout(() => {
+      this.setState({ copied: false, copyFailed: false });
+    }, 3000);
+  };
+
+  render() {
+    if (this.state.hasError && this.state.diagnostic) {
+      const d = this.state.diagnostic;
       return (
-        <div className="min-h-screen bg-[#F4F7FA] flex items-center justify-center p-6">
-          <div className="w-full max-w-md rounded-xl border border-[#E1E8EF] bg-white p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-3 text-[#C34242]">
-              <AlertTriangle className="w-5 h-5 shrink-0" />
-              <h2 className="text-base font-display font-bold text-[#17324D]">
-                Interruption de session
-              </h2>
+        <div className="min-h-screen bg-[#F4F7FA] flex items-center justify-center p-5">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4ED] bg-white p-6 shadow-xs space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#FDF1F1] border border-[#ECC0C0] text-[#B83737] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h1 className="text-base font-display font-bold text-[#071B3A] leading-snug">
+                  {d.title}
+                </h1>
+                <p className="text-xs font-mono text-[#5A6B7C]">
+                  Diagnostic : <span className="font-semibold text-[#172B3A]">{d.diagnosticId}</span>
+                </p>
+              </div>
             </div>
-            <p className="text-sm text-[#617282] leading-relaxed">{friendly}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#17324D] hover:bg-[#1E4163] rounded-xl transition-colors"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Recharger l&apos;application</span>
-            </button>
+
+            <p className="text-sm text-[#172B3A] leading-relaxed">{d.explanation}</p>
+
+            <div className="rounded-xl border border-[#DCE4ED] bg-[#F7F9FC] p-3 text-xs text-[#5A6B7C] space-y-1 break-words">
+              <div className="font-medium text-[#172B3A]">{d.sanitizedMessage}</div>
+              <div>{d.environment}</div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={this.handleRetry}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#071B3A] hover:bg-[#102B50] rounded-xl transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Réessayer</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void this.handleCopy()}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-[#172B3A] bg-white border border-[#DCE4ED] hover:bg-[#F4F7FA] rounded-xl transition-colors"
+              >
+                {this.state.copied ? (
+                  <>
+                    <Check className="w-4 h-4 text-[#078A32]" />
+                    <span>Copié</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4" />
+                    <span>{this.state.copyFailed ? 'Copie impossible' : 'Copier le diagnostic'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       );
