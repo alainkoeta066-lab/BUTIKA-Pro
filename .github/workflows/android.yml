@@ -31,7 +31,10 @@ jobs:
           cache: 'gradle'
 
       - name: Installer les dépendances npm
-        run: npm ci
+        # Le lockfile actuel omet des dépendances optionnelles publiées par
+        # Rollup/Rolldown. npm install les résout et réconcilie le lockfile
+        # dans l'environnement CI avant les vérifications.
+        run: npm install --no-audit --no-fund
 
       - name: Vérifier le typage TypeScript
         run: npm run lint
