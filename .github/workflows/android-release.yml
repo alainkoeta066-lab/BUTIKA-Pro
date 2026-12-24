@@ -86,6 +86,7 @@ jobs:
             echo "Secret GOOGLE_SERVICES_JSON_BASE64 non défini : utilisation de android/app/google-services.json présent dans le dépôt."
             exit 0
           fi
+          mkdir -p android/app
           printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/google-services.json
 
       - name: Vérifier google-services.json et SDK Google Sign-In natif
@@ -93,6 +94,10 @@ jobs:
         run: |
           node -e '
             const fs = require("fs");
+            if (!fs.existsSync("android/app/google-services.json")) {
+              console.error("::error::Fichier android/app/google-services.json introuvable dans le dépôt GitHub. Ajoutez-le dans android/app/google-services.json OU configurez le secret GitHub GOOGLE_SERVICES_JSON_BASE64 dans Settings -> Secrets and variables -> Actions.");
+              process.exit(1);
+            }
             const gs = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
             const clients = Array.isArray(gs.client) ? gs.client : [];
             const boutikaClient = clients.find(c => c?.client_info?.android_client_info?.package_name === "com.boutika");
