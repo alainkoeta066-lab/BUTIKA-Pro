@@ -7,6 +7,10 @@ const cloudServiceText = readFileSync(
   resolve(process.cwd(), 'src/services/boutikaCloud.ts'),
   'utf8',
 );
+const adminViewText = readFileSync(
+  resolve(process.cwd(), 'src/components/boutika/AdminConsoleView.tsx'),
+  'utf8',
+);
 
 describe('Visibilité des boutiques dans la console administrateur', () => {
   it('autorise le compte propriétaire vérifié même si un ancien claim merchant/employee est présent', () => {
