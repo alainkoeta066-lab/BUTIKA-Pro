@@ -1,4 +1,4 @@
-import { auth } from '../firebase';
+import { auth, isFirebaseAuthAvailable } from '../firebase';
 import type { ShopSnapshot } from './shopTools/types';
 import type { AssistantHistoryTurn } from '../utils/assistantContext';
 import type { TokenUsageSummary } from '../utils/assistantSecurity';
@@ -20,7 +20,7 @@ export async function askShopGeminiAssistant(params: {
   snapshot: ShopSnapshot;
   history: AssistantHistoryTurn[];
 }): Promise<OnlineAssistantResult> {
-  const currentUser = auth.currentUser;
+  const currentUser = isFirebaseAuthAvailable() ? auth?.currentUser : null;
   if (!currentUser) {
     return {
       ok: false,

@@ -47,6 +47,7 @@ import {
   auth,
   db,
   handleFirestoreError,
+  isFirebaseAuthAvailable,
   OperationType,
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
@@ -268,6 +269,9 @@ export async function signInAdminOwnerWithGoogle(emailHint?: string): Promise<Us
   if (activeGoogleSignInPromise) {
     return activeGoogleSignInPromise;
   }
+  if (!isFirebaseAuthAvailable() || !auth) {
+    throw new Error('Authentification Firebase indisponible. Les fonctions Cloud ne sont pas accessibles.');
+  }
   if (isNativeApp() || isWebView()) {
     const err = Object.assign(
       new Error(
@@ -299,6 +303,9 @@ export async function signInAdminOwnerWithGoogle(emailHint?: string): Promise<Us
 }
 
 export async function signOutCloud(): Promise<void> {
+  if (!isFirebaseAuthAvailable() || !auth) {
+    throw new Error('Authentification Firebase indisponible. Aucune session Cloud ne peut être fermée.');
+  }
   await signOut(auth);
 }
 
@@ -1884,7 +1891,7 @@ export function subscribePublicPlatformConfig(
     doc(db, 'platformConfig', 'public'),
     (snap) => {
       if (!snap.exists()) {
-        if (!publicLoaded && auth.currentUser?.emailVerified) {
+        if (!publicLoaded && auth?.currentUser?.emailVerified) {
           void getDoc(doc(db, 'platformConfig', 'settings'))
             .then((settingsSnap) => {
               if (!settingsSnap.exists() || publicLoaded) return;

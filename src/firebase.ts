@@ -9,6 +9,7 @@ import {
   indexedDBLocalPersistence,
   initializeAuth,
   inMemoryPersistence,
+  onAuthStateChanged,
   type Persistence,
 } from 'firebase/auth';
 import {
@@ -25,6 +26,8 @@ import firebaseConfig from '../firebase-applet-config.json';
 export const SUPER_ADMIN_EMAIL = 'alainkoeta066@gmail.com';
 
 let firestoreInitError: string | null = null;
+let firebaseAppInitError: string | null = null;
+let firebaseAuthInitError: string | null = null;
 
 function createFirebaseApp(): FirebaseApp {
   try {
@@ -34,9 +37,10 @@ function createFirebaseApp(): FirebaseApp {
     }
     return initializeApp(firebaseConfig);
   } catch (err) {
-    firestoreInitError = err instanceof Error ? err.message : String(err);
+    firebaseAppInitError = err instanceof Error ? err.message : String(err);
+    firestoreInitError = firebaseAppInitError;
     if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-      console.warn('[firebase] Initialisation de l’application Firebase impossible :', firestoreInitError);
+      console.warn('[firebase] Initialisation de l’application Firebase impossible :', firebaseAppInitError);
     }
     return {} as FirebaseApp;
   }
@@ -170,12 +174,59 @@ function buildRuntimeAuthPersistences(isNative: boolean): Persistence[] {
   return candidates;
 }
 
-function createAuthInstance(): Auth {
+function isFirebaseAuthInstance(candidate: unknown): candidate is Auth {
+  if (typeof candidate !== 'object' || candidate === null) return false;
+  const authCandidate = candidate as {
+    app?: unknown;
+    currentUser?: unknown;
+    onAuthStateChanged?: unknown;
+  };
+  return (
+    authCandidate.app !== undefined &&
+    'currentUser' in authCandidate &&
+    typeof authCandidate.onAuthStateChanged === 'function'
+  );
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function recordAuthInitFailure(error: unknown): null {
+  firebaseAuthInitError = describeError(error);
+  if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+    console.warn('[firebase] Auth indisponible, les fonctionnalités locales restent actives :', firebaseAuthInitError);
+  }
+  return null;
+}
+
+export function getFirebaseAuthInitError(): string | null {
+  return firebaseAuthInitError;
+}
+
+export function isFirebaseAuthAvailable(): boolean {
+  return firebaseAuthInitError === null && isFirebaseAuthInstance(auth);
+}
+
+function createAuthInstance(): Auth | null {
+  if (firebaseAppInitError) {
+    return recordAuthInitFailure(
+      new Error(`Firebase App indisponible : ${firebaseAppInitError}`),
+    );
+  }
+  const getValidAuth = (): Auth => {
+    const instance = getAuth(app);
+    if (!isFirebaseAuthInstance(instance)) {
+      throw new Error('Firebase Auth a retourné une instance invalide (onAuthStateChanged indisponible).');
+    }
+    return instance;
+  };
+
   if (typeof window === 'undefined' || typeof document === 'undefined' || typeof navigator === 'undefined') {
     try {
-      return getAuth(app);
-    } catch {
-      return {} as Auth;
+      return getValidAuth();
+    } catch (error) {
+      return recordAuthInitFailure(error);
     }
   }
   let isNative = false;
@@ -186,7 +237,7 @@ function createAuthInstance(): Auth {
   }
   const persistence = buildRuntimeAuthPersistences(isNative);
   try {
-    return initializeAuth(
+    const instance = initializeAuth(
       app,
       isNative
         ? { persistence }
@@ -195,17 +246,44 @@ function createAuthInstance(): Auth {
             popupRedirectResolver: browserPopupRedirectResolver,
           },
     );
-  } catch {
+    if (!isFirebaseAuthInstance(instance)) {
+      throw new Error('Firebase Auth a retourné une instance invalide (onAuthStateChanged indisponible).');
+    }
+    return instance;
+  } catch (initError) {
     try {
-      return getAuth(app);
-    } catch {
-      return {} as Auth;
+      return getValidAuth();
+    } catch (fallbackError) {
+      return recordAuthInitFailure(
+        new Error(
+          `initializeAuth a échoué (${describeError(initError)}); getAuth a échoué (${describeError(fallbackError)}).`,
+        ),
+      );
     }
   }
 }
 
 export const db = createFirestoreInstance();
 export const auth = createAuthInstance();
+
+export function subscribeToFirebaseAuth(
+  listener: (user: Auth['currentUser']) => void,
+): (() => void) | null {
+  if (!isFirebaseAuthInstance(auth) || typeof onAuthStateChanged !== 'function') {
+    return null;
+  }
+  try {
+    const unsubscribe = onAuthStateChanged(auth, listener);
+    if (typeof unsubscribe !== 'function') {
+      return recordAuthInitFailure(
+        new Error('Firebase Auth a retourné un désabonnement invalide.'),
+      );
+    }
+    return unsubscribe;
+  } catch (error) {
+    return recordAuthInitFailure(error);
+  }
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -241,13 +319,13 @@ export function handleFirestoreError(
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: auth?.currentUser?.uid,
+      email: auth?.currentUser?.email,
+      emailVerified: auth?.currentUser?.emailVerified,
+      isAnonymous: auth?.currentUser?.isAnonymous,
+      tenantId: auth?.currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        auth?.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -303,6 +381,9 @@ async function isFirestoreConfigInvalid(): Promise<boolean> {
 }
 
 export async function testConnection(): Promise<void> {
+  if (!isFirestoreServiceAvailable()) {
+    return;
+  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
   }

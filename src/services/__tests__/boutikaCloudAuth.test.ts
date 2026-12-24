@@ -25,6 +25,7 @@ vi.mock('../../firebase', () => ({
       return authMocks.authCurrentUser;
     },
   },
+  isFirebaseAuthAvailable: vi.fn(() => true),
   db: {},
   SUPER_ADMIN_EMAIL: 'alainkoeta066@gmail.com',
   OperationType: { CREATE: 'create', UPDATE: 'update', DELETE: 'delete', GET: 'get', LIST: 'list', WRITE: 'write' },

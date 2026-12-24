@@ -17,6 +17,7 @@ const mockFirebaseAuth = vi.hoisted(() => ({
 vi.mock('../../firebase', () => ({
   auth: mockFirebaseAuth,
   db: {},
+  isFirebaseAuthAvailable: vi.fn(() => true),
 }));
 
 import {

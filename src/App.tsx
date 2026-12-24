@@ -9,12 +9,17 @@ import { AdminAccessDeniedView } from './components/boutika/AdminAccessDeniedVie
 import { AdminSecurityGate } from './components/boutika/AdminSecurityGate';
 import { AuthAndBillingFlow } from './components/boutika/AuthAndBillingFlow';
 import { ShopLockScreen } from './components/boutika/ShopLockScreen';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import { type User } from 'firebase/auth';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
-import { auth, testConnection } from './firebase';
+import {
+  auth,
+  getFirebaseAuthInitError,
+  subscribeToFirebaseAuth,
+  testConnection,
+} from './firebase';
 import {
   type AdminCloudState,
   approveCloudAdminPayment,
@@ -153,7 +158,10 @@ const MerchantShell = lazyWithRetry(() =>
     default: m.MerchantShell,
   })),
 );
-import { CLOUD_FALLBACK_TO_LOCAL_MSG } from './services/nativeGoogleAuth';
+import {
+  CLOUD_FALLBACK_TO_LOCAL_MSG,
+  CLOUD_UNAVAILABLE_LOCAL_MODE_MSG,
+} from './services/nativeGoogleAuth';
 import {
   createLocalPhoneAccount,
   listLegacyUnattachedShops,
@@ -1211,7 +1219,7 @@ export default function App() {
     // Aucun appel Google OAuth / getRedirectResult au démarrage de l'application.
     clearPendingGoogleAuthDraft();
 
-    const unsubAuth = onAuthStateChanged(auth, (user) => {
+    const unsubAuth = subscribeToFirebaseAuth((user) => {
       if (merchantUnsubRef.current) {
         merchantUnsubRef.current();
         merchantUnsubRef.current = null;
@@ -1242,6 +1250,29 @@ export default function App() {
 
       startMerchantCloudSubscription(user.uid);
     });
+    if (!unsubAuth) {
+      const error = getFirebaseAuthInitError();
+      const notice = error
+        ? `Authentification Cloud indisponible : ${error}`
+        : 'Authentification Cloud indisponible dans cet environnement.';
+      setCloudAuthError(notice);
+      setCloudFallbackNotice(CLOUD_UNAVAILABLE_LOCAL_MODE_MSG);
+      setMerchantCloud({
+        ...emptyMerchantCloudState(),
+        loading: false,
+        error: notice,
+      });
+      setFirebaseUser(null);
+      setAuthReady(true);
+      setAdminSession(null);
+      setServerAdminAuth({ status: 'denied', role: 'unauthenticated' });
+      return () => {
+        if (merchantUnsubRef.current) {
+          merchantUnsubRef.current();
+          merchantUnsubRef.current = null;
+        }
+      };
+    }
 
     return () => {
       unsubAuth();
@@ -1253,7 +1284,7 @@ export default function App() {
   }, [startMerchantCloudSubscription]);
 
   const handleRetryMerchantCloudLookup = useCallback(() => {
-    const uid = (firebaseUser ?? auth.currentUser)?.uid;
+    const uid = (firebaseUser ?? auth?.currentUser)?.uid;
     if (!uid) return;
     startMerchantCloudSubscription(uid);
   }, [firebaseUser, startMerchantCloudSubscription]);
@@ -4779,7 +4810,7 @@ export default function App() {
       };
     }
     try {
-      const user = firebaseUser ?? auth.currentUser;
+      const user = firebaseUser ?? auth?.currentUser;
       if (!user) {
         return {
           ok: false,

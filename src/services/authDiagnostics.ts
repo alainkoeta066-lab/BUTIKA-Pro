@@ -101,9 +101,7 @@ function readFirebaseRuntimeOptions(): {
   projectId: string;
   matchesExpected: boolean;
 } {
-  const opts = (
-    auth as { app?: { options?: { authDomain?: string; projectId?: string } } } | undefined
-  )?.app?.options;
+  const opts = auth?.app?.options;
   const authDomain = (opts?.authDomain || firebaseConfig.authDomain || 'unknown').trim();
   const projectId = (opts?.projectId || firebaseConfig.projectId || 'unknown').trim();
   const matchesExpected =

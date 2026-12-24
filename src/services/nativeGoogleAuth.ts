@@ -8,6 +8,9 @@ export const GOOGLE_CLOUD_UNAVAILABLE_NON_BLOCKING_MSG =
 export const CLOUD_FALLBACK_TO_LOCAL_MSG =
   'Votre boutique est enregistrée en mode local autonome sur cet appareil avec votre numéro de téléphone et votre code PIN personnel. Pensez à exporter une sauvegarde chiffrée (.boutika) régulièrement.';
 
+export const CLOUD_UNAVAILABLE_LOCAL_MODE_MSG =
+  'Le service Cloud est indisponible pour le moment. Vos données locales sont conservées : les ventes, stocks et opérations locales restent accessibles. La synchronisation et les services en ligne sont temporairement désactivés.';
+
 export const LOCAL_MODE_BACKUP_REMINDER =
   'En mode local, vos données restent sur cet appareil. Le numéro et le code PIN ne suffisent pas à récupérer une boutique perdue sans sauvegarde chiffrée (.boutika).';
 

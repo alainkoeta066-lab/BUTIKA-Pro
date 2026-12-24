@@ -407,6 +407,7 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
+      dedupe: ['@firebase/app', '@firebase/auth'],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },

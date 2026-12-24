@@ -1,4 +1,4 @@
-import { auth } from '../firebase';
+import { auth, isFirebaseAuthAvailable } from '../firebase';
 import type {
   AdminAlertRecord,
   AdminAlertStatus,
@@ -95,7 +95,7 @@ function isNativeWebViewWithoutApiBase(url: string): boolean {
 }
 
 async function getCurrentOwnerIdToken(forceRefresh = false): Promise<string | null> {
-  if (!auth) return null;
+  if (!isFirebaseAuthAvailable() || !auth) return null;
   if (typeof (auth as { authStateReady?: () => Promise<void> }).authStateReady === 'function') {
     try {
       await (auth as { authStateReady: () => Promise<void> }).authStateReady();

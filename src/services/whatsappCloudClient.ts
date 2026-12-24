@@ -1,4 +1,4 @@
-import { auth } from '../firebase';
+import { auth, isFirebaseAuthAvailable } from '../firebase';
 import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 
 export interface ServerCapabilities {
@@ -87,7 +87,7 @@ export async function sendReportViaWhatsAppCloud(params: {
   pdfBytes?: Uint8Array;
   fileName?: string;
 }): Promise<WhatsAppCloudSendResult> {
-  const currentUser = auth.currentUser;
+  const currentUser = isFirebaseAuthAvailable() ? auth?.currentUser : null;
   if (!currentUser) {
     return {
       ok: false,
