@@ -287,6 +287,8 @@ export const AdminConsoleView: React.FC<Props> = ({
     aiTier: 'Standard',
     dashboardAccess: true,
     highlighted: false,
+    kind: 'custom' as const,
+    originalPriceFCFA: 0,
     initialFeature: '',
   });
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -918,6 +920,8 @@ export const AdminConsoleView: React.FC<Props> = ({
       aiTier: 'Standard',
       dashboardAccess: true,
       highlighted: false,
+      kind: 'custom',
+      originalPriceFCFA: 0,
       initialFeature: '',
     });
     setNewPlanIdTouched(false);
@@ -955,7 +959,14 @@ export const AdminConsoleView: React.FC<Props> = ({
 
     const maxDaily = Math.max(0, Math.round(Number(newPlanDraft.maxDailySales) || 0));
     const initialFeat = newPlanDraft.initialFeature.trim();
+    const originalPrice = Math.round(Number(newPlanDraft.originalPriceFCFA) || 0);
+    if (newPlanDraft.kind === 'promotion' && originalPrice <= Math.round(Number(newPlanDraft.priceFCFA) || 0)) {
+      setAddPlanError('Pour une promotion, le tarif de référence doit être supérieur au prix promotionnel.');
+      return;
+    }
     const createdPlan: SubscriptionPlan = {
+      kind: newPlanDraft.kind,
+      ...(newPlanDraft.kind === 'promotion' ? { originalPriceFCFA: originalPrice } : {}),
       id: normalizedId,
       name: trimmedName,
       tagline: newPlanDraft.tagline.trim(),
@@ -1008,10 +1019,13 @@ export const AdminConsoleView: React.FC<Props> = ({
   const sanitizedPlansDraft = useMemo(
     () =>
       plansDraft.map((p) => {
-        const { maxDailySales, ...rest } = p;
+        const { maxDailySales, originalPriceFCFA, ...rest } = p;
         const normalizedMaxDaily = Math.max(0, Math.round(Number(maxDailySales) || 0));
+        const kind = p.kind ?? (isBuiltInPlanId(p.id) ? 'standard' : 'custom');
         return {
           ...rest,
+          kind,
+          ...(kind === 'promotion' ? { originalPriceFCFA: Math.max(0, Math.round(Number(originalPriceFCFA) || 0)) } : {}),
           name: p.name.trim() || `Formule ${p.id}`,
           tagline: p.tagline.trim(),
           aiTier: p.aiTier.trim(),
@@ -1041,6 +1055,15 @@ export const AdminConsoleView: React.FC<Props> = ({
     if (isPending) return;
     setPlansSaveError(null);
     setPlansSavedNotice(null);
+
+    const invalidPromotion = plansDraft.find((p) => {
+      const kind = p.kind ?? (isBuiltInPlanId(p.id) ? 'standard' : 'custom');
+      return kind === 'promotion' && Math.round(Number(p.originalPriceFCFA) || 0) <= Math.round(Number(p.priceFCFA) || 0);
+    });
+    if (invalidPromotion) {
+      setPlansSaveError(`La formule promotionnelle « ${invalidPromotion.name} » doit avoir un tarif de référence supérieur au tarif réduit.`);
+      return;
+    }
 
     await runWithMinDelay('save-plans', async () => {
       const nextPlans = sanitizedPlansDraft;
@@ -3039,6 +3062,18 @@ export const AdminConsoleView: React.FC<Props> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">Nature de l'offre</label>
+                    <select
+                      value={newPlanDraft.kind}
+                      onChange={(e) => setNewPlanDraft((prev) => ({ ...prev, kind: e.target.value as 'standard' | 'promotion' | 'custom' }))}
+                      className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    >
+                      <option value="standard">Standard</option>
+                      <option value="promotion">Promotion</option>
+                      <option value="custom">Personnalisée</option>
+                    </select>
+                  </div>
+                  <div>
                     <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
                       Nom de la formule *
                     </label>
@@ -3093,6 +3128,19 @@ export const AdminConsoleView: React.FC<Props> = ({
                   </div>
                 </div>
 
+                {newPlanDraft.kind === 'promotion' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">Tarif normal avant promotion (F CFA)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      step={100}
+                      value={newPlanDraft.originalPriceFCFA}
+                      onChange={(e) => setNewPlanDraft((prev) => ({ ...prev, originalPriceFCFA: Math.max(0, Number(e.target.value) || 0) }))}
+                      className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                    />
+                  </div>
+                )}
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
@@ -3355,7 +3403,32 @@ export const AdminConsoleView: React.FC<Props> = ({
                     />
                   </div>
 
+                  {p.kind === 'promotion' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">Tarif normal avant promotion (F CFA)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={p.originalPriceFCFA ?? 0}
+                        onChange={(e) => updatePlanDraftField(p.id, { originalPriceFCFA: Math.max(0, Number(e.target.value) || 0) })}
+                        className="w-full min-h-[40px] px-3 py-1.5 text-sm font-mono tabular-nums rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                      />
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">Nature de l'offre</label>
+                      <select
+                        value={p.kind ?? (isBuiltInPlanId(p.id) ? 'standard' : 'custom')}
+                        onChange={(e) => updatePlanDraftField(p.id, { kind: e.target.value as 'standard' | 'promotion' | 'custom' })}
+                        className="w-full min-h-[40px] px-3 py-1.5 text-xs rounded-xl border border-[#25476B] bg-[#102438] text-white"
+                      >
+                        <option value="standard">Standard</option>
+                        <option value="promotion">Promotion</option>
+                        <option value="custom">Personnalisée</option>
+                      </select>
+                    </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#7FD4D7] mb-1">
                         Tarif (F CFA)
