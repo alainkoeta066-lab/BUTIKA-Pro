@@ -9,8 +9,11 @@ const FORBIDDEN_PATTERNS = [
   { label: 's' + 'vh', regex: new RegExp('\\b\\d*\\.?\\d+' + 's' + 'vh\\b|(?<![a-zA-Z0-9_-])' + 's' + 'vh\\b', 'g') },
   { label: 'l' + 'vh', regex: new RegExp('\\b\\d*\\.?\\d+' + 'l' + 'vh\\b|(?<![a-zA-Z0-9_-])' + 'l' + 'vh\\b', 'g') },
   { label: ':has(', regex: /:has\(/g },
+  { label: ':where(', regex: /:where\(/g },
+  { label: ':is(', regex: /:is\(/g },
   { label: AT_CONTAINER, regex: new RegExp(AT_CONTAINER + '\\b', 'g') },
   { label: '@layer', regex: /@layer\b/g },
+  { label: 'couleur hex 4/8 chiffres (#rgba/#rrggbbaa)', regex: /[:,(]\s*#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{4})(?=[;),}\s])/g },
   { label: 'propriété translate:', regex: /(?:^|[{;])\s*translate\s*:/g },
   { label: 'propriété rotate:', regex: /(?:^|[{;])\s*rotate\s*:/g },
   { label: 'propriété inset:', regex: /(?:^|[{;])\s*inset\s*:/g },
@@ -18,8 +21,12 @@ const FORBIDDEN_PATTERNS = [
   { label: 'propriété inset-block:', regex: /(?:^|[{;])\s*inset-block\s*:/g },
   { label: 'propriété padding-inline:', regex: /(?:^|[{;])\s*padding-inline\s*:/g },
   { label: 'propriété padding-block:', regex: /(?:^|[{;])\s*padding-block\s*:/g },
+  { label: 'propriété padding-block-start:', regex: /(?:^|[{;])\s*padding-block-start\s*:/g },
+  { label: 'propriété padding-block-end:', regex: /(?:^|[{;])\s*padding-block-end\s*:/g },
   { label: 'propriété margin-inline:', regex: /(?:^|[{;])\s*margin-inline\s*:/g },
   { label: 'propriété margin-block:', regex: /(?:^|[{;])\s*margin-block\s*:/g },
+  { label: 'propriété margin-block-start:', regex: /(?:^|[{;])\s*margin-block-start\s*:/g },
+  { label: 'propriété margin-block-end:', regex: /(?:^|[{;])\s*margin-block-end\s*:/g },
 ];
 
 if (!fs.existsSync(ASSETS_DIR)) {
@@ -59,4 +66,4 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log(`[check-css-compat] OK : ${cssFiles.length} fichier(s) CSS vérifié(s), aucune syntaxe incompatible (oklch, dvh/svh/lvh, :has, ${AT_CONTAINER}, @layer, translate:, rotate:, inset, padding/margin-inline/block).`);
+console.log(`[check-css-compat] OK : ${cssFiles.length} fichier(s) CSS vérifié(s), aucune syntaxe incompatible (oklch, dvh/svh/lvh, :has, :where, :is, ${AT_CONTAINER}, @layer, hex 4/8 chiffres, translate:, rotate:, inset, padding/margin-inline/block/start/end).`);

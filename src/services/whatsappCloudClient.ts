@@ -30,12 +30,31 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+function createFetchTimeout(timeoutMs: number): { signal?: AbortSignal; clear: () => void } {
+  if (typeof AbortController === 'undefined') {
+    return { signal: undefined, clear: () => undefined };
+  }
+  const controller = new AbortController();
+  const timerId = setTimeout(() => {
+    try {
+      controller.abort();
+    } catch {
+      // Ignore abort errors on legacy engines
+    }
+  }, timeoutMs);
+  return {
+    signal: controller.signal,
+    clear: () => clearTimeout(timerId),
+  };
+}
+
 export async function fetchServerCapabilities(): Promise<ServerCapabilities> {
   const endpoint = `${resolveApiBaseUrl()}/api/health`;
+  const timeout = createFetchTimeout(4000);
   try {
     const response = await fetch(endpoint, {
       method: 'GET',
-      signal: AbortSignal.timeout(4000),
+      signal: timeout.signal,
     });
     if (!response.ok) {
       return { reachable: false, whatsappConfigured: false, aiConfigured: false };
@@ -55,6 +74,8 @@ export async function fetchServerCapabilities(): Promise<ServerCapabilities> {
     };
   } catch {
     return { reachable: false, whatsappConfigured: false, aiConfigured: false };
+  } finally {
+    timeout.clear();
   }
 }
 
@@ -96,6 +117,7 @@ export async function sendReportViaWhatsAppCloud(params: {
   }
 
   const endpoint = `${resolveApiBaseUrl()}/api/whatsapp/send-report`;
+  const timeout = createFetchTimeout(20000);
   try {
     const pdfBase64 =
       params.pdfBytes && params.pdfBytes.length > 0
@@ -116,7 +138,7 @@ export async function sendReportViaWhatsAppCloud(params: {
         pdfBase64,
         fileName: params.fileName,
       }),
-      signal: AbortSignal.timeout(20000),
+      signal: timeout.signal,
     });
 
     const data = (await response.json().catch(() => null)) as {
@@ -149,5 +171,7 @@ export async function sendReportViaWhatsAppCloud(params: {
       code: 'NETWORK_ERROR',
       error: 'Serveur BOUTIKA-GESTION inaccessible (hors ligne). Aucun onglet WhatsApp ouvert.',
     };
+  } finally {
+    timeout.clear();
   }
 }

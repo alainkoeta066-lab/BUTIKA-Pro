@@ -140,12 +140,80 @@ function expandTwoSideProperty(
   return `${prefix}${firstProp}:${first};${secondProp}:${second}`;
 }
 
+function hexAlphaToRgba(hex: string): string {
+  const raw = hex.slice(1);
+  let r: number;
+  let g: number;
+  let b: number;
+  let a: number;
+  if (raw.length === 4) {
+    r = parseInt(raw[0] + raw[0], 16);
+    g = parseInt(raw[1] + raw[1], 16);
+    b = parseInt(raw[2] + raw[2], 16);
+    a = parseInt(raw[3] + raw[3], 16) / 255;
+  } else if (raw.length === 8) {
+    r = parseInt(raw.slice(0, 2), 16);
+    g = parseInt(raw.slice(2, 4), 16);
+    b = parseInt(raw.slice(4, 6), 16);
+    a = parseInt(raw.slice(6, 8), 16) / 255;
+  } else {
+    return hex;
+  }
+  const alpha = Math.round(a * 1000) / 1000;
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function unwrapWherePseudoClass(css: string): string {
+  let result = '';
+  let i = 0;
+  const len = css.length;
+  const needle = ':where(';
+  while (i < len) {
+    const idx = css.indexOf(needle, i);
+    if (idx === -1) {
+      result += css.slice(i);
+      break;
+    }
+    result += css.slice(i, idx);
+    let depth = 1;
+    let j = idx + needle.length;
+    while (j < len && depth > 0) {
+      if (css[j] === '(') depth += 1;
+      else if (css[j] === ')') depth -= 1;
+      j += 1;
+    }
+    if (depth === 0) {
+      const inner = css.slice(idx + needle.length, j - 1);
+      result += unwrapWherePseudoClass(inner);
+      i = j;
+    } else {
+      result += needle;
+      i = idx + needle.length;
+    }
+  }
+  return result;
+}
+
+function unwrapSimpleIsGroupHover(css: string): string {
+  return css.replace(/:is\(\.group:hover\s+([^)]+)\)/g, '.group:hover $1');
+}
+
 function patchCssForOlderAndroidWebView(css: string): string {
   const unlayered = unwrapAtLayerBlocks(css);
-  return unlayered
-    .replace(/button,input:where\(\[type=button\],\[type=reset\],\[type=submit\]\)/g, 'button,input[type=button],input[type=reset],input[type=submit]')
-    .replace(/abbr:where\(\[title\]\)/g, 'abbr[title]')
-    .replace(/:where\(select:is\(\[multiple\],\[size\]\)\)/g, 'select[multiple],select[size]')
+  const withoutLegacySelectors = unwrapSimpleIsGroupHover(
+    unwrapWherePseudoClass(
+      unlayered
+        .replace(/button,input:where\(\[type=button\],\[type=reset\],\[type=submit\]\)/g, 'button,input[type=button],input[type=reset],input[type=submit]')
+        .replace(/abbr:where\(\[title\]\)/g, 'abbr[title]')
+        .replace(/:where\(select:is\(\[multiple\],\[size\]\)\)/g, 'select[multiple],select[size]'),
+    ),
+  );
+  return withoutLegacySelectors
+    .replace(/([:,(]\s*)#([0-9a-fA-F]{8}|[0-9a-fA-F]{4})(?=[;),}\s])/g, (_m, prefix: string, hexDigits: string) => `${prefix}${hexAlphaToRgba(`#${hexDigits}`)}`)
+    .replace(/(^|[{;])\s*(?:-webkit-backdrop-filter\s*:\s*[^;{}]+\s*;\s*)?backdrop-filter\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) => {
+      const val = rawVal.trim();
+      return `${prefix}-webkit-backdrop-filter:${val};backdrop-filter:${val}`;
+    })
     .replace(/(^|[{;])\s*appearance\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) => {
       const val = rawVal.trim();
       return `${prefix}-webkit-appearance:${val};appearance:${val}`;
@@ -173,14 +241,20 @@ function patchCssForOlderAndroidWebView(css: string): string {
     )
     .replace(/(^|[{;])\s*margin-inline-start\s*:/g, '$1margin-left:')
     .replace(/(^|[{;])\s*margin-inline-end\s*:/g, '$1margin-right:')
+    .replace(/(^|[{;])\s*margin-block-start\s*:/g, '$1margin-top:')
+    .replace(/(^|[{;])\s*margin-block-end\s*:/g, '$1margin-bottom:')
     .replace(/(^|[{;])\s*padding-inline-start\s*:/g, '$1padding-left:')
     .replace(/(^|[{;])\s*padding-inline-end\s*:/g, '$1padding-right:')
+    .replace(/(^|[{;])\s*padding-block-start\s*:/g, '$1padding-top:')
+    .replace(/(^|[{;])\s*padding-block-end\s*:/g, '$1padding-bottom:')
     .replace(/(^|[{;])\s*border-block-style\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
       expandTwoSideProperty(prefix, 'border-top-style', 'border-bottom-style', rawVal),
     )
     .replace(/(^|[{;])\s*border-block-width\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
       expandTwoSideProperty(prefix, 'border-top-width', 'border-bottom-width', rawVal),
     )
+    .replace(/(^|[{;])\s*border-block-start-width\s*:/g, '$1border-top-width:')
+    .replace(/(^|[{;])\s*border-block-end-width\s*:/g, '$1border-bottom-width:')
     .replace(/(^|[{;])\s*border-inline-style\s*:\s*([^;{}]+)(?=[;}])/g, (_m, prefix: string, rawVal: string) =>
       expandTwoSideProperty(prefix, 'border-left-style', 'border-right-style', rawVal),
     )
