@@ -9,7 +9,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  enableNetwork,
   getDoc,
   getDocs,
   getDocsFromServer,
@@ -440,6 +439,9 @@ export function formatAuthErrorFr(error: unknown): string {
   }
   if (code.includes('resource-exhausted') || lowerMessage.includes('quota')) {
     return 'Le service Cloud est temporairement saturé. Patientez une minute puis réessayez.';
+  }
+  if (isTargetIdAlreadyExistsError(error)) {
+    return 'Synchronisation Cloud interrompue temporairement. Reconnexion automatique en cours… Si le problème persiste, rechargez la page.';
   }
   if (code.includes('already-exists') || lowerMessage.includes('already exists')) {
     return 'Un enregistrement identique existe déjà dans le Cloud. Rechargez la page puis réessayez.';
@@ -875,6 +877,11 @@ export function pickPrimaryBoutiqueDoc<T extends { data: () => DocumentData }>(
   return scored[0] ?? null;
 }
 
+function isTargetIdAlreadyExistsError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
+  return msg.includes('target id already exists');
+}
+
 function isTransientFirestoreNetworkError(err: unknown): boolean {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
@@ -915,9 +922,6 @@ export async function findExistingMerchantBoutiqueId(ownerUid: string): Promise<
   const retryDelays = [0, 900];
   for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
     if (retryDelays[attempt] > 0) {
-      if (typeof enableNetwork === 'function') {
-        await enableNetwork(db).catch(() => {});
-      }
       await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
     }
     try {
@@ -971,11 +975,16 @@ export function subscribeMerchantCloudData(
     expenses: [],
     memories: [],
   };
+  const RECOVERY_DELAYS_MS = [800, 1800, 3200];
   let subUnsubs: Unsubscribe[] = [];
+  let unsubBoutique: Unsubscribe | null = null;
   let activeBoutiqueId: string | null = null;
   let cancelled = false;
   let serverConfirmed = false;
   let serverProbeStarted = false;
+  let recoveryScheduled = false;
+  let recoveryAttempts = 0;
+  let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
 
   const emit = () => {
     if (!cancelled) {
@@ -983,9 +992,65 @@ export function subscribeMerchantCloudData(
     }
   };
 
+  const safeUnsub = (u: Unsubscribe | null) => {
+    if (!u) return;
+    try {
+      u();
+    } catch {
+      // Ignore une erreur lors de la libération d'un écouteur déjà interrompu par le SDK
+    }
+  };
+
   const clearSubListeners = () => {
-    for (const u of subUnsubs) u();
+    const toClose = subUnsubs;
     subUnsubs = [];
+    for (const u of toClose) {
+      safeUnsub(u);
+    }
+  };
+
+  const clearBoutiqueListener = () => {
+    const toClose = unsubBoutique;
+    unsubBoutique = null;
+    safeUnsub(toClose);
+  };
+
+  const clearRecoveryTimer = () => {
+    if (recoveryTimer !== null) {
+      clearTimeout(recoveryTimer);
+      recoveryTimer = null;
+    }
+  };
+
+  let startBoutiqueListener: () => void = () => {};
+
+  const scheduleStreamRecovery = (err: unknown) => {
+    if (cancelled || recoveryScheduled) return;
+    recoveryScheduled = true;
+    clearBoutiqueListener();
+    clearSubListeners();
+    activeBoutiqueId = null;
+    clearRecoveryTimer();
+
+    if (recoveryAttempts >= RECOVERY_DELAYS_MS.length) {
+      current.loading = false;
+      current.error =
+        'La synchronisation Cloud a été interrompue par une collision interne de session. Rechargez la page pour relancer la synchronisation.';
+      emit();
+      return;
+    }
+
+    const delayMs = RECOVERY_DELAYS_MS[recoveryAttempts];
+    recoveryAttempts += 1;
+    console.warn(
+      `[boutikaCloud] Collision Target ID détectée (${err instanceof Error ? err.message : String(err)}), réattachement ${recoveryAttempts}/${RECOVERY_DELAYS_MS.length} dans ${delayMs}ms.`,
+    );
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = null;
+      if (cancelled) return;
+      recoveryScheduled = false;
+      startBoutiqueListener();
+    }, delayMs);
   };
 
   const attachBoutiqueDoc = (docData: DocumentData) => {
@@ -1001,6 +1066,10 @@ export function subscribeMerchantCloudData(
       const bId = mapped.boutique.id;
 
       const reportSubError = (err: unknown, path: string) => {
+        if (isTargetIdAlreadyExistsError(err)) {
+          scheduleStreamRecovery(err);
+          return;
+        }
         try {
           handleFirestoreError(err, OperationType.LIST, path);
         } catch {
@@ -1124,9 +1193,6 @@ export function subscribeMerchantCloudData(
       for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
         if (cancelled || serverConfirmed) return;
         if (retryDelays[attempt] > 0) {
-          if (typeof enableNetwork === 'function') {
-            await enableNetwork(db).catch(() => {});
-          }
           await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
           if (cancelled || serverConfirmed) return;
         }
@@ -1134,6 +1200,7 @@ export function subscribeMerchantCloudData(
           const serverSnap = await getDocsFromServer(qBoutique);
           if (cancelled) return;
           serverConfirmed = true;
+          recoveryAttempts = 0;
           const primary = pickPrimaryBoutiqueDoc(serverSnap.docs);
           if (!primary) {
             applyEmptyConfirmed();
@@ -1172,52 +1239,65 @@ export function subscribeMerchantCloudData(
     window.addEventListener('online', handleOnlineRecovery);
   }
 
-  const unsubBoutique = onSnapshot(
-    qBoutique,
-    (snap) => {
-      if (!snap.metadata.fromCache) {
-        serverConfirmed = true;
-      }
+  startBoutiqueListener = () => {
+    if (cancelled) return;
+    clearBoutiqueListener();
+    unsubBoutique = onSnapshot(
+      qBoutique,
+      (snap) => {
+        if (cancelled) return;
+        if (!snap.metadata.fromCache) {
+          serverConfirmed = true;
+          recoveryAttempts = 0;
+        }
 
-      if (snap.empty) {
-        // Sur un nouveau téléphone, le premier snapshot vient du cache local vide :
-        // attendre la réponse réelle du serveur avant d'afficher "Aucune boutique".
-        if (snap.metadata.fromCache && !serverConfirmed) {
-          current.loading = true;
-          current.error = null;
-          emit();
-          runServerBoutiqueProbe();
+        if (snap.empty) {
+          // Sur un nouveau téléphone, le premier snapshot vient du cache local vide :
+          // attendre la réponse réelle du serveur avant d'afficher "Aucune boutique".
+          if (snap.metadata.fromCache && !serverConfirmed) {
+            current.loading = true;
+            current.error = null;
+            emit();
+            runServerBoutiqueProbe();
+            return;
+          }
+          applyEmptyConfirmed();
           return;
         }
-        applyEmptyConfirmed();
-        return;
-      }
 
-      const primary = pickPrimaryBoutiqueDoc(snap.docs);
-      if (!primary) {
-        applyEmptyConfirmed();
-        return;
-      }
-      attachBoutiqueDoc(primary.data());
-    },
-    (err) => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, 'boutiques');
-      } catch {
-        // Journalisé de manière structurée par handleFirestoreError ; on évite un blocage silencieux
-      }
-      current.loading = false;
-      current.error = formatAuthErrorFr(err);
-      emit();
-    },
-  );
+        const primary = pickPrimaryBoutiqueDoc(snap.docs);
+        if (!primary) {
+          applyEmptyConfirmed();
+          return;
+        }
+        attachBoutiqueDoc(primary.data());
+      },
+      (err) => {
+        if (isTargetIdAlreadyExistsError(err)) {
+          scheduleStreamRecovery(err);
+          return;
+        }
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'boutiques');
+        } catch {
+          // Journalisé de manière structurée par handleFirestoreError ; on évite un blocage silencieux
+        }
+        current.loading = false;
+        current.error = formatAuthErrorFr(err);
+        emit();
+      },
+    );
+  };
+
+  startBoutiqueListener();
 
   return () => {
     cancelled = true;
+    clearRecoveryTimer();
     if (typeof window !== 'undefined') {
       window.removeEventListener('online', handleOnlineRecovery);
     }
-    unsubBoutique();
+    clearBoutiqueListener();
     clearSubListeners();
   };
 }
@@ -1232,18 +1312,73 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
     plans: null,
     platformSettings: null,
   };
+  const RECOVERY_DELAYS_MS = [800, 1800, 3200];
   const errorsBySource: Record<string, string> = {};
+  let activeUnsubs: Unsubscribe[] = [];
+  let cancelled = false;
+  let recoveryScheduled = false;
+  let recoveryAttempts = 0;
+  let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
 
   const emit = () => {
+    if (cancelled) return;
     const messages = Object.values(errorsBySource);
     current.error = messages.length > 0 ? messages.join(' · ') : null;
     onUpdate({ ...current });
+  };
+
+  const clearAdminListeners = () => {
+    const toClose = activeUnsubs;
+    activeUnsubs = [];
+    for (const u of toClose) {
+      try {
+        u();
+      } catch {
+        // Ignore une erreur lors de la libération d'un écouteur déjà interrompu par le SDK
+      }
+    }
+  };
+
+  const clearRecoveryTimer = () => {
+    if (recoveryTimer !== null) {
+      clearTimeout(recoveryTimer);
+      recoveryTimer = null;
+    }
   };
 
   const clearListenerError = (sourceKey: string) => {
     if (sourceKey in errorsBySource) {
       delete errorsBySource[sourceKey];
     }
+  };
+
+  let startAdminListeners: () => void = () => {};
+
+  const scheduleAdminRecovery = (err: unknown) => {
+    if (cancelled || recoveryScheduled) return;
+    recoveryScheduled = true;
+    clearAdminListeners();
+    clearRecoveryTimer();
+
+    if (recoveryAttempts >= RECOVERY_DELAYS_MS.length) {
+      errorsBySource.stream =
+        'La synchronisation Cloud a été interrompue par une collision interne de session. Rechargez la page pour relancer la synchronisation.';
+      current.loading = false;
+      emit();
+      return;
+    }
+
+    const delayMs = RECOVERY_DELAYS_MS[recoveryAttempts];
+    recoveryAttempts += 1;
+    console.warn(
+      `[boutikaCloud] Collision Target ID admin détectée (${err instanceof Error ? err.message : String(err)}), réattachement ${recoveryAttempts}/${RECOVERY_DELAYS_MS.length} dans ${delayMs}ms.`,
+    );
+    recoveryTimer = setTimeout(() => {
+      recoveryTimer = null;
+      if (cancelled) return;
+      recoveryScheduled = false;
+      startAdminListeners();
+    }, delayMs);
   };
 
   const reportListenerError = (
@@ -1253,6 +1388,10 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
     operationType: OperationType,
     path: string,
   ) => {
+    if (isTargetIdAlreadyExistsError(err)) {
+      scheduleAdminRecovery(err);
+      return;
+    }
     try {
       handleFirestoreError(err, operationType, path);
     } catch {
@@ -1263,123 +1402,136 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
     emit();
   };
 
-  const unsubBoutiques = onSnapshot(
-    query(collection(db, 'boutiques'), orderBy('updatedAt', 'desc')),
-    (snap) => {
-      clearListenerError('boutiques');
-      current.merchants = snap.docs.map((d) => mapDocToBoutique(d.data()).merchantRecord);
-      current.loading = false;
-      emit();
-    },
-    (err) => reportListenerError('boutiques', 'Boutiques', err, OperationType.LIST, 'boutiques'),
-  );
+  startAdminListeners = () => {
+    if (cancelled) return;
+    clearAdminListeners();
+    delete errorsBySource.stream;
 
-  const unsubPayments = onSnapshot(
-    query(collection(db, 'adminPayments'), orderBy('createdAt', 'desc')),
-    (snap) => {
-      clearListenerError('adminPayments');
-      current.platformPayments = snap.docs.map((d) => {
-        const data = d.data();
-        const providerRaw = asString(data.provider, 'Orange Money');
-        const provider: PlatformPaymentRecord['provider'] =
-          providerRaw === 'Moov Money' || providerRaw === 'Agrégateur UEMOA'
-            ? providerRaw
-            : 'Orange Money';
-        const statusRaw = asString(data.status, 'En attente');
-        const status: PlatformPaymentRecord['status'] =
-          statusRaw === 'Suspendu' ||
-          statusRaw === 'Confirmé (Démo)' ||
-          statusRaw === 'Confirmé' ||
-          statusRaw === 'Refusé'
-            ? statusRaw
-            : 'En attente';
-        const planIdRaw = asString(data.planId);
-        const planId: PlanId | undefined = isValidPlanIdSlug(planIdRaw)
-          ? planIdRaw
-          : undefined;
-        const boutiqueId = asString(data.boutiqueId);
-        const paymentId = asString(data.paymentId);
-        return {
-          id: asString(data.id, d.id),
-          ...(boutiqueId ? { boutiqueId } : {}),
-          ...(paymentId ? { paymentId } : {}),
-          ...(planId ? { planId } : {}),
-          boutiqueName: asString(data.boutiqueName),
-          ownerName: asString(data.ownerName),
-          planName: asString(data.planName),
-          amountFCFA: clampInt(data.amountFCFA),
-          provider,
-          reference: asString(data.reference),
-          date: asString(data.date),
-          status,
-        };
-      });
-      emit();
-    },
-    (err) =>
-      reportListenerError('adminPayments', 'Paiements', err, OperationType.LIST, 'adminPayments'),
-  );
-
-  const unsubUnsupported = onSnapshot(
-    query(collection(db, 'unsupportedQuestions'), orderBy('createdAt', 'desc'), limit(50)),
-    (snap) => {
-      clearListenerError('unsupportedQuestions');
-      current.unsupportedQuestions = snap.docs.map((d) => {
-        const data = d.data();
-        const bName = asString(data.boutiqueName, 'Boutique');
-        const label = asString(data.createdAtLabel);
-        const samples = Array.isArray(data.closestSamples)
-          ? data.closestSamples.filter((s): s is string => typeof s === 'string').slice(0, 3)
-          : [];
-        return {
-          id: asString(data.id),
-          text: `[${bName}] ${asString(data.text)}`,
-          createdAt: label,
-          closestSamples: samples,
-        };
-      });
-      emit();
-    },
-    (err) =>
-      reportListenerError(
-        'unsupportedQuestions',
-        'Questions non reconnues',
-        err,
-        OperationType.LIST,
-        'unsupportedQuestions',
+    activeUnsubs = [
+      onSnapshot(
+        query(collection(db, 'boutiques'), orderBy('updatedAt', 'desc')),
+        (snap) => {
+          if (cancelled) return;
+          if (!snap.metadata.fromCache) {
+            recoveryAttempts = 0;
+          }
+          clearListenerError('boutiques');
+          current.merchants = snap.docs.map((d) => mapDocToBoutique(d.data()).merchantRecord);
+          current.loading = false;
+          emit();
+        },
+        (err) => reportListenerError('boutiques', 'Boutiques', err, OperationType.LIST, 'boutiques'),
       ),
-  );
-
-  const unsubConfig = onSnapshot(
-    doc(db, 'platformConfig', 'settings'),
-    (snap) => {
-      clearListenerError('platformConfig');
-      if (snap.exists()) {
-        const data = snap.data();
-        if (Array.isArray(data.plans)) {
-          current.plans = data.plans as SubscriptionPlan[];
-        }
-        if (typeof data.platformSettings === 'object' && data.platformSettings !== null) {
-          current.platformSettings = data.platformSettings as AiPlatformSettings;
-        }
-      }
-      emit();
-    },
-    (err) =>
-      reportListenerError(
-        'platformConfig',
-        'Configuration plateforme',
-        err,
-        OperationType.GET,
-        'platformConfig/settings',
+      onSnapshot(
+        query(collection(db, 'adminPayments'), orderBy('createdAt', 'desc')),
+        (snap) => {
+          if (cancelled) return;
+          clearListenerError('adminPayments');
+          current.platformPayments = snap.docs.map((d) => {
+            const data = d.data();
+            const providerRaw = asString(data.provider, 'Orange Money');
+            const provider: PlatformPaymentRecord['provider'] =
+              providerRaw === 'Moov Money' || providerRaw === 'Agrégateur UEMOA'
+                ? providerRaw
+                : 'Orange Money';
+            const statusRaw = asString(data.status, 'En attente');
+            const status: PlatformPaymentRecord['status'] =
+              statusRaw === 'Suspendu' ||
+              statusRaw === 'Confirmé (Démo)' ||
+              statusRaw === 'Confirmé' ||
+              statusRaw === 'Refusé'
+                ? statusRaw
+                : 'En attente';
+            const planIdRaw = asString(data.planId);
+            const planId: PlanId | undefined = isValidPlanIdSlug(planIdRaw)
+              ? planIdRaw
+              : undefined;
+            const boutiqueId = asString(data.boutiqueId);
+            const paymentId = asString(data.paymentId);
+            return {
+              id: asString(data.id, d.id),
+              ...(boutiqueId ? { boutiqueId } : {}),
+              ...(paymentId ? { paymentId } : {}),
+              ...(planId ? { planId } : {}),
+              boutiqueName: asString(data.boutiqueName),
+              ownerName: asString(data.ownerName),
+              planName: asString(data.planName),
+              amountFCFA: clampInt(data.amountFCFA),
+              provider,
+              reference: asString(data.reference),
+              date: asString(data.date),
+              status,
+            };
+          });
+          emit();
+        },
+        (err) =>
+          reportListenerError('adminPayments', 'Paiements', err, OperationType.LIST, 'adminPayments'),
       ),
-  );
+      onSnapshot(
+        query(collection(db, 'unsupportedQuestions'), orderBy('createdAt', 'desc'), limit(50)),
+        (snap) => {
+          if (cancelled) return;
+          clearListenerError('unsupportedQuestions');
+          current.unsupportedQuestions = snap.docs.map((d) => {
+            const data = d.data();
+            const bName = asString(data.boutiqueName, 'Boutique');
+            const label = asString(data.createdAtLabel);
+            const samples = Array.isArray(data.closestSamples)
+              ? data.closestSamples.filter((s): s is string => typeof s === 'string').slice(0, 3)
+              : [];
+            return {
+              id: asString(data.id),
+              text: `[${bName}] ${asString(data.text)}`,
+              createdAt: label,
+              closestSamples: samples,
+            };
+          });
+          emit();
+        },
+        (err) =>
+          reportListenerError(
+            'unsupportedQuestions',
+            'Questions non reconnues',
+            err,
+            OperationType.LIST,
+            'unsupportedQuestions',
+          ),
+      ),
+      onSnapshot(
+        doc(db, 'platformConfig', 'settings'),
+        (snap) => {
+          if (cancelled) return;
+          clearListenerError('platformConfig');
+          if (snap.exists()) {
+            const data = snap.data();
+            if (Array.isArray(data.plans)) {
+              current.plans = data.plans as SubscriptionPlan[];
+            }
+            if (typeof data.platformSettings === 'object' && data.platformSettings !== null) {
+              current.platformSettings = data.platformSettings as AiPlatformSettings;
+            }
+          }
+          emit();
+        },
+        (err) =>
+          reportListenerError(
+            'platformConfig',
+            'Configuration plateforme',
+            err,
+            OperationType.GET,
+            'platformConfig/settings',
+          ),
+      ),
+    ];
+  };
+
+  startAdminListeners();
 
   return () => {
-    unsubBoutiques();
-    unsubPayments();
-    unsubUnsupported();
-    unsubConfig();
+    cancelled = true;
+    clearRecoveryTimer();
+    clearAdminListeners();
   };
 }
 
@@ -1403,10 +1555,7 @@ export async function createCloudBoutique(params: {
     }
   }
 
-  // S'assurer que le jeton Auth et le réseau Firestore sont prêts avant l'écriture
-  if (typeof enableNetwork === 'function') {
-    await enableNetwork(db).catch(() => {});
-  }
+  // S'assurer que le jeton Auth est prêt avant l'écriture
   if (typeof user.getIdToken === 'function') {
     await user.getIdToken(false).catch(() => {});
   }

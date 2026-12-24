@@ -13,7 +13,6 @@ import {
 } from 'firebase/auth';
 import {
   doc,
-  enableNetwork,
   type Firestore,
   getDocFromServer,
   getFirestore,
@@ -298,7 +297,6 @@ export async function testConnection(): Promise<void> {
     await probe();
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      await enableNetwork(db).catch(() => {});
       await new Promise((resolve) => setTimeout(resolve, 1500));
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         return;
