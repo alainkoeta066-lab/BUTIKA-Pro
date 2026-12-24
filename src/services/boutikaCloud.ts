@@ -1418,14 +1418,47 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
 
     activeUnsubs = [
       onSnapshot(
-        query(collection(db, 'boutiques'), orderBy('updatedAt', 'desc')),
+        collection(db, 'boutiques'),
         (snap) => {
           if (cancelled) return;
           if (!snap.metadata.fromCache) {
             recoveryAttempts = 0;
           }
           clearListenerError('boutiques');
-          current.merchants = snap.docs.map((d) => mapDocToBoutique(d.data()).merchantRecord);
+
+          // Do not use Firestore orderBy here: documents without updatedAt are excluded
+          // from ordered queries. Keep legacy/partially migrated shops visible to Admin.
+          const timestampMs = (value: unknown): number => {
+            if (typeof value === 'string') {
+              const parsed = Date.parse(value);
+              return Number.isFinite(parsed) ? parsed : 0;
+            }
+            if (value && typeof value === 'object') {
+              const timestamp = value as { toMillis?: () => number; seconds?: number };
+              if (typeof timestamp.toMillis === 'function') {
+                try {
+                  const parsed = timestamp.toMillis();
+                  return Number.isFinite(parsed) ? parsed : 0;
+                } catch {
+                  return 0;
+                }
+              }
+              if (typeof timestamp.seconds === 'number' && Number.isFinite(timestamp.seconds)) {
+                return timestamp.seconds * 1000;
+              }
+            }
+            return 0;
+          };
+          current.merchants = [...snap.docs]
+            .sort((a, b) => {
+              const aData = a.data();
+              const bData = b.data();
+              return (
+                timestampMs(bData.updatedAt) - timestampMs(aData.updatedAt) ||
+                timestampMs(bData.createdAt) - timestampMs(aData.createdAt)
+              );
+            })
+            .map((d) => mapDocToBoutique(d.data()).merchantRecord);
           current.loading = false;
           emit();
         },
