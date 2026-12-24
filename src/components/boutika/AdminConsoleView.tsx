@@ -1945,9 +1945,19 @@ export const AdminConsoleView: React.FC<Props> = ({
               </div>
             </div>
 
-            {filteredMerchants.length === 0 ? (
+            {merchants.length === 0 ? (
+              <div className="rounded-xl border border-[#B7791F] bg-[#452809] p-6 text-center text-xs text-[#F7DFB3] space-y-2">
+                <p className="font-semibold">Aucune boutique Cloud enregistrée dans Firestore.</p>
+                <p>
+                  Seules les boutiques ayant une fiche Cloud synchronisée apparaissent dans cette console.
+                  Les comptes utilisés uniquement en mode local (téléphone/PIN stocké sur l’appareil)
+                  ne sont pas transmis à Firestore et ne peuvent pas encore être supervisés à distance.
+                  Une liaison Cloud avec une identité vérifiable est nécessaire avant leur inscription ici.
+                </p>
+              </div>
+            ) : filteredMerchants.length === 0 ? (
               <div className="rounded-xl border border-[#25476B] bg-[#17324D] p-8 text-center text-xs text-[#C6DAEE]">
-                Aucune boutique ne correspond à vos critères.
+                Aucune boutique ne correspond à vos critères de recherche ou de filtrage.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
