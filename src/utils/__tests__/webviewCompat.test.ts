@@ -44,7 +44,7 @@ describe('webviewCompat — parseChromeMajor', () => {
     }
   });
 
-  it('expose une instance Auth utilisable (onAuthStateChanged) ou dégradée proprement sur Android WebView', async () => {
+  it('valide une instance Auth modulaire v12 (sans tester auth.onAuthStateChanged) et permet onAuthStateChanged(auth, cb) + désabonnement', async () => {
     vi.resetModules();
     const originalWindow = (globalThis as { window?: unknown }).window;
     const originalDocument = (globalThis as { document?: unknown }).document;
@@ -65,14 +65,19 @@ describe('webviewCompat — parseChromeMajor', () => {
     });
     try {
       const firebaseMod = await import('../../firebase');
-      expect(firebaseMod.auth).toBeDefined();
+      const { onAuthStateChanged } = await import('firebase/auth');
+
       if (firebaseMod.isAuthServiceAvailable()) {
-        expect(typeof (firebaseMod.auth as unknown as { onAuthStateChanged?: unknown }).onAuthStateChanged).toBe(
-          'function',
-        );
+        expect(firebaseMod.auth).not.toBeNull();
+        expect(firebaseMod.auth?.app).toBeDefined();
+        expect(firebaseMod.auth?.config).toBeDefined();
         expect(firebaseMod.getAuthInitError()).toBeNull();
+        const unsubscribe = onAuthStateChanged(firebaseMod.auth!, () => {});
+        expect(typeof unsubscribe).toBe('function');
+        unsubscribe();
       } else {
-        expect(firebaseMod.auth.currentUser).toBeNull();
+        // Aucune fausse instance Auth ne doit être exposée en mode dégradé
+        expect(firebaseMod.auth).toBeNull();
         expect(typeof firebaseMod.getAuthInitError()).toBe('string');
       }
     } finally {
@@ -89,6 +94,60 @@ describe('webviewCompat — parseChromeMajor', () => {
       if (originalNavigatorDesc) {
         Object.defineProperty(globalThis, 'navigator', originalNavigatorDesc);
       }
+      vi.resetModules();
+    }
+  });
+
+  it('retourne auth = null (jamais un faux objet vide) si initializeAuth/getAuth échoue', async () => {
+    vi.resetModules();
+    vi.doMock('firebase/auth', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('firebase/auth')>();
+      return {
+        ...actual,
+        initializeAuth: () => {
+          throw new Error('auth/invalid-api-key');
+        },
+        getAuth: () => {
+          throw new Error('auth/invalid-api-key');
+        },
+      };
+    });
+    try {
+      const firebaseMod = await import('../../firebase');
+      expect(firebaseMod.auth).toBeNull();
+      expect(firebaseMod.isAuthServiceAvailable()).toBe(false);
+      expect(firebaseMod.getAuthInitError()).toContain('invalid-api-key');
+    } finally {
+      vi.doUnmock('firebase/auth');
+      vi.resetModules();
+    }
+  });
+
+  it('accepte un objet Auth modulaire v12 valide sans propriété onAuthStateChanged propre', async () => {
+    vi.resetModules();
+    const fakeAuth = { app: null as unknown, config: {}, currentUser: null };
+    vi.doMock('firebase/auth', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('firebase/auth')>();
+      return {
+        ...actual,
+        initializeAuth: (appInstance: unknown) => {
+          fakeAuth.app = appInstance;
+          return fakeAuth;
+        },
+        getAuth: (appInstance: unknown) => {
+          fakeAuth.app = appInstance;
+          return fakeAuth;
+        },
+      };
+    });
+    try {
+      const firebaseMod = await import('../../firebase');
+      expect('onAuthStateChanged' in fakeAuth).toBe(false);
+      expect(firebaseMod.auth).toBe(fakeAuth);
+      expect(firebaseMod.isAuthServiceAvailable()).toBe(true);
+      expect(firebaseMod.getAuthInitError()).toBeNull();
+    } finally {
+      vi.doUnmock('firebase/auth');
       vi.resetModules();
     }
   });

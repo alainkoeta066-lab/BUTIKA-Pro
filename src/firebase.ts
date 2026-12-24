@@ -44,16 +44,15 @@ function isValidFirebaseApp(candidate: unknown): candidate is FirebaseApp {
   );
 }
 
-function isUsableAuthInstance(candidate: unknown): candidate is Auth {
+function isValidAuthInstance(candidate: unknown, expectedApp: FirebaseApp): candidate is Auth {
   return Boolean(
     candidate &&
       typeof candidate === 'object' &&
-      typeof (candidate as { onAuthStateChanged?: unknown }).onAuthStateChanged === 'function',
+      'app' in candidate &&
+      (candidate as { app?: unknown }).app === expectedApp &&
+      'config' in candidate &&
+      typeof (candidate as { config?: unknown }).config === 'object',
   );
-}
-
-function createDegradedAuth(): Auth {
-  return { currentUser: null } as unknown as Auth;
 }
 
 function createFirebaseApp(): FirebaseApp {
@@ -219,7 +218,7 @@ function buildRuntimeAuthPersistences(isNative: boolean): Persistence[] {
   return candidates;
 }
 
-function createAuthInstance(): Auth {
+function createAuthInstance(): Auth | null {
   authServiceReady = false;
   if (!isValidFirebaseApp(app)) {
     authInitError = authInitError || 'Application Firebase non initialisée.';
@@ -229,7 +228,7 @@ function createAuthInstance(): Auth {
         authInitError,
       );
     }
-    return createDegradedAuth();
+    return null;
   }
 
   const isNonBrowser =
@@ -240,16 +239,16 @@ function createAuthInstance(): Auth {
   if (isNonBrowser) {
     try {
       const candidate = getAuth(app);
-      if (isUsableAuthInstance(candidate)) {
+      if (isValidAuthInstance(candidate, app)) {
         authInitError = null;
         authServiceReady = true;
         return candidate;
       }
-      authInitError = 'Instance Firebase Auth incomplète (onAuthStateChanged absent).';
+      authInitError = 'Instance Firebase Auth invalide (liaison FirebaseApp/config manquante).';
     } catch (err) {
       authInitError = err instanceof Error ? err.message : String(err);
     }
-    return createDegradedAuth();
+    return null;
   }
 
   let isNative = false;
@@ -279,12 +278,12 @@ function createAuthInstance(): Auth {
   for (const attempt of attempts) {
     try {
       const candidate = attempt();
-      if (isUsableAuthInstance(candidate)) {
+      if (isValidAuthInstance(candidate, app)) {
         authInitError = null;
         authServiceReady = true;
         return candidate;
       }
-      lastError = 'Instance Firebase Auth incomplète (onAuthStateChanged absent).';
+      lastError = 'Instance Firebase Auth invalide (liaison FirebaseApp/config manquante).';
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
     }
@@ -297,11 +296,11 @@ function createAuthInstance(): Auth {
       authInitError,
     );
   }
-  return createDegradedAuth();
+  return null;
 }
 
 export const db = createFirestoreInstance();
-export const auth = createAuthInstance();
+export const auth: Auth | null = createAuthInstance();
 
 export enum OperationType {
   CREATE = 'create',

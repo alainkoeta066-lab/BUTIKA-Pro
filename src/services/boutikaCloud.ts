@@ -277,6 +277,12 @@ export async function signInAdminOwnerWithGoogle(emailHint?: string): Promise<Us
     );
     throw err;
   }
+  if (!auth) {
+    throw Object.assign(
+      new Error('Le service Firebase Auth est indisponible pour la Console Admin.'),
+      { code: 'auth/service-unavailable' },
+    );
+  }
   const cleanHint = typeof emailHint === 'string' ? emailHint.trim() : '';
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters(
@@ -299,7 +305,7 @@ export async function signInAdminOwnerWithGoogle(emailHint?: string): Promise<Us
 }
 
 export async function signOutCloud(): Promise<void> {
-  if (!auth || typeof (auth as unknown as { onAuthStateChanged?: unknown }).onAuthStateChanged !== 'function') {
+  if (!auth) {
     return;
   }
   await signOut(auth);

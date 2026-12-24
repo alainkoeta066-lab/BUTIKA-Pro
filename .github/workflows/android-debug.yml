@@ -28,30 +28,6 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
-      - name: Décoder le keystore fixe (identique à Release si configuré)
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "::warning::Secrets ANDROID_KEYSTORE_* absents : compilation Debug avec la clé debug Android par défaut. Configurez ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS et ANDROID_KEY_PASSWORD pour signer Debug et Release avec le même keystore."
-            exit 0
-          fi
-          KEYSTORE_PATH="${{ runner.temp }}/boutika-signing.jks"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
-          chmod 600 "$KEYSTORE_PATH"
-          CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD")" || {
-            echo "::error::Alias ou mot de passe du keystore invalide."
-            exit 1
-          }
-          printf '%s\n' "$CERT_INFO" | grep -E "Alias name:|SHA1:|SHA256:"
-          KEYSTORE_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F'SHA1:' '/SHA1:/ {gsub(/[^0-9A-Fa-f]/, "", $2); print tolower($2); exit}')"
-          echo "ANDROID_KEYSTORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "ANDROID_KEYSTORE_SHA1=$KEYSTORE_SHA1" >> "$GITHUB_ENV"
-
       - name: Préparer google-services.json (si fourni par secret)
         shell: bash
         env:
@@ -142,10 +118,6 @@ jobs:
 
       - name: Compiler app-debug.apk avec Gradle
         working-directory: android
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
@@ -159,12 +131,6 @@ jobs:
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
           fi
-
-      - name: Nettoyer le keystore temporaire
-        if: always()
-        shell: bash
-        run: |
-          rm -f "${{ runner.temp }}/boutika-signing.jks"
 
       - name: Publier l'artefact APK de test
         uses: actions/upload-artifact@v6

@@ -1211,10 +1211,6 @@ export default function App() {
     // Aucun appel Google OAuth / getRedirectResult au démarrage de l'application.
     clearPendingGoogleAuthDraft();
 
-    const canSubscribeAuth =
-      Boolean(auth) &&
-      typeof (auth as unknown as { onAuthStateChanged?: unknown }).onAuthStateChanged === 'function';
-
     const resetToSignedOutLocalState = () => {
       setFirebaseUser(null);
       setAuthReady(true);
@@ -1227,7 +1223,7 @@ export default function App() {
       setCloudUsageLogs([]);
     };
 
-    if (!canSubscribeAuth) {
+    if (!auth) {
       resetToSignedOutLocalState();
       return () => {
         if (merchantUnsubRef.current) {

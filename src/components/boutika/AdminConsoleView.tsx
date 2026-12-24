@@ -688,7 +688,7 @@ export const AdminConsoleView: React.FC<Props> = ({
       return;
     }
     const resolvedOwnerUid = (inspectedMerchant.ownerUid || '').trim();
-    const resolvedSenderUid = (adminUid || auth.currentUser?.uid || '').trim();
+    const resolvedSenderUid = (adminUid || auth?.currentUser?.uid || '').trim();
     if (!resolvedOwnerUid || !resolvedSenderUid) {
       setAdminMsgError(
         'Identifiant UID du propriétaire ou de l’administrateur manquant pour cette boutique.',

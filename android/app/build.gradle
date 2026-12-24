@@ -34,9 +34,7 @@ android {
     }
     buildTypes {
         debug {
-            if (System.getenv("ANDROID_KEYSTORE_FILE")) {
-                signingConfig signingConfigs.release
-            }
+            // Utilise toujours la signature debug standard d'Android, sans dépendre du keystore Release.
         }
         release {
             if (System.getenv("ANDROID_KEYSTORE_FILE")) {

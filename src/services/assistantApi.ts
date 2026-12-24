@@ -20,7 +20,7 @@ export async function askShopGeminiAssistant(params: {
   snapshot: ShopSnapshot;
   history: AssistantHistoryTurn[];
 }): Promise<OnlineAssistantResult> {
-  const currentUser = auth.currentUser;
+  const currentUser = auth?.currentUser ?? null;
   if (!currentUser) {
     return {
       ok: false,

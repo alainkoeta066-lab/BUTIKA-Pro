@@ -102,7 +102,7 @@ function readFirebaseRuntimeOptions(): {
   matchesExpected: boolean;
 } {
   const opts = (
-    auth as { app?: { options?: { authDomain?: string; projectId?: string } } } | undefined
+    auth as { app?: { options?: { authDomain?: string; projectId?: string } } } | null | undefined
   )?.app?.options;
   const authDomain = (opts?.authDomain || firebaseConfig.authDomain || 'unknown').trim();
   const projectId = (opts?.projectId || firebaseConfig.projectId || 'unknown').trim();

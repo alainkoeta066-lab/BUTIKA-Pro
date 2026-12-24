@@ -87,7 +87,7 @@ export async function sendReportViaWhatsAppCloud(params: {
   pdfBytes?: Uint8Array;
   fileName?: string;
 }): Promise<WhatsAppCloudSendResult> {
-  const currentUser = auth.currentUser;
+  const currentUser = auth?.currentUser ?? null;
   if (!currentUser) {
     return {
       ok: false,
