@@ -134,6 +134,14 @@ function createFirestoreInstance(): Firestore {
   const databaseId = firebaseConfig.firestoreDatabaseId;
   const hasIdb = canUseIndexedDb();
   const hasBc = canUseBroadcastChannel();
+  const isBrowser =
+    typeof window !== 'undefined' && typeof document !== 'undefined';
+  const transportSettings = isBrowser
+    ? {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 20 },
+      }
+    : {};
 
   if (hasIdb && hasBc) {
     try {
@@ -143,7 +151,7 @@ function createFirestoreInstance(): Firestore {
           localCache: persistentLocalCache({
             tabManager: persistentMultipleTabManager(),
           }),
-          experimentalAutoDetectLongPolling: true,
+          ...transportSettings,
         },
         databaseId,
       );
@@ -158,7 +166,7 @@ function createFirestoreInstance(): Firestore {
         app,
         {
           localCache: persistentLocalCache({}),
-          experimentalAutoDetectLongPolling: true,
+          ...transportSettings,
         },
         databaseId,
       );
@@ -171,7 +179,7 @@ function createFirestoreInstance(): Firestore {
     return initializeFirestore(
       app,
       {
-        experimentalAutoDetectLongPolling: true,
+        ...transportSettings,
       },
       databaseId,
     );
@@ -399,6 +407,9 @@ async function isFirestoreConfigInvalid(): Promise<boolean> {
 }
 
 export async function testConnection(): Promise<void> {
+  if (!isFirestoreServiceAvailable() || !isValidFirebaseApp(app)) {
+    return;
+  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return;
   }
@@ -409,7 +420,7 @@ export async function testConnection(): Promise<void> {
     await probe();
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await new Promise((resolve) => setTimeout(resolve, 2000));
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         return;
       }
@@ -420,22 +431,9 @@ export async function testConnection(): Promise<void> {
           retryError instanceof Error &&
           retryError.message.includes('the client is offline')
         ) {
-          await new Promise((resolve) => setTimeout(resolve, 2500));
-          if (typeof navigator !== 'undefined' && !navigator.onLine) {
-            return;
-          }
-          try {
-            await probe();
-          } catch (finalError) {
-            if (
-              finalError instanceof Error &&
-              finalError.message.includes('the client is offline')
-            ) {
-              const invalid = await isFirestoreConfigInvalid();
-              if (invalid) {
-                console.error('Please check your Firebase configuration.');
-              }
-            }
+          const invalid = await isFirestoreConfigInvalid();
+          if (invalid) {
+            console.error('Please check your Firebase configuration.');
           }
         }
       }
