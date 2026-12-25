@@ -128,6 +128,7 @@ import {
   type AdminRemoteControlActions,
 } from './AdminRemoteControlPanels';
 import type { AdminRemoteControlState } from '../../services/remoteControlService';
+import { ApkShopsAdminSection } from './ApkShopsAdminSection';
 
 interface Props {
   plans: SubscriptionPlan[];
@@ -183,6 +184,7 @@ interface Props {
 type AdminTab =
   | 'overview'
   | 'merchants'
+  | 'apk_shops'
   | 'messages'
   | 'events'
   | 'compliance'
@@ -201,6 +203,7 @@ const NAV_TABS: {
 }[] = [
   { id: 'overview', label: 'Vue d’ensemble', icon: BarChart3 },
   { id: 'merchants', label: 'Boutiques', icon: Store },
+  { id: 'apk_shops', label: 'Boutiques APK', icon: Smartphone },
   { id: 'remote_config', label: 'Config globale', icon: Sliders },
   { id: 'devices', label: 'Appareils', icon: Smartphone },
   { id: 'commands', label: 'Commandes', icon: TerminalSquare },
@@ -262,6 +265,7 @@ export const AdminConsoleView: React.FC<Props> = ({
   remoteControlActions,
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
+  const [apkPendingCount, setApkPendingCount] = useState(0);
   const [remotePreselectedBoutiqueId, setRemotePreselectedBoutiqueId] = useState<string | null>(null);
   const [settingsForm, setSettingsForm] = useState<AiPlatformSettings>(platformSettings);
   const [formDirty, setFormDirty] = useState(false);
@@ -1354,13 +1358,15 @@ export const AdminConsoleView: React.FC<Props> = ({
                   ? totalUnreadSupportMessages
                   : item.id === 'merchants'
                     ? pendingTrialCount
-                    : item.id === 'compliance'
-                      ? complianceSummary.counts.critical + complianceSummary.counts.high
-                      : item.id === 'payments'
-                        ? stats.pendingPay + pendingBillingPayCount
-                        : item.id === 'events'
-                          ? platformEvents.filter((e) => e.severity === 'critical').length
-                          : 0;
+                    : item.id === 'apk_shops'
+                      ? apkPendingCount
+                      : item.id === 'compliance'
+                        ? complianceSummary.counts.critical + complianceSummary.counts.high
+                        : item.id === 'payments'
+                          ? stats.pendingPay + pendingBillingPayCount
+                          : item.id === 'events'
+                            ? platformEvents.filter((e) => e.severity === 'critical').length
+                            : 0;
 
               return (
                 <button
@@ -3986,6 +3992,15 @@ export const AdminConsoleView: React.FC<Props> = ({
             preselectedBoutiqueId={remotePreselectedBoutiqueId}
             onSendCommand={remoteControlActions.onSendCommand}
             onUpdateCommandStatus={remoteControlActions.onUpdateCommandStatus}
+          />
+        )}
+
+        {tab === 'apk_shops' && adminSessionToken && (
+          <ApkShopsAdminSection
+            adminSessionToken={adminSessionToken}
+            plans={plans}
+            onSessionInvalidated={onSessionInvalidated}
+            onPendingCountChange={setApkPendingCount}
           />
         )}
       </main>

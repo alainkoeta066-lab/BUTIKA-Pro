@@ -1,0 +1,446 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const mockFirebaseAuth = vi.hoisted(() => ({
+  authStateReady: async () => undefined,
+  currentUser: null as {
+    uid: string;
+    email: string;
+    getIdToken: () => Promise<string>;
+  } | null,
+}));
+
+vi.mock('../../firebase', () => ({
+  auth: mockFirebaseAuth,
+  db: {},
+}));
+
+import { createBoutikaApiApp } from '../../../server';
+
+const tempFiles: string[] = [];
+const activeServers: http.Server[] = [];
+
+function createTempFile(prefix: string): string {
+  const filePath = path.join(
+    os.tmpdir(),
+    `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}.json`,
+  );
+  tempFiles.push(filePath);
+  return filePath;
+}
+
+afterEach(async () => {
+  await Promise.all(
+    activeServers.splice(0, activeServers.length).map(
+      (srv) =>
+        new Promise<void>((resolve) => {
+          srv.close(() => resolve());
+        }),
+    ),
+  );
+  for (const f of tempFiles.splice(0, tempFiles.length)) {
+    try {
+      if (fs.existsSync(f)) fs.unlinkSync(f);
+    } catch {
+      // ignore
+    }
+  }
+});
+
+async function startTestServer() {
+  const adminStateFile = createTempFile('boutika-apk-admin-sec');
+  const apkRegistryFile = createTempFile('boutika-apk-registry');
+
+  const tokenMap: Record<
+    string,
+    { uid: string; email: string; emailVerified: boolean; role?: string }
+  > = {
+    'owner-token': {
+      uid: 'uid-owner-001',
+      email: 'alainkoeta066@gmail.com',
+      emailVerified: true,
+    },
+    'merchant-token': {
+      uid: 'uid-merchant-001',
+      email: 'merchant@boutika.bf',
+      emailVerified: true,
+      role: 'merchant',
+    },
+  };
+
+  const { app } = createBoutikaApiApp({
+    disableFirestoreRest: true,
+    verifyIdToken: async (token) => {
+      const found = tokenMap[token];
+      if (!found) throw new Error('Invalid token');
+      return found;
+    },
+    adminSecurityOptions: {
+      ownerEmail: 'alainkoeta066@gmail.com',
+      envPasscode: 'AdminSecret#2026',
+      sessionSecret: 'apk-registry-test-admin-secret',
+      stateFilePath: adminStateFile,
+    },
+    apkRegistryOptions: {
+      stateFilePath: apkRegistryFile,
+      tokenSecret: 'apk-registry-test-hmac-secret',
+    },
+  });
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  activeServers.push(server);
+  const port = (server.address() as AddressInfo).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  async function obtainAdminSessionToken(): Promise<string> {
+    const res = await fetch(`${baseUrl}/api/admin/auth/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer owner-token',
+      },
+      body: JSON.stringify({ passcode: 'AdminSecret#2026' }),
+    });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { ok?: boolean; token?: string };
+    expect(data.ok).toBe(true);
+    expect(typeof data.token).toBe('string');
+    return data.token!;
+  }
+
+  return { baseUrl, apkRegistryFile, obtainAdminSessionToken };
+}
+
+describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Admin (HTTP E2E)', () => {
+  it('enregistre plusieurs boutiques APK, protège les jetons, contrôle les abonnements, suspend/réactive et révoque les appareils', async () => {
+    const { baseUrl, apkRegistryFile, obtainAdminSessionToken } = await startTestServer();
+    const adminSessionToken = await obtainAdminSessionToken();
+
+    const adminHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer owner-token',
+      'X-Admin-Session': adminSessionToken,
+      'X-Admin-Surface': 'admin',
+    };
+
+    // /api/health signale bien que le registre APK est actif
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    expect(healthRes.status).toBe(200);
+    const healthJson = (await healthRes.json()) as { apkRegistryConfigured?: boolean };
+    expect(healthJson.apkRegistryConfigured).toBe(true);
+
+    // 1. Enregistrement boutique 1 (BTK-TEST-1) -> 201, token brut non stocké sur disque
+    const reg1Res = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-TEST-1',
+        deviceId: 'DEV-ANDROID-001',
+        shopName: 'Alimentation Watinoma',
+        ownerName: 'Issa Ouédraogo',
+        ownerPhone: '+22670112233',
+        city: 'Ouagadougou',
+        category: 'Alimentation',
+        platform: 'android',
+        appVersion: '1.1.4',
+        userAgentSummary: 'Android 9 WebView 101',
+        subscriptionPlanId: 'essentiel',
+        subscriptionStatus: 'En attente de paiement',
+      }),
+    });
+    expect(reg1Res.status).toBe(201);
+    const reg1Json = (await reg1Res.json()) as {
+      ok: boolean;
+      deviceToken: string;
+      sync: { boutiqueId: string; status: string };
+    };
+    expect(reg1Json.ok).toBe(true);
+    expect(reg1Json.deviceToken.length).toBeGreaterThanOrEqual(20);
+    expect(reg1Json.sync.boutiqueId).toBe('BTK-TEST-1');
+
+    const persistedRaw = fs.readFileSync(apkRegistryFile, 'utf8');
+    expect(persistedRaw).not.toContain(reg1Json.deviceToken);
+    expect(persistedRaw).toContain('tokenHash');
+
+    // 2. Enregistrement boutique 2 (BTK-TEST-2) -> toutes deux visibles séparément
+    const reg2Res = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-TEST-2',
+        deviceId: 'DEV-ANDROID-002',
+        shopName: 'Mercerie Kaboré',
+        ownerName: 'Aïcha Kaboré',
+        ownerPhone: '+22676998877',
+        city: 'Bobo-Dioulasso',
+        category: 'Commerce général',
+        platform: 'android',
+        appVersion: '1.1.4',
+      }),
+    });
+    expect(reg2Res.status).toBe(201);
+    const reg2Json = (await reg2Res.json()) as { deviceToken: string };
+
+    const listRes = await fetch(`${baseUrl}/api/admin/apk/shops`, { headers: adminHeaders });
+    expect(listRes.status).toBe(200);
+    const listJson = (await listRes.json()) as {
+      ok: boolean;
+      stats: { total: number; devicesCount: number };
+      shops: Array<{ boutiqueId: string; shopName: string }>;
+    };
+    expect(listJson.ok).toBe(true);
+    expect(listJson.stats.total).toBe(2);
+    expect(listJson.stats.devicesCount).toBe(2);
+    expect(listJson.shops.map((s) => s.boutiqueId).sort()).toEqual(['BTK-TEST-1', 'BTK-TEST-2']);
+
+    // 3. Ré-enregistrement même appareil sans jeton valide -> 403
+    const reRegRes = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-TEST-1',
+        deviceId: 'DEV-ANDROID-001',
+        shopName: 'Piratage',
+        ownerPhone: '+22670112233',
+      }),
+    });
+    expect(reRegRes.status).toBe(403);
+
+    // 4. Heartbeat avec jeton absent ou invalide -> 401
+    const hbMissing = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    expect(hbMissing.status).toBe(401);
+
+    const hbWrong = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer invalid-token-xxxxxxxxxxxxxxxxxxxx',
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    expect(hbWrong.status).toBe(401);
+
+    // 5. Non-admin / session absente sur /api/admin/apk/shops -> 401/403 sans fuite
+    const unauthRes = await fetch(`${baseUrl}/api/admin/apk/shops`);
+    expect([401, 403]).toContain(unauthRes.status);
+    const unauthBody = await unauthRes.text();
+    expect(unauthBody).not.toContain('BTK-TEST-1');
+
+    const merchantRes = await fetch(`${baseUrl}/api/admin/apk/shops`, {
+      headers: {
+        Authorization: 'Bearer merchant-token',
+        'X-Admin-Session': adminSessionToken,
+      },
+    });
+    expect([401, 403]).toContain(merchantRes.status);
+
+    // 6 & 7. Suspension sans motif -> 400 ; suspension avec motif -> 200 + audit + commande
+    const suspendNoReason = await fetch(`${baseUrl}/api/admin/apk/shops/BTK-TEST-1/status`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'suspendu', reason: '' }),
+    });
+    expect(suspendNoReason.status).toBe(400);
+
+    const suspendOk = await fetch(`${baseUrl}/api/admin/apk/shops/BTK-TEST-1/status`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'suspendu', reason: 'Facture mensuelle échue' }),
+    });
+    expect(suspendOk.status).toBe(200);
+
+    const hb1Suspended = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    expect(hb1Suspended.status).toBe(200);
+    const hb1Json = (await hb1Suspended.json()) as {
+      sync: {
+        status: string;
+        statusReason: string;
+        commands: Array<{ commandId: string; type: string }>;
+      };
+    };
+    expect(hb1Json.sync.status).toBe('suspendu');
+    expect(hb1Json.sync.statusReason).toBe('Facture mensuelle échue');
+    expect(hb1Json.sync.commands.some((c) => c.type === 'suspend_shop')).toBe(true);
+
+    // Boutique 2 reste strictement non affectée
+    const hb2StillOk = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg2Json.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-2', deviceId: 'DEV-ANDROID-002' }),
+    });
+    const hb2Json = (await hb2StillOk.json()) as { sync: { status: string } };
+    expect(hb2Json.sync.status).toBe('en_attente');
+
+    // 8. Accusé de réception de commande -> ne revient plus au heartbeat suivant
+    const suspendCmd = hb1Json.sync.commands.find((c) => c.type === 'suspend_shop')!;
+    const ackRes = await fetch(`${baseUrl}/api/apk/commands/ack`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+      },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-TEST-1',
+        deviceId: 'DEV-ANDROID-001',
+        commandId: suspendCmd.commandId,
+      }),
+    });
+    expect(ackRes.status).toBe(200);
+
+    const hb1AfterAck = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    const hb1AfterAckJson = (await hb1AfterAck.json()) as {
+      sync: { commands: Array<{ commandId: string }> };
+    };
+    expect(
+      hb1AfterAckJson.sync.commands.some((c) => c.commandId === suspendCmd.commandId),
+    ).toBe(false);
+
+    // 9. Réactivation -> statut actif + commande reactivate_shop
+    const reactivateRes = await fetch(`${baseUrl}/api/admin/apk/shops/BTK-TEST-1/status`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'actif', reason: 'Régularisation effectuée' }),
+    });
+    expect(reactivateRes.status).toBe(200);
+    const hb1Reactivated = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    const hb1ReactJson = (await hb1Reactivated.json()) as {
+      sync: { status: string; commands: Array<{ type: string }> };
+    };
+    expect(hb1ReactJson.sync.status).toBe('actif');
+    expect(hb1ReactJson.sync.commands.some((c) => c.type === 'reactivate_shop')).toBe(true);
+
+    // 10. Demande de paiement commerçant -> Validation Admin -> abonnement authoritative=true Actif
+    const payReqRes = await fetch(`${baseUrl}/api/apk/subscription-request`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+      },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-TEST-1',
+        deviceId: 'DEV-ANDROID-001',
+        planId: 'pro',
+        provider: 'Orange Money',
+        reference: 'OM-2026-991122',
+        amountXof: 10000,
+      }),
+    });
+    expect(payReqRes.status).toBe(200);
+
+    const approveSubRes = await fetch(`${baseUrl}/api/admin/apk/shops/BTK-TEST-1/subscription`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        decision: 'approve',
+        planId: 'pro',
+        durationDays: 30,
+        note: 'Paiement Orange Money confirmé',
+      }),
+    });
+    expect(approveSubRes.status).toBe(200);
+
+    const hb1Sub = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    const hb1SubJson = (await hb1Sub.json()) as {
+      sync: {
+        subscription: {
+          authoritative: boolean;
+          planId: string;
+          status: string;
+          expirationDate: string;
+        };
+      };
+    };
+    expect(hb1SubJson.sync.subscription.authoritative).toBe(true);
+    expect(hb1SubJson.sync.subscription.planId).toBe('pro');
+    expect(hb1SubJson.sync.subscription.status).toBe('Actif');
+    expect(Date.parse(hb1SubJson.sync.subscription.expirationDate)).toBeGreaterThan(Date.now());
+
+    // 11. Révocation d'appareil + audit logs + JSON 404 strict sur route inconnue
+    const revokeRes = await fetch(
+      `${baseUrl}/api/admin/apk/shops/BTK-TEST-1/devices/DEV-ANDROID-001/revoke`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ revoked: true, reason: 'Téléphone signalé perdu' }),
+      },
+    );
+    expect(revokeRes.status).toBe(200);
+
+    const hb1Revoked = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    const hb1RevJson = (await hb1Revoked.json()) as {
+      sync: { deviceRevoked: boolean; revokedReason: string };
+    };
+    expect(hb1RevJson.sync.deviceRevoked).toBe(true);
+    expect(hb1RevJson.sync.revokedReason).toBe('Téléphone signalé perdu');
+
+    const auditRes = await fetch(`${baseUrl}/api/admin/apk/audit-logs`, { headers: adminHeaders });
+    expect(auditRes.status).toBe(200);
+    const auditJson = (await auditRes.json()) as {
+      ok: boolean;
+      auditLogs: Array<{ action: string; boutiqueId: string }>;
+    };
+    expect(auditJson.ok).toBe(true);
+    const actions = auditJson.auditLogs.map((l) => l.action);
+    expect(actions).toContain('shop_registered');
+    expect(actions).toContain('shop_status_changed');
+    expect(actions).toContain('payment_request_submitted');
+    expect(actions).toContain('subscription_approved');
+    expect(actions).toContain('device_revoked');
+
+    const unknownRes = await fetch(`${baseUrl}/api/admin/apk/unknown-route`, {
+      headers: adminHeaders,
+    });
+    expect(unknownRes.status).toBe(404);
+    expect(unknownRes.headers.get('content-type')).toContain('application/json');
+    const unknownJson = (await unknownRes.json()) as { ok: boolean; code: string };
+    expect(unknownJson.ok).toBe(false);
+    expect(unknownJson.code).toBe('ADMIN_API_ROUTE_NOT_FOUND');
+  });
+});

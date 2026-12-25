@@ -166,6 +166,7 @@ import {
   validateLocalAccountPin,
   verifyActiveLocalAccountPin,
 } from './services/localMerchantAuth';
+import { ackApkCommand, syncLocalShopWithServer } from './services/apkRegistryClient';
 import {
   migrateLegacyLocalShopIfNeeded,
   readSyncLocalSession,
@@ -910,6 +911,17 @@ export default function App() {
     severity: RemoteAnnouncementSeverity;
   } | null>(null);
   const [deviceRevokedReason, setDeviceRevokedReason] = useState<string | null>(null);
+  const [apkEnforcement, setApkEnforcement] = useState<{
+    status: 'suspendu' | 'bloque' | 'device_revoked';
+    reason: string;
+  } | null>(null);
+  const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
+  const [apkSyncChecking, setApkSyncChecking] = useState(false);
+  const ackedApkCommandIdsRef = useRef<Set<string>>(new Set());
+  const apkSyncPayloadRef = useRef<{
+    boutique: BoutiqueProfile;
+    subscription: SubscriptionRecord;
+  }>({ boutique, subscription });
   const [merchantBilling, setMerchantBilling] = useState<MerchantBillingState>(
     createEmptyMerchantBillingState,
   );
@@ -2272,6 +2284,119 @@ export default function App() {
     unsupportedQuestions,
     shopLock,
     lastBackupAt,
+  ]);
+
+  useEffect(() => {
+    apkSyncPayloadRef.current = {
+      boutique: activeBoutique,
+      subscription: activeSubscription,
+    };
+  }, [activeBoutique, activeSubscription]);
+
+  // Synchronisation automatique des boutiques APK locales vers le registre serveur central
+  // (visibilité temps réel dans la Console Admin, validation d'abonnement, suspension/révocation non destructive).
+  useEffect(() => {
+    if (!localDbReady || isCloudMerchantActive || surface !== 'merchant') {
+      return;
+    }
+    const boutiqueId = activeBoutique.id;
+    if (!boutiqueId || boutiqueId === 'BTK-VIERGE') {
+      setApkEnforcement(null);
+      return;
+    }
+    if (!isOnline) {
+      return;
+    }
+
+    let cancelled = false;
+    const runSync = async (isManualRetry: boolean) => {
+      if (isManualRetry) setApkSyncChecking(true);
+      try {
+        const snapshot = apkSyncPayloadRef.current;
+        const result = await syncLocalShopWithServer({
+          boutique: snapshot.boutique,
+          subscription: snapshot.subscription,
+        });
+        if (cancelled || !result.ok) return;
+
+        const { sync } = result;
+        if (sync.deviceRevoked) {
+          setApkEnforcement({
+            status: 'device_revoked',
+            reason: sync.revokedReason || 'Appareil révoqué par l’administration.',
+          });
+        } else if (sync.status === 'suspendu' || sync.status === 'bloque') {
+          setApkEnforcement({
+            status: sync.status,
+            reason: sync.statusReason || 'Boutique suspendue par l’administration.',
+          });
+        } else {
+          setApkEnforcement(null);
+        }
+
+        if (sync.subscription.authoritative) {
+          setSubscription((prev) => {
+            const nextPlanId = plans.some((p) => p.id === sync.subscription.planId)
+              ? (sync.subscription.planId as PlanId)
+              : prev.planId;
+            const nextStatus = sync.subscription.status;
+            const nextStart = sync.subscription.startDate || prev.startDate;
+            const nextExpiration = sync.subscription.expirationDate || prev.expirationDate;
+            if (
+              prev.planId === nextPlanId &&
+              prev.status === nextStatus &&
+              prev.startDate === nextStart &&
+              prev.expirationDate === nextExpiration
+            ) {
+              return prev;
+            }
+            return {
+              ...prev,
+              planId: nextPlanId,
+              status: nextStatus,
+              startDate: nextStart,
+              expirationDate: nextExpiration,
+            };
+          });
+        }
+
+        for (const cmd of sync.commands) {
+          if (ackedApkCommandIdsRef.current.has(cmd.commandId)) continue;
+          ackedApkCommandIdsRef.current.add(cmd.commandId);
+          void ackApkCommand({ boutiqueId: sync.boutiqueId, commandId: cmd.commandId }).then(
+            (ok) => {
+              if (!ok) {
+                ackedApkCommandIdsRef.current.delete(cmd.commandId);
+              }
+            },
+          );
+        }
+      } finally {
+        if (isManualRetry && !cancelled) {
+          setApkSyncChecking(false);
+        }
+      }
+    };
+
+    void runSync(apkSyncRetryNonce > 0);
+    const intervalId = window.setInterval(() => {
+      void runSync(false);
+    }, 5 * 60 * 1000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [
+    localDbReady,
+    isCloudMerchantActive,
+    surface,
+    activeBoutique.id,
+    activeBoutique.name,
+    activeBoutique.phone,
+    isOnline,
+    plans,
+    apkSyncRetryNonce,
   ]);
 
   const handleRecordDigestAction = useCallback(
@@ -5065,6 +5190,75 @@ export default function App() {
       )}
 
       {surface === 'merchant' &&
+        !isCloudMerchantActive &&
+        apkEnforcement &&
+        !isShopLockActive(shopLock) &&
+        authReady &&
+        localDbReady && (
+          <div className="min-h-screen bg-[#102438] text-white flex items-center justify-center p-4 sm:p-6">
+            <div className="w-full max-w-md rounded-2xl border border-[#25476B] bg-[#17324D] p-6 space-y-5 shadow-2xl">
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#FF9E9E]">
+                  {apkEnforcement.status === 'device_revoked'
+                    ? 'Appareil révoqué'
+                    : apkEnforcement.status === 'bloque'
+                      ? 'Boutique bloquée'
+                      : 'Boutique suspendue'}
+                </p>
+                <h1 className="text-xl font-display font-bold text-white">
+                  Accès temporairement restreint
+                </h1>
+                <p className="text-sm text-[#D5E1EC]">
+                  Boutique : <strong className="text-white">{activeBoutique.name}</strong> (
+                  {activeBoutique.id})
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#7B2B2B] bg-[#4A1818] p-3.5 text-sm text-[#FAD4D4]">
+                {apkEnforcement.reason}
+              </div>
+
+              <div className="rounded-xl border border-[#1F6F49] bg-[#134E32] p-3 text-xs text-[#D1FAE5]">
+                Vos données locales (produits, ventes, clients, historique) sont intactes et aucune
+                information n’est supprimée. Contactez l’administrateur pour réactiver l’accès.
+              </div>
+
+              <div className="flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  disabled={apkSyncChecking || !isOnline}
+                  onClick={() => setApkSyncRetryNonce((n) => n + 1)}
+                  className="min-h-[44px] w-full rounded-xl bg-[#087E83] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60"
+                >
+                  {apkSyncChecking ? 'Vérification...' : 'Vérifier le statut'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportBackup}
+                  className="min-h-[44px] w-full rounded-xl border border-[#25476B] bg-[#102438] text-[#D5E1EC] text-sm font-semibold hover:text-white"
+                >
+                  Exporter ma sauvegarde
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (localAccount) {
+                      void handleLocalSignOut();
+                    } else {
+                      exitToPublicSurface();
+                    }
+                  }}
+                  className="min-h-[44px] w-full rounded-xl border border-[#25476B] bg-transparent text-[#9FB8D1] text-sm font-semibold hover:text-white"
+                >
+                  {localAccount ? 'Se déconnecter' : 'Retour à l’accueil'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+      {surface === 'merchant' &&
+        (!apkEnforcement || isCloudMerchantActive) &&
         !isShopLockActive(shopLock) &&
         authReady &&
         localDbReady &&

@@ -29,6 +29,10 @@ import {
   createAdminPlatformService,
   createFirestoreRestAdapter,
 } from './src/utils/adminPlatformServer.ts';
+import {
+  createApkRegistryManager,
+  type ApkRegistryManagerOptions,
+} from './src/utils/apkRegistryServer.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -188,12 +192,14 @@ function createApiCorsMiddleware(allowedOrigins: Set<string>) {
 export interface CreateBoutikaApiAppOptions {
   verifyIdToken?: (token: string) => Promise<VerifiedFirebaseUser>;
   adminSecurityOptions?: Partial<AdminSecurityManagerOptions>;
+  apkRegistryOptions?: Partial<ApkRegistryManagerOptions>;
   disableFirestoreRest?: boolean;
 }
 
 export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions): {
   app: Express;
   adminSecurity: ReturnType<typeof createAdminSecurityManager>;
+  apkRegistry: ReturnType<typeof createApkRegistryManager>;
 } {
   const app = express();
   app.disable('x-powered-by');
@@ -319,6 +325,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       firebaseConfigLoaded,
       firebaseAdminInitialized: authConfigured,
       whatsappConfigured,
+      apkRegistryConfigured: true,
       model: MODEL_NAME,
     });
   });
@@ -458,6 +465,19 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     resolveUserOwnerStatus: adminSecurity.resolveUserOwnerStatus,
     getSecurityEvents: adminSecurity.getSecurityEvents,
     firestoreAdapter,
+  });
+
+  const apkRegistry = createApkRegistryManager({
+    authenticateOwnerSession: async (req, res) => {
+      const ctx = await adminSecurity.authenticateOwnerSession(req, res);
+      if (!ctx) return null;
+      return { user: ctx.user, session: ctx.sessionPayload };
+    },
+    stateFilePath:
+      process.env.APK_REGISTRY_PATH?.trim() ||
+      path.resolve(import.meta.dirname, '.boutika-apk-registry.json'),
+    tokenSecret: process.env.APK_REGISTRY_TOKEN_SECRET?.trim() || undefined,
+    ...(customOptions?.apkRegistryOptions ?? {}),
   });
 
   app.post('/api/assistant', async (req: Request, res: Response) => {
@@ -610,6 +630,80 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     );
   });
 
+  // Registre central des boutiques APK locales (synchronisation téléphone + PIN)
+  app.post('/api/apk/register', async (req: Request, res: Response) => {
+    await apkRegistry.handleRegister(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/apk/heartbeat', async (req: Request, res: Response) => {
+    await apkRegistry.handleHeartbeat(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/apk/subscription-request', async (req: Request, res: Response) => {
+    await apkRegistry.handleSubscriptionRequest(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/apk/commands/ack', async (req: Request, res: Response) => {
+    await apkRegistry.handleCommandAck(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.get('/api/admin/apk/shops', async (req: Request, res: Response) => {
+    await apkRegistry.handleAdminListShops(
+      { headers: req.headers, body: {}, query: req.query as Record<string, unknown> },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.get('/api/admin/apk/shops/:boutiqueId', async (req: Request, res: Response) => {
+    await apkRegistry.handleAdminGetShopDetail(
+      { headers: req.headers, body: {}, params: req.params as Record<string, unknown> },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/admin/apk/shops/:boutiqueId/status', async (req: Request, res: Response) => {
+    await apkRegistry.handleAdminChangeShopStatus(
+      { headers: req.headers, body: req.body, params: req.params as Record<string, unknown> },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post('/api/admin/apk/shops/:boutiqueId/subscription', async (req: Request, res: Response) => {
+    await apkRegistry.handleAdminValidateSubscription(
+      { headers: req.headers, body: req.body, params: req.params as Record<string, unknown> },
+      makeExpressAdapter(res),
+    );
+  });
+
+  app.post(
+    '/api/admin/apk/shops/:boutiqueId/devices/:deviceId/revoke',
+    async (req: Request, res: Response) => {
+      await apkRegistry.handleAdminToggleDeviceRevoke(
+        { headers: req.headers, body: req.body, params: req.params as Record<string, unknown> },
+        makeExpressAdapter(res),
+      );
+    },
+  );
+
+  app.get('/api/admin/apk/audit-logs', async (req: Request, res: Response) => {
+    await apkRegistry.handleAdminGetAuditLogs(
+      { headers: req.headers, body: {} },
+      makeExpressAdapter(res),
+    );
+  });
+
   app.get('/api/billing/server-time', (_req: Request, res: Response) => {
     const serverNowMs = Date.now();
     res.status(200).set('Cache-Control', 'no-store').json({
@@ -684,7 +778,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     next();
   });
 
-  return { app, adminSecurity };
+  return { app, adminSecurity, apkRegistry };
 }
 
 export interface RegisteredApiRouteEntry {

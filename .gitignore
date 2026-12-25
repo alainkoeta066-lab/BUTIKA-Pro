@@ -6,3 +6,4 @@ coverage/
 *.log
 .env*
 !.env.example
+.boutika-apk-registry.json
