@@ -279,9 +279,12 @@ describe('Transfert direct hors ligne entre deux téléphones', () => {
     });
 
     // Vérifier qu'aucun secret PIN/passwordHash n'est inclus dans le QR ou dans l'enveloppe
+    const qrWithoutExpiryObj = JSON.parse(session.qrString) as Record<string, unknown>;
+    delete qrWithoutExpiryObj.expiresAtMs;
+    const qrWithoutExpiry = JSON.stringify(qrWithoutExpiryObj);
     expect(session.qrString).not.toContain(session.pairingCode);
-    expect(session.qrString).not.toContain('4589');
-    expect(session.qrString).not.toContain('9821');
+    expect(qrWithoutExpiry).not.toContain('4589');
+    expect(qrWithoutExpiry).not.toContain('9821');
     expect(session.envelope.bundle.ownerProfile.passwordHash).toBeNull();
     expect(session.envelope.bundle.ownerProfile.passwordSalt).toBeNull();
 

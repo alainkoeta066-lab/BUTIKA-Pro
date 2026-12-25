@@ -1125,6 +1125,7 @@ export const SubscriptionView: React.FC<{
   onRenewSubscription: (
     planId: PlanId,
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
+    reference?: string,
   ) => Promise<{ ok: boolean; text: string }> | void;
 }> = ({
   plans,
@@ -1154,6 +1155,7 @@ export const SubscriptionView: React.FC<{
   const [provider, setProvider] = useState<'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA'>(
     'Orange Money',
   );
+  const [paymentReference, setPaymentReference] = useState('');
   const [renewFeedback, setRenewFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const { isPendingKey, runWithMinDelay } = useDelayedValidation();
   const submitting = isPendingKey('renew-plan');
@@ -1190,15 +1192,16 @@ export const SubscriptionView: React.FC<{
     if (submitting) return;
     setRenewFeedback(null);
     await runWithMinDelay('renew-plan', async () => {
-      const result = await onRenewSubscription(selectedPlan, provider);
+      const result = await onRenewSubscription(selectedPlan, provider, paymentReference.trim() || undefined);
       if (result) {
         setRenewFeedback(result);
+        if (result.ok) {
+          setPaymentReference('');
+        }
       } else {
         setRenewFeedback({
           ok: true,
-          text: isCloudMode
-            ? `Demande de paiement (${provider}) enregistrée en attente de validation Admin.`
-            : `Renouvellement activé en mode local (${provider}).`,
+          text: `Demande de paiement (${provider}) enregistrée en attente de validation Admin.`,
         });
       }
     });
@@ -1309,6 +1312,23 @@ export const SubscriptionView: React.FC<{
                 </button>
               ))}
             </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="renew-payment-ref"
+                className="block text-xs font-medium text-[#5A6B7C]"
+              >
+                Référence de transaction {provider} (optionnel)
+              </label>
+              <input
+                id="renew-payment-ref"
+                type="text"
+                maxLength={80}
+                value={paymentReference}
+                onChange={(e) => setPaymentReference(e.target.value)}
+                placeholder="Ex : OM-2026-845920"
+                className="w-full px-3 py-2.5 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+              />
+            </div>
             {renewFeedback && (
               <TrustCallout tone={renewFeedback.ok ? 'success' : 'danger'}>
                 <p className="text-xs font-medium">{renewFeedback.text}</p>
@@ -1325,10 +1345,8 @@ export const SubscriptionView: React.FC<{
                   <ValidationSpinner size="sm" />
                   <span>Vérification &amp; envoi…</span>
                 </>
-              ) : isCloudMode ? (
-                `Envoyer demande de paiement (${provider})`
               ) : (
-                `Connexion requise pour activer (${provider})`
+                `Envoyer demande de paiement (${provider})`
               )}
             </button>
 

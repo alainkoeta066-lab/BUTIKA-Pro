@@ -51,6 +51,7 @@ export interface ApkShopRecord {
   ownerName: string;
   ownerPhoneMasked: string;
   ownerPhoneHash: string;
+  ownerPhotoDataUrl?: string;
   city: string;
   category: string;
   accountMode: 'local';
@@ -106,6 +107,7 @@ export interface PublicApkShopView {
   shopName: string;
   ownerName: string;
   ownerPhoneMasked: string;
+  ownerPhotoDataUrl?: string;
   city: string;
   category: string;
   accountMode: 'local';
@@ -141,6 +143,7 @@ export interface ApkRegistryStats {
 
 interface PersistedRegistryState {
   version: 1;
+  tokenSecret?: string;
   shops: Record<string, ApkShopRecord>;
   auditLogs: ApkAuditLogEntry[];
 }
@@ -240,28 +243,15 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
   const staleAfterMs = options.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
   const maxAuditLogs = options.maxAuditLogs ?? MAX_AUDIT_DEFAULT;
   const maxCommandsPerShop = options.maxCommandsPerShop ?? MAX_COMMANDS_DEFAULT;
-  const secret =
+  const configuredSecret =
     (options.tokenSecret || '').trim() ||
     (process.env.APK_REGISTRY_TOKEN_SECRET || '').trim() ||
-    (process.env.ADMIN_SESSION_SECRET || '').trim() ||
-    crypto.randomBytes(32).toString('hex');
+    (process.env.ADMIN_SESSION_SECRET || '').trim();
   const stateFilePath = options.stateFilePath?.trim() || '';
 
   const allowRegister = createWindowRateLimiter(30, 60 * 1000);
   const allowHeartbeat = createWindowRateLimiter(60, 60 * 1000);
   const allowPaymentReq = createWindowRateLimiter(12, 60 * 1000);
-
-  const hashValue = (value: string): string =>
-    crypto.createHmac('sha256', secret).update(value, 'utf8').digest('hex');
-
-  const safeHashEqual = (expectedHex: string, rawCandidate: string): boolean => {
-    if (!expectedHex || !rawCandidate) return false;
-    const candidateHex = hashValue(rawCandidate);
-    const a = Buffer.from(expectedHex, 'hex');
-    const b = Buffer.from(candidateHex, 'hex');
-    if (a.length !== b.length || a.length === 0) return false;
-    return crypto.timingSafeEqual(a, b);
-  };
 
   let state: PersistedRegistryState = {
     version: 1,
@@ -278,6 +268,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       if (parsed && typeof parsed === 'object' && parsed.shops && typeof parsed.shops === 'object') {
         state = {
           version: 1,
+          tokenSecret:
+            typeof parsed.tokenSecret === 'string' && parsed.tokenSecret.length >= 32
+              ? parsed.tokenSecret
+              : undefined,
           shops: parsed.shops as Record<string, ApkShopRecord>,
           auditLogs: Array.isArray(parsed.auditLogs)
             ? (parsed.auditLogs as ApkAuditLogEntry[]).slice(-maxAuditLogs)
@@ -306,6 +300,30 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
   };
 
   loadState();
+
+  const secret =
+    configuredSecret ||
+    state.tokenSecret ||
+    (() => {
+      const generated = crypto.randomBytes(32).toString('hex');
+      if (stateFilePath) {
+        state.tokenSecret = generated;
+        persistState();
+      }
+      return generated;
+    })();
+
+  const hashValue = (value: string): string =>
+    crypto.createHmac('sha256', secret).update(value, 'utf8').digest('hex');
+
+  const safeHashEqual = (expectedHex: string, rawCandidate: string): boolean => {
+    if (!expectedHex || !rawCandidate) return false;
+    const candidateHex = hashValue(rawCandidate);
+    const a = Buffer.from(expectedHex, 'hex');
+    const b = Buffer.from(candidateHex, 'hex');
+    if (a.length !== b.length || a.length === 0) return false;
+    return crypto.timingSafeEqual(a, b);
+  };
 
   const appendAudit = (entry: Omit<ApkAuditLogEntry, 'id' | 'createdAt'>): ApkAuditLogEntry => {
     const full: ApkAuditLogEntry = {
@@ -350,6 +368,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       shopName: shop.shopName,
       ownerName: shop.ownerName,
       ownerPhoneMasked: shop.ownerPhoneMasked,
+      ...(shop.ownerPhotoDataUrl ? { ownerPhotoDataUrl: shop.ownerPhotoDataUrl } : {}),
       city: shop.city,
       category: shop.category,
       accountMode: 'local',
@@ -549,6 +568,15 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         existingShop.lastSeenAt = nowIso;
         existingShop.shopName = shopName;
         existingShop.ownerName = ownerName;
+        if (typeof body.ownerPhotoDataUrl === 'string') {
+          const cleanedPhoto =
+            body.ownerPhotoDataUrl.length >= 32 &&
+            body.ownerPhotoDataUrl.length <= 120_000 &&
+            /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.ownerPhotoDataUrl)
+              ? body.ownerPhotoDataUrl
+              : undefined;
+          existingShop.ownerPhotoDataUrl = body.ownerPhotoDataUrl === '' ? undefined : cleanedPhoto ?? existingShop.ownerPhotoDataUrl;
+        }
         if (city) existingShop.city = city;
         if (category) existingShop.category = category;
         persistState();
@@ -628,6 +656,12 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       ownerName,
       ownerPhoneMasked,
       ownerPhoneHash,
+      ...(typeof body.ownerPhotoDataUrl === 'string' &&
+      body.ownerPhotoDataUrl.length >= 32 &&
+      body.ownerPhotoDataUrl.length <= 120_000 &&
+      /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.ownerPhotoDataUrl)
+        ? { ownerPhotoDataUrl: body.ownerPhotoDataUrl }
+        : {}),
       city,
       category,
       accountMode: 'local',
@@ -708,6 +742,17 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     if (city) shop.city = city;
     const category = cleanText(body.category, 80);
     if (category) shop.category = category;
+    if (typeof body.ownerPhotoDataUrl === 'string') {
+      if (body.ownerPhotoDataUrl === '') {
+        shop.ownerPhotoDataUrl = undefined;
+      } else if (
+        body.ownerPhotoDataUrl.length >= 32 &&
+        body.ownerPhotoDataUrl.length <= 120_000 &&
+        /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.ownerPhotoDataUrl)
+      ) {
+        shop.ownerPhotoDataUrl = body.ownerPhotoDataUrl;
+      }
+    }
 
     // Ne met à jour le miroir d'abonnement depuis l'APK QUE si l'admin n'a pas encore imposé un état autoritaire
     if (!shop.subscriptionAuthoritative) {

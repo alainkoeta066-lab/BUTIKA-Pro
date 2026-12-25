@@ -443,4 +443,75 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     expect(unknownJson.ok).toBe(false);
     expect(unknownJson.code).toBe('ADMIN_API_ROUTE_NOT_FOUND');
   });
+
+  it('conserve les jetons APK après redémarrage serveur même sans APK_REGISTRY_TOKEN_SECRET', async () => {
+    const sharedRegistryFile = createTempFile('boutika-apk-restart');
+    const sharedAdminFile = createTempFile('boutika-admin-restart');
+
+    const prevApkSecret = process.env.APK_REGISTRY_TOKEN_SECRET;
+    const prevAdminSecret = process.env.ADMIN_SESSION_SECRET;
+    delete process.env.APK_REGISTRY_TOKEN_SECRET;
+    delete process.env.ADMIN_SESSION_SECRET;
+
+    try {
+      const startInstance = async () => {
+        const { app } = createBoutikaApiApp({
+          disableFirestoreRest: true,
+          verifyIdToken: async () => ({
+            uid: 'uid-owner-001',
+            email: 'alainkoeta066@gmail.com',
+            emailVerified: true,
+          }),
+          adminSecurityOptions: {
+            ownerEmail: 'alainkoeta066@gmail.com',
+            envPasscode: 'AdminSecret#2026',
+            stateFilePath: sharedAdminFile,
+          },
+          apkRegistryOptions: {
+            stateFilePath: sharedRegistryFile,
+          },
+        });
+        const srv = http.createServer(app);
+        await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+        activeServers.push(srv);
+        const port = (srv.address() as AddressInfo).port;
+        return `http://127.0.0.1:${port}`;
+      };
+
+      const url1 = await startInstance();
+      const regRes = await fetch(`${url1}/api/apk/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          boutiqueId: 'BTK-RESTART-1',
+          deviceId: 'DEV-RESTART-001',
+          shopName: 'Boutique Persistance',
+          ownerPhone: '+22670001122',
+          platform: 'android',
+          appVersion: '1.1.4',
+        }),
+      });
+      expect(regRes.status).toBe(201);
+      const { deviceToken } = (await regRes.json()) as { deviceToken: string };
+
+      const url2 = await startInstance();
+      const hbRes = await fetch(`${url2}/api/apk/heartbeat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${deviceToken}`,
+        },
+        body: JSON.stringify({
+          boutiqueId: 'BTK-RESTART-1',
+          deviceId: 'DEV-RESTART-001',
+        }),
+      });
+      expect(hbRes.status).toBe(200);
+      const hbJson = (await hbRes.json()) as { ok?: boolean };
+      expect(hbJson.ok).toBe(true);
+    } finally {
+      if (prevApkSecret !== undefined) process.env.APK_REGISTRY_TOKEN_SECRET = prevApkSecret;
+      if (prevAdminSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevAdminSecret;
+    }
+  });
 });

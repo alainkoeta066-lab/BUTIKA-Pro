@@ -166,7 +166,12 @@ import {
   validateLocalAccountPin,
   verifyActiveLocalAccountPin,
 } from './services/localMerchantAuth';
-import { ackApkCommand, syncLocalShopWithServer } from './services/apkRegistryClient';
+import {
+  ackApkCommand,
+  submitApkSubscriptionRequest,
+  syncLocalShopWithServer,
+} from './services/apkRegistryClient';
+import { loadStoredProfilePhoto, saveStoredProfilePhoto } from './utils/profilePhoto';
 import {
   migrateLegacyLocalShopIfNeeded,
   readSyncLocalSession,
@@ -754,9 +759,11 @@ export default function App() {
   const [subscriptionPayments, setSubscriptionPayments] = useState<SubscriptionPayment[]>(
     () => initialLocalShop?.subscriptionPayments ?? [],
   );
-  const [ownerProfile, setOwnerProfile] = useState<OwnerProfileRecord>(
-    () => initialLocalShop?.ownerProfile ?? defaultOwnerProfile(),
-  );
+  const [ownerProfile, setOwnerProfile] = useState<OwnerProfileRecord>(() => {
+    const base = initialLocalShop?.ownerProfile ?? defaultOwnerProfile();
+    const persistedPhoto = loadStoredProfilePhoto(initialLocalShop?.boutique?.id);
+    return base.photoDataUrl || !persistedPhoto ? base : { ...base, photoDataUrl: persistedPhoto };
+  });
 
   const [products, setProducts] = useState<BoutikaProduct[]>(() => initialLocalShop?.products ?? []);
   const [movements, setMovements] = useState<StockMovement[]>(() => initialLocalShop?.movements ?? []);
@@ -807,7 +814,13 @@ export default function App() {
       setBoutique(shop.boutique);
       setSubscription(shop.subscription);
       setSubscriptionPayments(shop.subscriptionPayments ?? []);
-      setOwnerProfile(shop.ownerProfile ?? defaultOwnerProfile());
+      const hydratedOwner = shop.ownerProfile ?? defaultOwnerProfile();
+      const persistedPhoto = loadStoredProfilePhoto(shop.boutique.id);
+      setOwnerProfile(
+        hydratedOwner.photoDataUrl || !persistedPhoto
+          ? hydratedOwner
+          : { ...hydratedOwner, photoDataUrl: persistedPhoto },
+      );
       setProducts(shop.products ?? []);
       setMovements(shop.movements ?? []);
       setSales(shop.sales ?? []);
@@ -1830,14 +1843,18 @@ export default function App() {
         },
       ]
     : sessions;
+  const persistedActivePhoto = loadStoredProfilePhoto(activeBoutique.id);
   const activeOwnerProfile: OwnerProfileRecord = isCloudMerchantActive
     ? {
         ...ownerProfile,
         fullName: activeBoutique.ownerName,
         whatsappPhone: ownerProfile.whatsappPhone || activeBoutique.phone,
         email: firebaseUser?.email || ownerProfile.email,
+        photoDataUrl: ownerProfile.photoDataUrl || persistedActivePhoto,
       }
-    : ownerProfile;
+    : ownerProfile.photoDataUrl || !persistedActivePhoto
+      ? ownerProfile
+      : { ...ownerProfile, photoDataUrl: persistedActivePhoto };
 
   const fallbackDigestPhone =
     digestSettings.recipientPhone.trim() ||
@@ -2316,6 +2333,7 @@ export default function App() {
         const result = await syncLocalShopWithServer({
           boutique: snapshot.boutique,
           subscription: snapshot.subscription,
+          ownerPhotoDataUrl: activeOwnerProfile.photoDataUrl ?? '',
         });
         if (cancelled || !result.ok) return;
 
@@ -2394,6 +2412,7 @@ export default function App() {
     activeBoutique.id,
     activeBoutique.name,
     activeBoutique.phone,
+    activeOwnerProfile.photoDataUrl,
     isOnline,
     plans,
     apkSyncRetryNonce,
@@ -2687,6 +2706,18 @@ export default function App() {
       }
     },
     [isCloudMerchantActive, activeBoutique, activeSales, activeProducts],
+  );
+
+  const handleUpdateProfilePhoto = useCallback(
+    (photoDataUrl: string | null) => {
+      saveStoredProfilePhoto(activeBoutique.id, photoDataUrl);
+      setOwnerProfile((prev) => ({
+        ...prev,
+        photoDataUrl: photoDataUrl || undefined,
+        updatedAt: todayDate(),
+      }));
+    },
+    [activeBoutique.id],
   );
 
   const handleResetLocalShop = () => {
@@ -4399,9 +4430,11 @@ export default function App() {
   const handleRenewSubscription = async (
     planId: PlanId,
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
+    referenceInput?: string,
   ): Promise<{ ok: boolean; text: string }> => {
     const plan = plans.find((p) => p.id === planId) || plans[2];
     const startDay = todayDate();
+    const cleanedRef = (referenceInput || '').trim().slice(0, 80);
 
     if (isCloudMerchantActive && firebaseUser) {
       try {
@@ -4424,9 +4457,58 @@ export default function App() {
       }
     }
 
+    if (!activeBoutique.id || activeBoutique.id === 'BTK-VIERGE') {
+      return {
+        ok: false,
+        text: 'Créez ou ouvrez d’abord votre boutique avant d’envoyer une demande de paiement.',
+      };
+    }
+
+    if (!isOnline) {
+      return {
+        ok: false,
+        text: 'Connexion Internet requise pour envoyer votre demande de paiement à l’administrateur.',
+      };
+    }
+
+    const syncRes = await syncLocalShopWithServer({
+      boutique: activeBoutique,
+      subscription: activeSubscription,
+    });
+    if (!syncRes.ok) {
+      return {
+        ok: false,
+        text:
+          syncRes.state === 'unconfigured'
+            ? 'Serveur central non configuré dans cette version de l’application (VITE_API_BASE_URL manquant).'
+            : `Impossible de contacter le serveur pour envoyer la demande : ${syncRes.error}`,
+      };
+    }
+
+    const requestRef = cleanedRef || `APK-${Date.now().toString(36).toUpperCase()}`;
+    const submitRes = await submitApkSubscriptionRequest({
+      boutiqueId: activeBoutique.id,
+      planId: plan.id,
+      provider,
+      reference: requestRef,
+      amountXof: plan.priceFCFA,
+      note: cleanedRef ? `Référence saisie par le commerçant (${provider})` : `Demande ${plan.name}`,
+    });
+
+    if (!submitRes.ok) {
+      return {
+        ok: false,
+        text: submitRes.error || 'Échec de l’envoi de la demande de paiement.',
+      };
+    }
+
+    setSubscription((prev) =>
+      prev.status === 'Actif' ? prev : { ...prev, status: 'En attente de paiement' },
+    );
+
     return {
-      ok: false,
-      text: 'Activation locale désactivée par sécurité : connectez-vous à votre compte en ligne avec Internet pour soumettre une demande de paiement Orange Money BF ou Moov Money BF validée par l’administrateur.',
+      ok: true,
+      text: `Demande de paiement ${requestRef} envoyée (${plan.name}, ${provider}). L’administrateur validera votre abonnement dans la Console Admin (onglet Boutiques APK).`,
     };
   };
 
@@ -5404,6 +5486,7 @@ export default function App() {
             onQuickSendToAssistant={handleQuickSendToAssistant}
             ownerProfile={activeOwnerProfile}
             onSaveOwnerProfile={handleSaveOwnerProfile}
+            onUpdateProfilePhoto={handleUpdateProfilePhoto}
             onRecordUnsupportedQuestion={handleRecordUnsupportedQuestion}
             cloudUserEmail={isCloudMerchantActive ? firebaseUser?.email ?? null : null}
             onSignOutCloud={isCloudMerchantActive ? handleGoogleSignOut : undefined}

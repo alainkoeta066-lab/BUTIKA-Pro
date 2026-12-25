@@ -141,6 +141,7 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
           notes: notes.trim(),
           passwordHash: hash,
           passwordSalt: salt,
+          photoDataUrl: ownerProfile.photoDataUrl,
           updatedAt: today,
         },
         cleanWa,

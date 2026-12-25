@@ -6,6 +6,7 @@ import {
   BellRing,
   Bot,
   Boxes,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
@@ -26,6 +27,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   Store,
+  Trash2,
   Users,
   Wallet,
   Wifi,
@@ -39,6 +41,7 @@ import type { BlankShopInput, ParseBackupResult } from '../../utils/backup';
 import type { DateKey } from '../../utils/bilan';
 import type { DailyDigestSettings } from '../../utils/digestSchedule';
 import { isVersionBelowMinimum } from '../../utils/remoteControl';
+import { isValidProfilePhotoDataUrl, processProfilePhotoFile } from '../../utils/profilePhoto';
 import type { ShopLockConfig } from '../../utils/shopLock';
 import type { TrialAccessStatus } from '../../utils/trialLimits';
 import type {
@@ -234,6 +237,7 @@ interface Props {
   onRenewSubscription: (
     planId: PlanId,
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
+    reference?: string,
   ) => Promise<{ ok: boolean; text: string }> | void;
   activeSection?: MerchantSection;
   onSelectSection?: (section: MerchantSection) => void;
@@ -266,6 +270,7 @@ interface Props {
   onQuickSendToAssistant: (phrase: string) => void;
   ownerProfile: OwnerProfileRecord;
   onSaveOwnerProfile: (nextOwner: OwnerProfileRecord, syncWhatsAppPhone: string) => void;
+  onUpdateProfilePhoto?: (photoDataUrl: string | null) => void;
   onRecordUnsupportedQuestion?: (text: string, closestSamples: string[]) => void;
   cloudUserEmail?: string | null;
   onSignOutCloud?: () => Promise<void>;
@@ -421,6 +426,9 @@ export const MerchantShell: React.FC<Props> = (props) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [digestPdfFeedback, setDigestPdfFeedback] = useState<string | null>(null);
   const [investmentGoal, setInvestmentGoal] = useState<InvestmentGoalRecord | null>(() =>
     loadInvestmentGoal(props.boutique.id),
@@ -547,10 +555,31 @@ export const MerchantShell: React.FC<Props> = (props) => {
 
   const ownerDisplayName =
     props.ownerProfile.fullName || props.boutique.ownerName || 'Commerçant';
+  const ownerPhotoUrl = isValidProfilePhotoDataUrl(props.ownerProfile.photoDataUrl)
+    ? props.ownerProfile.photoDataUrl
+    : null;
   const merchantRole = props.merchantRole ?? 'Propriétaire';
   const accountLabel = props.cloudUserEmail
     ? `Cloud : ${props.cloudUserEmail}`
     : `Compte local : ${props.localAccount?.phoneDisplay || props.boutique.phone || 'Appareil'}`;
+
+  const handleProfilePhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !props.onUpdateProfilePhoto) return;
+    setPhotoError(null);
+    setPhotoBusy(true);
+    try {
+      const processed = await processProfilePhotoFile(file);
+      if (!processed.ok) {
+        setPhotoError(processed.error);
+        return;
+      }
+      props.onUpdateProfilePhoto(processed.dataUrl);
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
 
   const remoteCfg = props.effectiveRemoteConfig;
   const versionTooOld = Boolean(
@@ -811,9 +840,17 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 aria-expanded={profileMenuOpen}
                 className="flex items-center gap-2 px-1.5 py-1 rounded-xl hover:bg-[#102B50] transition-colors"
               >
-                <span className="w-9 h-9 rounded-full bg-[#1261C9] border-2 border-[#FFD400] text-white font-display font-extrabold text-xs flex items-center justify-center shrink-0">
-                  {getOwnerInitials(ownerDisplayName)}
-                </span>
+                {ownerPhotoUrl ? (
+                  <img
+                    src={ownerPhotoUrl}
+                    alt={ownerDisplayName}
+                    className="w-9 h-9 rounded-full object-cover border-2 border-[#FFD400] shrink-0"
+                  />
+                ) : (
+                  <span className="w-9 h-9 rounded-full bg-[#1261C9] border-2 border-[#FFD400] text-white font-display font-extrabold text-xs flex items-center justify-center shrink-0">
+                    {getOwnerInitials(ownerDisplayName)}
+                  </span>
+                )}
                 <span className="hidden md:flex flex-col items-start leading-tight text-left max-w-[140px]">
                   <span className="text-xs font-extrabold text-white truncate w-full">
                     {ownerDisplayName}
@@ -838,6 +875,52 @@ export const MerchantShell: React.FC<Props> = (props) => {
                       {merchantRole} · {currentPlan.name}
                     </p>
                   </div>
+                  {props.onUpdateProfilePhoto && (
+                    <div className="px-3 py-2 border-b border-[#E6ECF2] space-y-1.5">
+                      <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => void handleProfilePhotoSelected(e)}
+                      />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={photoBusy}
+                        onClick={() => photoInputRef.current?.click()}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#EFF5FB] text-[#1261C9] hover:bg-[#E2ECF7] disabled:opacity-60 text-left"
+                      >
+                        <Camera className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {photoBusy
+                            ? 'Chargement…'
+                            : ownerPhotoUrl
+                              ? 'Changer la photo de profil'
+                              : 'Ajouter une photo de profil'}
+                        </span>
+                      </button>
+                      {ownerPhotoUrl && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setPhotoError(null);
+                            props.onUpdateProfilePhoto?.(null);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#B83737] hover:bg-[#FEF2F2] text-left"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>Retirer la photo</span>
+                        </button>
+                      )}
+                      {photoError && (
+                        <p className="text-[11px] font-medium text-[#B83737] leading-snug">
+                          {photoError}
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <button
                     type="button"
                     role="menuitem"

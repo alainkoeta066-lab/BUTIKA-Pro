@@ -23,6 +23,37 @@ import {
   type ApkShopAdminView,
 } from '../../services/apkRegistryClient';
 import { isAdminSessionInvalidCode } from '../../services/adminSecurityApi';
+import { isValidProfilePhotoDataUrl } from '../../utils/profilePhoto';
+
+function getAvatarInitials(name: string): string {
+  const parts = (name || 'B').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return (parts[0] || 'B').slice(0, 2).toUpperCase();
+}
+
+const ShopAvatar: React.FC<{ name: string; photoDataUrl?: string; size?: 'sm' | 'md' }> = ({
+  name,
+  photoDataUrl,
+  size = 'sm',
+}) => {
+  const dim = size === 'md' ? 'w-12 h-12 text-sm' : 'w-10 h-10 text-xs';
+  if (isValidProfilePhotoDataUrl(photoDataUrl)) {
+    return (
+      <img
+        src={photoDataUrl}
+        alt={name}
+        className={`${dim} rounded-full object-cover border-2 border-[#087E83] shrink-0`}
+      />
+    );
+  }
+  return (
+    <span
+      className={`${dim} rounded-full bg-[#102438] border border-[#2D557E] text-[#7FD4D7] font-display font-bold flex items-center justify-center shrink-0`}
+    >
+      {getAvatarInitials(name)}
+    </span>
+  );
+};
 
 interface ApkShopsAdminSectionProps {
   adminSessionToken: string;
@@ -323,18 +354,21 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                 }}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-bold text-white flex items-center gap-2">
-                      {shop.shopName}
-                      {shop.pendingPaymentRequest && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#452809] text-[#F3C87D] border border-[#6B4011]">
-                          Paiement en attente
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] font-mono text-[#9CB4CA] mt-0.5">
-                      {shop.boutiqueId} · {shop.ownerName}
-                      {shop.ownerPhoneMasked ? ` · ${shop.ownerPhoneMasked}` : ''}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <ShopAvatar name={shop.shopName || shop.ownerName} photoDataUrl={shop.ownerPhotoDataUrl} size="sm" />
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
+                        <span className="truncate">{shop.shopName}</span>
+                        {shop.pendingPaymentRequest && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#452809] text-[#F3C87D] border border-[#6B4011]">
+                            Paiement en attente
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#9CB4CA] mt-0.5 truncate">
+                        {shop.boutiqueId} · {shop.ownerName}
+                        {shop.ownerPhoneMasked ? ` · ${shop.ownerPhoneMasked}` : ''}
+                      </div>
                     </div>
                   </div>
                   <span
@@ -373,12 +407,19 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
         {selectedShop && (
           <div className="lg:col-span-5 rounded-2xl border border-[#25476B] bg-[#17324D] p-4 sm:p-5 space-y-4 h-fit">
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-display font-bold text-white">
-                  {selectedShop.shopName}
-                </h3>
-                <div className="text-[11px] font-mono text-[#9CB4CA] mt-0.5">
-                  {selectedShop.boutiqueId}
+              <div className="flex items-center gap-3 min-w-0">
+                <ShopAvatar
+                  name={selectedShop.shopName || selectedShop.ownerName}
+                  photoDataUrl={selectedShop.ownerPhotoDataUrl}
+                  size="md"
+                />
+                <div className="min-w-0">
+                  <h3 className="text-base font-display font-bold text-white truncate">
+                    {selectedShop.shopName}
+                  </h3>
+                  <div className="text-[11px] font-mono text-[#9CB4CA] mt-0.5 truncate">
+                    {selectedShop.boutiqueId}
+                  </div>
                 </div>
               </div>
               <button

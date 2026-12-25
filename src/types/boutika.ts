@@ -605,6 +605,7 @@ export interface OwnerProfileRecord {
   notes: string;
   passwordHash: string | null;
   passwordSalt: string | null;
+  photoDataUrl?: string;
   updatedAt: string;
 }
 

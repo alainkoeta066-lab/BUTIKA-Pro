@@ -50,6 +50,7 @@ export interface ApkShopAdminView {
   shopName: string;
   ownerName: string;
   ownerPhoneMasked: string;
+  ownerPhotoDataUrl?: string;
   city: string;
   category: string;
   accountMode: 'local';
@@ -193,8 +194,9 @@ export type LocalShopSyncResult =
 export async function syncLocalShopWithServer(params: {
   boutique: BoutiqueProfile;
   subscription: SubscriptionRecord;
+  ownerPhotoDataUrl?: string | null;
 }): Promise<LocalShopSyncResult> {
-  const { boutique, subscription } = params;
+  const { boutique, subscription, ownerPhotoDataUrl } = params;
   if (!boutique.id || boutique.id === 'BTK-VIERGE') {
     return { ok: false, state: 'unconfigured', error: 'Aucune boutique active.' };
   }
@@ -240,6 +242,7 @@ export async function syncLocalShopWithServer(params: {
     subscriptionStatus: subscription.status,
     subscriptionStartDate: subscription.startDate,
     subscriptionExpirationDate: subscription.expirationDate,
+    ...(ownerPhotoDataUrl !== undefined ? { ownerPhotoDataUrl: ownerPhotoDataUrl ?? '' } : {}),
   };
 
   try {
