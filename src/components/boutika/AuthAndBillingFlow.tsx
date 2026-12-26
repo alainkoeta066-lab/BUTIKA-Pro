@@ -53,6 +53,7 @@ import {
   type PendingGoogleAuthDraft,
 } from '../../utils/googleAuthDraft';
 import { LOCAL_MODE_BACKUP_REMINDER } from '../../services/nativeGoogleAuth';
+import { confirmMerchantPhoneOtpAndSetPin, loginMerchantWithPhonePin, requestMerchantPhoneOtp, resetMerchantPhoneAuthFlow } from '../../services/merchantPhoneAuth';
 
 export {
   clearPendingGoogleAuthDraft,
@@ -77,6 +78,7 @@ interface Props {
   cloudAuthBusy?: boolean;
   cloudAuthError?: string | null;
   onSignInGoogle?: () => Promise<boolean>;
+  onLoginCloudPhone?: () => void;
   onBackToPublic: () => void;
   onCompleteOnboarding: (params: {
     planId: PlanId;
@@ -129,6 +131,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   cloudAuthBusy = false,
   cloudAuthError,
   onSignInGoogle,
+  onLoginCloudPhone,
   onBackToPublic,
   onCompleteOnboarding,
   existingLocalAccounts = [],
@@ -151,6 +154,12 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   const [googleSignInBusy, setGoogleSignInBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
+  const [phoneOtpRequested, setPhoneOtpRequested] = useState(false);
+  const [phoneOtpCode, setPhoneOtpCode] = useState('');
+  const [phonePin, setPhonePin] = useState('');
+  const [phonePinConfirm, setPhonePinConfirm] = useState('');
+  const [phoneAuthBusy, setPhoneAuthBusy] = useState(false);
+  const [phoneAuthVerified, setPhoneAuthVerified] = useState(false);
 
   // Register extra fields
   const [ownerName, setOwnerName] = useState('');
@@ -238,6 +247,47 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       setGoogleSignInBusy(false);
     }
   };
+  const handleRequestPhoneOtp = async () => {
+    const checked = normalizePhoneWithCountry(phoneRaw, countryDialCode);
+    if (!checked.ok) {
+      setAuthError(checked.error);
+      return;
+    }
+    setPhoneAuthBusy(true);
+    setAuthError(null);
+    try {
+      await requestMerchantPhoneOtp(checked.e164, 'boutika-phone-recaptcha');
+      setPhoneOtpRequested(true);
+      setAuthSuccess('Code SMS envoyé. Saisissez-le pour vérifier votre numéro.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Impossible d’envoyer le code SMS.');
+    } finally {
+      setPhoneAuthBusy(false);
+    }
+  };
+
+  const handleConfirmPhoneOtp = async () => {
+    if (phonePin !== phonePinConfirm) {
+      setAuthError('Les deux codes PIN ne correspondent pas.');
+      return;
+    }
+    setPhoneAuthBusy(true);
+    setAuthError(null);
+    try {
+      await confirmMerchantPhoneOtpAndSetPin({ verificationCode: phoneOtpCode, pin: phonePin });
+      setPhoneAuthVerified(true);
+      setPhoneOtpRequested(false);
+      setPhoneOtpCode('');
+      setPhonePin('');
+      setPhonePinConfirm('');
+      setAuthSuccess('Numéro vérifié et PIN sécurisé. Vous pouvez terminer votre inscription.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'La vérification SMS a échoué.');
+    } finally {
+      setPhoneAuthBusy(false);
+    }
+  };
+
   const clearFeedback = () => {
     setAuthError(null);
     setAuthSuccess(null);
@@ -272,6 +322,18 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     }
 
     await runWithMinDelay('local-login', async () => {
+      try {
+        await loginMerchantWithPhonePin(phoneCheck.e164, pin);
+        setPin('');
+        setAuthSuccess('Connexion sécurisée réussie. Chargement de votre boutique…');
+        onLoginCloudPhone?.();
+        return;
+      } catch (cloudErr) {
+        if (existingLocalAccounts.length === 0 || !onLoginLocalPhoneAccount) {
+          setAuthError(cloudErr instanceof Error ? cloudErr.message : 'Connexion téléphone + PIN impossible.');
+          return;
+        }
+      }
       const res = await onLoginLocalPhoneAccount({
         phoneRaw,
         countryDialCode,
@@ -296,8 +358,8 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       setAuthError(phoneCheck.error);
       return;
     }
-    if (!cloudUserEmail) {
-      setAuthError('Connectez-vous d’abord avec Google. La création autonome hors ligne est désactivée pour les nouvelles boutiques.');
+    if (!cloudUserEmail && !phoneAuthVerified) {
+      setAuthError('Connectez-vous avec Google ou vérifiez votre numéro par SMS puis définissez un PIN. La création locale autonome est désactivée.');
       return;
     }
     if (!ownerName.trim()) {
@@ -325,7 +387,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
         category: category.trim(),
         currency: 'F CFA',
         logoPreset,
-        accountMode: 'google',
+        accountMode: phoneAuthVerified ? 'phone' : 'google',
         createdAt: new Date().toISOString(),
       };
       await onCompleteOnboarding({
@@ -561,10 +623,10 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 </div>
               )}
 
-              {existingLocalAccounts.length > 0 ? (
+              {existingLocalAccounts.length >= 0 ? (
                 <div className="space-y-2">
                   <p className="text-[11px] font-semibold text-[#5A6B7C]">
-                    Accès temporaire aux anciennes boutiques locales de cet appareil :
+                    Connexion téléphone + PIN (compte centralisé ou ancienne boutique locale) :
                   </p>
                 <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
                   <div>
@@ -721,7 +783,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   Créer ma boutique
                 </h1>
                 <p className="text-xs text-[#5A6B7C] leading-relaxed">
-                  Connectez d’abord un compte Google vérifié. La boutique sera enregistrée sur le serveur et restera en attente de validation administrative.
+                  Connectez-vous avec Google ou vérifiez votre numéro par SMS et définissez un PIN. La boutique sera enregistrée sur le serveur et restera en attente de validation administrative.
                 </p>
               </div>
 
@@ -737,6 +799,47 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   </button>
                 )}
                 {cloudAuthError && <p role="alert" className="text-xs text-[#B83737]">{cloudAuthError}</p>}
+              </div>
+
+              <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-4 space-y-3">
+                <div className="text-xs font-semibold text-[#0B1F33]">Autre méthode : numéro de téléphone + PIN</div>
+                {phoneAuthVerified ? (
+                  <p className="rounded-lg border border-[#A7D9C0] bg-[#ECFDF5] px-3 py-2 text-xs text-[#166534]">
+                    Numéro vérifié. Votre compte téléphone est authentifié.
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-[11px] text-[#5A6B7C]">Un code SMS Firebase confirme que vous possédez ce numéro. Le PIN est ensuite haché côté serveur ; il n’est jamais stocké en clair.</p>
+                    {!phoneOtpRequested ? (
+                      <button type="button" onClick={() => void handleRequestPhoneOtp()} disabled={phoneAuthBusy || phoneRaw.trim().length < 6}
+                        className="w-full min-h-[44px] rounded-xl border border-[#1D5CA4] bg-white text-xs font-semibold text-[#1D5CA4] disabled:opacity-50">
+                        {phoneAuthBusy ? 'Envoi du SMS…' : 'Recevoir un code de vérification SMS'}
+                      </button>
+                    ) : (
+                      <div className="space-y-3">
+                        <label className="block text-xs font-semibold text-[#0F2336]">Code reçu par SMS</label>
+                        <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={phoneOtpCode}
+                          onChange={(e) => setPhoneOtpCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+                          placeholder="6 chiffres" className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-[#D4DFE9] bg-white font-mono tracking-widest" />
+                        <label className="block text-xs font-semibold text-[#0F2336]">Créer un PIN (6 à 12 chiffres)</label>
+                        <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={phonePin}
+                          onChange={(e) => setPhonePin(e.target.value.replace(/\\D/g, '').slice(0, 12))}
+                          placeholder="Votre PIN personnel" className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-[#D4DFE9] bg-white font-mono tracking-widest" />
+                        <label className="block text-xs font-semibold text-[#0F2336]">Confirmer le PIN</label>
+                        <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={phonePinConfirm}
+                          onChange={(e) => setPhonePinConfirm(e.target.value.replace(/\\D/g, '').slice(0, 12))}
+                          placeholder="Répétez le PIN" className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-[#D4DFE9] bg-white font-mono tracking-widest" />
+                        <button type="button" onClick={() => void handleConfirmPhoneOtp()} disabled={phoneAuthBusy || phoneOtpCode.length !== 6 || phonePin.length < 6 || phonePin !== phonePinConfirm}
+                          className="w-full min-h-[46px] rounded-xl bg-[#0B1F33] text-white text-xs font-semibold disabled:opacity-50">
+                          {phoneAuthBusy ? 'Vérification…' : 'Vérifier le SMS et sécuriser mon compte'}
+                        </button>
+                        <button type="button" onClick={() => { resetMerchantPhoneAuthFlow(); setPhoneOtpRequested(false); setPhoneOtpCode(''); }}
+                          className="w-full text-[11px] text-[#1D5CA4] underline">Changer de numéro / renvoyer un code</button>
+                      </div>
+                    )}
+                    <div id="boutika-phone-recaptcha" className="min-h-[1px]" />
+                  </>
+                )}
               </div>
 
               <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
