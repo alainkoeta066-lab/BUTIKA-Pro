@@ -3536,6 +3536,14 @@ export default function App() {
       setCloudAuthError('Connectez-vous avec Google ou vérifiez votre numéro par SMS avant de créer votre boutique. La création locale autonome est désactivée.');
       return;
     }
+    if (authenticatedUser.phoneNumber) {
+      const verifiedPhone = authenticatedUser.phoneNumber.replace(/\\D/g, '');
+      const submittedPhone = params.boutique.phone.replace(/\\D/g, '');
+      if (!verifiedPhone || verifiedPhone !== submittedPhone) {
+        setCloudAuthError('Le numéro de la boutique doit être identique au numéro vérifié par SMS.');
+        return;
+      }
+    }
 
     try {
       const boutiqueId = await createCloudBoutique({
