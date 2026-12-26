@@ -48,11 +48,11 @@ export interface PhonePinHttpResponse {
 }
 
 function cleanPhone(value: unknown): string {
-  return typeof value === 'string' && /^\\+[1-9]\\d{7,14}$/.test(value) ? value : '';
+  return typeof value === 'string' && /^\+[1-9]\d{7,14}$/.test(value) ? value : '';
 }
 
 function cleanPin(value: unknown): string {
-  return typeof value === 'string' && /^\\d{6,12}$/.test(value) ? value : '';
+  return typeof value === 'string' && /^\d{6,12}$/.test(value) ? value : '';
 }
 
 function bodyRecord(value: unknown): Record<string, unknown> {
