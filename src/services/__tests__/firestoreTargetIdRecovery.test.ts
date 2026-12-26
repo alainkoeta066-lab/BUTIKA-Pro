@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => {
   };
 
   const calls: SnapshotCall[] = [];
+  const docMock = vi.fn((_db: unknown, col: string, id?: string) => ({ path: id ? `${col}/${id}` : col }));
+  const isFirestoreServiceAvailableMock = vi.fn(() => true);
   const handleFirestoreErrorMock = vi.fn((err: unknown) => {
     throw err;
   });
@@ -27,6 +29,8 @@ const mocks = vi.hoisted(() => {
 
   return {
     calls,
+    docMock,
+    isFirestoreServiceAvailableMock,
     handleFirestoreErrorMock,
     onSnapshotMock,
   };
@@ -49,7 +53,7 @@ vi.mock('firebase/auth', () => ({
 vi.mock('firebase/firestore', () => ({
   collection: vi.fn((_db: unknown, col: string) => ({ col })),
   deleteDoc: vi.fn(),
-  doc: vi.fn((_db: unknown, col: string, id?: string) => ({ path: id ? `${col}/${id}` : col })),
+  doc: mocks.docMock,
   getDoc: vi.fn(),
   getDocs: vi.fn(),
   getDocsFromServer: vi.fn(),
@@ -68,6 +72,7 @@ vi.mock('../../firebase', () => ({
   SUPER_ADMIN_EMAIL: 'alainkoeta066@gmail.com',
   auth: { currentUser: null },
   db: { __mockDb: true },
+  isFirestoreServiceAvailable: mocks.isFirestoreServiceAvailableMock,
   OperationType: {
     CREATE: 'create',
     UPDATE: 'update',
@@ -86,9 +91,32 @@ import {
 } from '../boutikaCloud';
 
 describe('Récupération Firestore — Target ID already exists', () => {
+  it('bloque les listeners métier et admin avant doc() si Firestore est indisponible', () => {
+    mocks.isFirestoreServiceAvailableMock.mockReturnValue(false);
+
+    const merchantUpdate = vi.fn();
+    const adminUpdate = vi.fn();
+    const stopMerchant = subscribeMerchantCloudData('owner-test', merchantUpdate);
+    const stopAdmin = subscribeAdminCloudData(adminUpdate);
+
+    expect(mocks.docMock).not.toHaveBeenCalled();
+    expect(mocks.onSnapshotMock).not.toHaveBeenCalled();
+    expect(merchantUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ loading: false, error: expect.stringMatching(/Firestore n’est pas initialisé/i) }),
+    );
+    expect(adminUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ loading: false, error: expect.stringMatching(/Firestore n’est pas initialisé/i) }),
+    );
+
+    stopMerchant();
+    stopAdmin();
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
     mocks.calls.length = 0;
+    mocks.docMock.mockClear();
+    mocks.isFirestoreServiceAvailableMock.mockReturnValue(true);
     mocks.onSnapshotMock.mockClear();
     mocks.handleFirestoreErrorMock.mockClear();
   });
