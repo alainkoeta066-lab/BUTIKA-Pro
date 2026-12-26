@@ -5,8 +5,11 @@ Ce plan est à exécuter sur un projet de test et avec un compte commerçant de 
 ## Préconditions
 
 - [ ] `android/app/google-services.json` ajouté pour `com.boutika`.
-- [ ] Google et Phone activés dans Firebase Authentication.
-- [ ] Burkina Faso (+226) autorisé dans la politique SMS.
+- [ ] Fournisseurs Google et Téléphone activés dans Firebase Authentication.
+- [ ] Compte Cloud Billing associé au projet Firebase pour l’envoi de SMS (exigence Firebase applicable depuis septembre 2024).
+- [ ] Burkina Faso (+226) explicitement autorisé dans la politique de régions SMS ; vérifier également les quotas et les limites anti-abus.
+- [ ] Domaines Web réellement utilisés ajoutés à Firebase Authentication → Paramètres → Domaines autorisés.
+- [ ] Empreintes SHA-1/SHA-256 de la clé qui signe réellement l’APK (debug et release séparément) enregistrées dans Firebase/Google Cloud OAuth.
 - [ ] Empreintes SHA-1/SHA-256 et clients OAuth vérifiés.
 - [ ] `VITE_API_BASE_URL` pointe vers le backend HTTPS.
 - [ ] Secret Manager contient `MERCHANT_PIN_PEPPER`.
@@ -24,7 +27,10 @@ Ce plan est à exécuter sur un projet de test et avec un compte commerçant de 
 ## Parcours téléphone + PIN
 
 - [ ] Demander un code SMS Firebase sur un numéro de test autorisé.
+- [ ] Sur Android, tester le cas `phoneCodeSent` et le cas `phoneVerificationCompleted` (validation automatique), sans laisser le formulaire en attente.
+- [ ] Sur Web, vérifier le rendu reCAPTCHA avant l’envoi du SMS.
 - [ ] Vérifier le code et définir un PIN de 6 à 12 chiffres.
+- [ ] Vérifier que le backend Cloud Run répond en JSON aux routes `/api/auth/phone-pin/enroll` et `/api/auth/phone-pin/login`.
 - [ ] Vérifier qu'un dossier PIN est créé côté serveur sans PIN en clair.
 - [ ] Terminer la création de boutique et vérifier le propriétaire UID dans l'Admin.
 - [ ] Fermer puis rouvrir l'application.
