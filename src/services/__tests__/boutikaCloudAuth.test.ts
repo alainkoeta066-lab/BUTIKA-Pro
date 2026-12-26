@@ -82,6 +82,16 @@ describe('boutikaCloud — authentification Google commerçant et Admin', () => 
     expect(msg.toLowerCase()).toContain('code pin');
   });
 
+  it('explique que la Console Admin doit être ouverte dans un navigateur, sans accuser le plugin commerçant', () => {
+    const msg = formatAuthErrorFr({
+      code: 'auth/admin-console-web-only',
+      message: 'La Console Admin propriétaire est réservée au navigateur Web (Chrome / Firefox / Edge) et ne se connecte pas depuis l’APK commerçant.',
+    });
+    expect(msg).toContain('Console Admin');
+    expect(msg).toContain('APK commerçant');
+    expect(msg).not.toContain('plugin Google natif non installé');
+  });
+
   it('signInAdminOwnerWithGoogle reste isolé pour la Console Admin Web', async () => {
     const fakeAdmin = { uid: 'admin-1', email: 'alainkoeta066@gmail.com', emailVerified: true };
     authMocks.signInWithPopup.mockResolvedValueOnce({ user: fakeAdmin });
