@@ -814,15 +814,15 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                       <div className="space-y-3">
                         <label className="block text-xs font-semibold text-[#0F2336]">Code reçu par SMS</label>
                         <input type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={phoneOtpCode}
-                          onChange={(e) => setPhoneOtpCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+                          onChange={(e) => setPhoneOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                           placeholder="6 chiffres" className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-[#D4DFE9] bg-white font-mono tracking-widest" />
                         <label className="block text-xs font-semibold text-[#0F2336]">Créer un PIN (6 à 12 chiffres)</label>
                         <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={phonePin}
-                          onChange={(e) => setPhonePin(e.target.value.replace(/\\D/g, '').slice(0, 12))}
+                          onChange={(e) => setPhonePin(e.target.value.replace(/\D/g, '').slice(0, 12))}
                           placeholder="Votre PIN personnel" className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-[#D4DFE9] bg-white font-mono tracking-widest" />
                         <label className="block text-xs font-semibold text-[#0F2336]">Confirmer le PIN</label>
                         <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={phonePinConfirm}
-                          onChange={(e) => setPhonePinConfirm(e.target.value.replace(/\\D/g, '').slice(0, 12))}
+                          onChange={(e) => setPhonePinConfirm(e.target.value.replace(/\D/g, '').slice(0, 12))}
                           placeholder="Répétez le PIN" className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-[#D4DFE9] bg-white font-mono tracking-widest" />
                         <button type="button" onClick={() => void handleConfirmPhoneOtp()} disabled={phoneAuthBusy || phoneOtpCode.length !== 6 || phonePin.length < 6 || phonePin !== phonePinConfirm}
                           className="w-full min-h-[46px] rounded-xl bg-[#0B1F33] text-white text-xs font-semibold disabled:opacity-50">
