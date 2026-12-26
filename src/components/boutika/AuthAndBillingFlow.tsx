@@ -92,23 +92,6 @@ interface Props {
   }) => void | Promise<void>;
   onLoginExisting: () => void;
   existingLocalAccounts?: LocalPhoneAccountSummary[];
-  onCreateLocalPhoneAccount?: (params: {
-    phoneRaw: string;
-    countryDialCode: string;
-    pin: string;
-    pinConfirm: string;
-    ownerName: string;
-    boutiqueName: string;
-    city: string;
-    address?: string;
-    openingHours?: string;
-    category?: string;
-    acceptedPayments?: PaymentMethodBF[];
-    currency?: string;
-    logoPreset: BoutiqueProfile['logoPreset'];
-    planId: PlanId;
-    fallbackFromCloud?: boolean;
-  }) => Promise<{ ok: true } | { ok: false; error: string }>;
   onLoginLocalPhoneAccount?: (params: {
     phoneRaw: string;
     countryDialCode: string;
@@ -150,7 +133,6 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   onBackToPublic,
   onCompleteOnboarding,
   existingLocalAccounts = [],
-  onCreateLocalPhoneAccount,
   onLoginLocalPhoneAccount,
   onRestoreLocalAccountFromBackup,
   onDirectShopReceived,
