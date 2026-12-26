@@ -19,6 +19,7 @@ import {
   type AdminCloudState,
   approveCloudAdminPayment,
   cancelCloudSale,
+  createCloudBoutique,
   createCloudClient,
   createCloudExpense,
   createCloudMemory,
@@ -43,6 +44,7 @@ import {
   saveCloudPlatformConfig,
   sendSupportMessage,
   signInAdminOwnerWithGoogle,
+  signInWithGoogleCloud,
   signOutCloud,
   subscribeAdminCloudData,
   subscribeAdminPaymentSettings,
@@ -3538,6 +3540,28 @@ export default function App() {
     [],
   );
 
+  const handleMerchantGoogleSignIn = useCallback(async (): Promise<boolean> => {
+    if (googleSignInInFlightRef.current) return googleSignInInFlightRef.current;
+    setCloudAuthBusy(true);
+    setCloudAuthError(null);
+    const task = (async (): Promise<boolean> => {
+      try {
+        const signedUser = await signInWithGoogleCloud();
+        if (!signedUser.emailVerified) {
+          throw Object.assign(new Error('Google account email not verified'), { code: 'auth/unverified-email' });
+        }
+        return true;
+      } catch (err) {
+        setCloudAuthError(formatAuthErrorFr(err));
+        return false;
+      } finally {
+        googleSignInInFlightRef.current = null;
+        setCloudAuthBusy(false);
+      }
+    })();
+    googleSignInInFlightRef.current = task;
+    return task;
+  }, []);
   const handleGoogleSignOut = useCallback(async (): Promise<void> => {
     setCloudAuthBusy(true);
     setCloudAuthError(null);
@@ -3594,6 +3618,62 @@ export default function App() {
     const start = toSubscriptionIsoUtc(nowMs);
     const rawExp = addExactDurationIso(nowMs, plan.durationDays || 30);
     const exp = plan.id === 'decouverte' ? clampTrialExpirationDate(start, rawExp) : rawExp;
+
+    // Toute nouvelle boutique doit être liée à une identité Firebase authentifiée.
+    if (!firebaseUser) {
+      setCloudAuthError('Connectez-vous avec Google avant de créer votre boutique. La création locale autonome est désactivée.');
+      return;
+    }
+
+    try {
+      const boutiqueId = await createCloudBoutique({
+        user: firebaseUser,
+        boutiqueInput: {
+          name: params.boutique.name,
+          logoPreset: params.boutique.logoPreset,
+          ownerName: params.boutique.ownerName,
+          phone: params.boutique.phone,
+          city: params.boutique.city,
+          address: params.boutique.address || '',
+          openingHours: params.boutique.openingHours || '08h00 - 20h00',
+          category: params.boutique.category || 'Commerce général',
+          acceptedPayments: params.boutique.acceptedPayments,
+          currency: params.boutique.currency || 'F CFA',
+        },
+        plan,
+        provider: params.provider,
+        startDate: start,
+        expirationDate: exp,
+      });
+      const cloudBoutique: BoutiqueProfile = {
+        ...params.boutique,
+        id: boutiqueId,
+        accountMode: 'cloud',
+        createdAt: params.boutique.createdAt || start,
+      };
+      const registryResult = await syncLocalShopWithServer({
+        boutique: cloudBoutique,
+        subscription: {
+          planId: plan.id,
+          status: 'En attente de paiement',
+          startDate: start,
+          expirationDate: exp,
+          autoRenew: false,
+        },
+      });
+      if (!registryResult.ok) {
+        setCloudAuthError('La boutique Cloud est créée mais son appareil n’a pas encore été enregistré dans le registre central : ' + registryResult.error + '. Réessayez avec Internet ; aucune inscription locale de remplacement n’a été créée.');
+        return;
+      }
+      setCloudAuthError(null);
+      setCloudFallbackNotice(null);
+      setMerchantCloud((current) => ({ ...current, loading: true, error: null }));
+      setSurface('merchant');
+      setMerchantSection('dashboard');
+    } catch (err) {
+      setCloudAuthError(formatAuthErrorFr(err));
+    }
+    return;
 
     const fallbackToLocalCreation = async () => {
       setCloudAuthError(null);
