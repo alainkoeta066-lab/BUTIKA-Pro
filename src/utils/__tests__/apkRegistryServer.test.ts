@@ -324,7 +324,6 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
         'Content-Type': 'application/json',
         Authorization: `Bearer ${reg1Json.deviceToken}`,
         'X-Firebase-ID-Token': 'merchant-token',
-        'X-Firebase-ID-Token': 'merchant-token',
       },
       body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
     });
@@ -346,7 +345,6 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${reg2Json.deviceToken}`,
-        'X-Firebase-ID-Token': 'merchant-token',
         'X-Firebase-ID-Token': 'merchant-token',
       },
       body: JSON.stringify({ boutiqueId: 'BTK-TEST-2', deviceId: 'DEV-ANDROID-002' }),
