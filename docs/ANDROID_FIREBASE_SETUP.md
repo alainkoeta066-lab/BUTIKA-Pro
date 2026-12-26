@@ -19,6 +19,7 @@ Dans Firebase Authentication > Sign-in method :
 
 - Activer Google.
 - Activer Phone.
+- Dans la politique de région SMS, autoriser le Burkina Faso (+226) pour les numéros des commerçants.
 - Ajouter le domaine Web de production aux domaines autorisés.
 
 Dans les paramètres de l’application Android, enregistrer les empreintes SHA-1 et SHA-256 des clés réellement utilisées pour les builds Debug et Release. Les empreintes peuvent être consultées avec `cd android && ./gradlew signingReport`.
