@@ -247,6 +247,17 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     });
     expect([401, 403]).toContain(merchantRes.status);
 
+    // Donne à la boutique 1 un abonnement valide pour tester la suspension puis la réactivation.
+    const initialTrial = await fetch(
+      `${baseUrl}/api/admin/apk/shops/BTK-TEST-1/subscription`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ decision: 'approve_trial', note: 'Essai initial du scénario de test' }),
+      },
+    );
+    expect(initialTrial.status).toBe(200);
+
     // 6 & 7. Suspension sans motif -> 400 ; suspension avec motif -> 200 + audit + commande
     const suspendNoReason = await fetch(`${baseUrl}/api/admin/apk/shops/BTK-TEST-1/status`, {
       method: 'POST',
