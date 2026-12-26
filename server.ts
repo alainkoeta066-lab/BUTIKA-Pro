@@ -24,6 +24,7 @@ import {
 } from './src/utils/whatsappCloudServer.ts';
 import {
   createAdminSecurityManager,
+  DEFAULT_NO_IAM_CAPABILITIES,
   type AdminSecurityManagerOptions,
 } from './src/utils/adminSecurityServer.ts';
 import {
@@ -459,6 +460,16 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
 
   const adminSecurity = createAdminSecurityManager({
     verifyIdToken,
+    iamCapabilities: {
+      ...DEFAULT_NO_IAM_CAPABILITIES,
+      adminFirestoreSdkEnabled: Boolean(adminFirestore),
+      limitations: [
+        ...DEFAULT_NO_IAM_CAPABILITIES.limitations.filter(
+          (item) => !item.includes('Le serveur accède à Firestore via REST'),
+        ),
+        'Le registre APK et le hash du Code Maître utilisent Firebase Admin Firestore avec le compte de service Cloud Run. Les autres opérations d’administration conservent leurs contrôles Firebase ID Token et règles Firestore.',
+      ],
+    },
     ownerEmail: process.env.ADMIN_OWNER_EMAIL,
     ownerUid: process.env.ADMIN_OWNER_UID,
     envPasscode: process.env.ADMIN_MASTER_PASSCODE,
