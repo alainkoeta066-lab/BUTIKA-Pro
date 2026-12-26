@@ -1,0 +1,106 @@
+name: Deploy backend to Cloud Run
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: "Tape yes pour autoriser le déploiement"
+        required: true
+        default: "no"
+        type: choice
+        options:
+          - "no"
+          - "yes"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: boutika-cloud-run-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm_deploy == 'yes' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Authenticate to Google Cloud using Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Setup gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Validate deployment configuration
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          CLOUD_RUN_REGION: ${{ vars.CLOUD_RUN_REGION }}
+          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
+          ADMIN_OWNER_EMAIL: ${{ vars.ADMIN_OWNER_EMAIL }}
+          ADMIN_OWNER_UID: ${{ vars.ADMIN_OWNER_UID }}
+        run: |
+          set -euo pipefail
+          for name in GCP_PROJECT_ID CLOUD_RUN_REGION CLOUD_RUN_SERVICE CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT ADMIN_OWNER_EMAIL; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::GitHub Actions variable $name is missing."
+              exit 1
+            fi
+          done
+          if [ -z "${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}" ] || [ -z "${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}" ]; then
+            echo "::error::Configure GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT."
+            exit 1
+          fi
+
+      - name: Deploy API and web assets to Cloud Run
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          CLOUD_RUN_REGION: ${{ vars.CLOUD_RUN_REGION }}
+          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
+          ADMIN_OWNER_EMAIL: ${{ vars.ADMIN_OWNER_EMAIL }}
+          ADMIN_OWNER_UID: ${{ vars.ADMIN_OWNER_UID }}
+        run: |
+          set -euo pipefail
+          ENV_VARS="NODE_ENV=production,ADMIN_OWNER_EMAIL=${ADMIN_OWNER_EMAIL}"
+          if [ -n "${ADMIN_OWNER_UID:-}" ]; then
+            ENV_VARS="${ENV_VARS},ADMIN_OWNER_UID=${ADMIN_OWNER_UID}"
+          fi
+
+          gcloud run deploy "${CLOUD_RUN_SERVICE}" \
+            --source . \
+            --project "${GCP_PROJECT_ID}" \
+            --region "${CLOUD_RUN_REGION}" \
+            --service-account "${CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT}" \
+            --allow-unauthenticated \
+            --max-instances 1 \
+            --memory 1Gi \
+            --cpu 1 \
+            --timeout 300 \
+            --set-env-vars "${ENV_VARS}" \
+            --set-secrets "ADMIN_MASTER_PASSCODE=ADMIN_MASTER_PASSCODE:latest,ADMIN_SESSION_SECRET=ADMIN_SESSION_SECRET:latest,APK_REGISTRY_TOKEN_SECRET=APK_REGISTRY_TOKEN_SECRET:latest,GEMINI_API_KEY=GEMINI_API_KEY:latest"
+
+          SERVICE_URL="$(gcloud run services describe "${CLOUD_RUN_SERVICE}" --project "${GCP_PROJECT_ID}" --region "${CLOUD_RUN_REGION}" --format='value(status.url)')"
+          echo "Cloud Run service URL: ${SERVICE_URL}"
+          echo "Set the GitHub Actions variable VITE_API_BASE_URL to this URL before building the APK."
