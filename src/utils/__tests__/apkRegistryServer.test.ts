@@ -451,6 +451,63 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     expect(hb1SubJson.sync.subscription.status).toBe('Actif');
     expect(Date.parse(hb1SubJson.sync.subscription.expirationDate)).toBeGreaterThan(Date.now());
 
+    // Un nouvel appareil d'une boutique existante apparaît dans la console, mais attend l'autorisation.
+    const secondDeviceRes = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-TEST-1',
+        deviceId: 'DEV-ANDROID-003',
+        shopName: 'Alimentation Watinoma',
+        ownerPhone: '+22670112233',
+        platform: 'android',
+        appVersion: '1.1.5',
+      }),
+    });
+    expect(secondDeviceRes.status).toBe(201);
+    const secondDeviceJson = (await secondDeviceRes.json()) as {
+      deviceToken: string;
+      sync: { deviceRevoked: boolean; revokedReason: string };
+    };
+    expect(secondDeviceJson.sync.deviceRevoked).toBe(true);
+    expect(secondDeviceJson.sync.revokedReason).toContain('attente');
+
+    const pendingDeviceHeartbeat = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${secondDeviceJson.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-003' }),
+    });
+    const pendingDeviceSync = (await pendingDeviceHeartbeat.json()) as {
+      sync: { deviceRevoked: boolean };
+    };
+    expect(pendingDeviceSync.sync.deviceRevoked).toBe(true);
+
+    const approveDeviceRes = await fetch(
+      `${baseUrl}/api/admin/apk/shops/BTK-TEST-1/devices/DEV-ANDROID-003/revoke`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ revoked: false }),
+      },
+    );
+    expect(approveDeviceRes.status).toBe(200);
+
+    const approvedDeviceHeartbeat = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${secondDeviceJson.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-003' }),
+    });
+    const approvedDeviceSync = (await approvedDeviceHeartbeat.json()) as {
+      sync: { deviceRevoked: boolean };
+    };
+    expect(approvedDeviceSync.sync.deviceRevoked).toBe(false);
+
     // 11. Révocation d'appareil + audit logs + JSON 404 strict sur route inconnue
     const revokeRes = await fetch(
       `${baseUrl}/api/admin/apk/shops/BTK-TEST-1/devices/DEV-ANDROID-001/revoke`,
