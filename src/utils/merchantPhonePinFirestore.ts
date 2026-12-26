@@ -47,21 +47,19 @@ export function createFirestoreMerchantPhonePinStore(db: Firestore): MerchantPho
       });
     },
 
-    async getAttempt(phoneKey) {
-      const snap = await attempts.doc(phoneKey).get();
-      return asAttempt(snap.data());
-    },
-
-    async recordFailure(phoneKey, nowMs) {
+    async consumeAttempt(phoneKey, nowMs) {
       const ref = attempts.doc(phoneKey);
       return db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
         const current = asAttempt(snap.data());
+        if (current.lockedUntilMs > nowMs) {
+          return { ...current, allowed: false };
+        }
         const failedAttempts = current.failedAttempts + 1;
         const lockedUntilMs = failedAttempts >= 5 ? nowMs + 15 * 60 * 1000 : 0;
         const next = { failedAttempts, lockedUntilMs, updatedAtMs: nowMs };
         tx.set(ref, next, { merge: true });
-        return { failedAttempts, lockedUntilMs };
+        return { failedAttempts, lockedUntilMs, allowed: true };
       });
     },
 
