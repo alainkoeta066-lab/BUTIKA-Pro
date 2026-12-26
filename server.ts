@@ -37,6 +37,8 @@ import {
 } from './src/utils/apkRegistryServer.ts';
 import { createFirestoreApkRegistryStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
 import { createFirestoreAdminPasscodeStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
+import { createMerchantPhonePinHandlers, type MerchantPhonePinStore } from './src/utils/merchantPhonePinServer.ts';
+import { createFirestoreMerchantPhonePinStore } from './src/utils/merchantPhonePinFirestore.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -217,6 +219,9 @@ export interface CreateBoutikaApiAppOptions {
   adminSecurityOptions?: Partial<AdminSecurityManagerOptions>;
   apkRegistryOptions?: Partial<ApkRegistryManagerOptions>;
   disableFirestoreRest?: boolean;
+  merchantPhonePinStore?: MerchantPhonePinStore;
+  createMerchantPhonePinCustomToken?: (uid: string, claims: Record<string, boolean | string>) => Promise<string>;
+  assertMerchantPhonePinUserActive?: (uid: string, phoneE164: string) => Promise<boolean>;
 }
 
 export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions): {
@@ -461,6 +466,36 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
           firestoreDatabaseId: firebaseCfg.firestoreDatabaseId,
         })
       : null;
+
+  const merchantPhonePinStore =
+    customOptions?.merchantPhonePinStore ??
+    (adminFirestore ? createFirestoreMerchantPhonePinStore(adminFirestore) : null);
+  const merchantPhonePinHandlers = createMerchantPhonePinHandlers({
+    verifyIdToken,
+    store: merchantPhonePinStore ?? {
+      getCredential: async () => null,
+      saveCredential: async () => { throw new Error('PHONE_PIN_STORE_UNAVAILABLE'); },
+      getAttempt: async () => ({ failedAttempts: 0, lockedUntilMs: 0 }),
+      recordFailure: async () => ({ failedAttempts: 0, lockedUntilMs: 0 }),
+      resetAttempt: async () => undefined,
+    },
+    pepper: merchantPhonePinStore ? (process.env.MERCHANT_PIN_PEPPER?.trim() ?? '') : '',
+    createCustomToken: customOptions?.createMerchantPhonePinCustomToken ?? (async (uid, claims) => {
+      const adminAuth = getFirebaseAdminAuth();
+      if (!adminAuth) throw new Error('Firebase Admin Auth indisponible.');
+      return adminAuth.createCustomToken(uid, claims);
+    }),
+    assertUserActive: customOptions?.assertMerchantPhonePinUserActive ?? (async (uid, phoneE164) => {
+      const adminAuth = getFirebaseAdminAuth();
+      if (!adminAuth) return false;
+      try {
+        const user = await adminAuth.getUser(uid);
+        return !user.disabled && user.phoneNumber === phoneE164;
+      } catch {
+        return false;
+      }
+    }),
+  });
 
   let adminPlatformService: ReturnType<typeof createAdminPlatformService> | null = null;
 
@@ -784,6 +819,14 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       { headers: req.headers, body: {} },
       makeExpressAdapter(res),
     );
+  });
+
+  app.post('/api/auth/phone-pin/enroll', async (req: Request, res: Response) => {
+    await merchantPhonePinHandlers.enroll({ headers: req.headers, body: req.body }, res);
+  });
+
+  app.post('/api/auth/phone-pin/login', async (req: Request, res: Response) => {
+    await merchantPhonePinHandlers.login({ headers: req.headers, body: req.body }, res);
   });
 
   app.get('/api/billing/server-time', (_req: Request, res: Response) => {
