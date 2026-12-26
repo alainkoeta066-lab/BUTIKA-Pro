@@ -7,7 +7,7 @@ const config: CapacitorConfig = {
   plugins: {
     FirebaseAuthentication: {
       // Les sessions sont gérées par le SDK Firebase JS ; le plugin natif fournit les credentials OAuth/SMS.
-      skipNativeAuth: true,
+      skipNativeAuth: false,
       providers: ['google.com', 'phone'],
     },
     SplashScreen: {
