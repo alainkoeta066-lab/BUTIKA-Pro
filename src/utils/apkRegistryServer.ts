@@ -116,7 +116,7 @@ export interface PublicApkShopView {
   ownerPhotoDataUrl?: string;
   city: string;
   category: string;
-  accountMode: 'local';
+  accountMode: 'local' | 'firebase';
   createdAt: string;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -457,7 +457,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       ...(shop.ownerPhotoDataUrl ? { ownerPhotoDataUrl: shop.ownerPhotoDataUrl } : {}),
       city: shop.city,
       category: shop.category,
-      accountMode: 'local',
+      accountMode: shop.ownerUid ? 'firebase' : 'local',
       createdAt: shop.createdAt,
       firstSeenAt: shop.firstSeenAt,
       lastSeenAt: shop.lastSeenAt,
