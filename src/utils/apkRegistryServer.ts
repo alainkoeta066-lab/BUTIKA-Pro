@@ -987,11 +987,18 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       });
       return;
     }
+    if (nextStatus === 'actif' && shop.adminActivationRequired && !shop.subscriptionAuthoritative) {
+      res.status(409).json({
+        ok: false,
+        code: 'SUBSCRIPTION_APPROVAL_REQUIRED',
+        error: 'Cette nouvelle boutique doit recevoir un essai de 48 heures ou un abonnement depuis « Valider / Activer abonnement » avant son activation.',
+      });
+      return;
+    }
 
     const actorLabel = maskEmailForAudit(authCtx.user.email);
     const prevStatus = shop.status;
     shop.status = nextStatus;
-    if (nextStatus === 'actif') shop.adminActivationRequired = false;
     shop.statusReason = reason || (nextStatus === 'actif' ? 'Réactivée par l’administration.' : '');
     shop.statusUpdatedAt = new Date(nowMs()).toISOString();
     shop.statusUpdatedBy = actorLabel;
