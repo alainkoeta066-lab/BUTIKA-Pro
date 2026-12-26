@@ -194,6 +194,7 @@ import {
   isDismissedUpdateRecord,
   PUBLIC_UPDATE_DONE_SESSION_KEY,
   sanitizeUpdateUrl,
+  isDirectApkUrl,
   shouldShowUpdateAlert,
 } from './utils/appVersion';
 import {
@@ -1013,7 +1014,11 @@ export default function App() {
       updateTimersRef.current = [];
 
       const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
-      if (Capacitor.getPlatform() === 'android' && safeUrl) {
+      if (Capacitor.getPlatform() === 'android') {
+        if (!safeUrl || !isDirectApkUrl(safeUrl)) {
+          window.alert('Aucun lien HTTPS direct vers le fichier APK n’est configuré. Contactez l’administrateur pour publier un lien APK valide.');
+          return;
+        }
         void (async () => {
           try {
             await nativeApkInstaller.downloadApk({ url: safeUrl });
@@ -1154,7 +1159,9 @@ export default function App() {
   );
   const handleStartNativeApkUpdate = useCallback(async (release: AppReleaseInfo) => {
     const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
-    if (!safeUrl) throw new Error('Aucun lien HTTPS valide vers le fichier APK.');
+    if (!safeUrl || !isDirectApkUrl(safeUrl)) {
+      throw new Error('Aucun lien HTTPS direct valide vers le fichier APK.');
+    }
     await nativeApkInstaller.downloadApk({ url: safeUrl });
     return nativeApkInstaller.installApk();
   }, []);
