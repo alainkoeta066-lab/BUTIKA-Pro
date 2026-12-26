@@ -118,7 +118,7 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
 
   const [pendingAction, setPendingAction] = useState<
     | { kind: 'status'; shop: ApkShopAdminView; targetStatus: ApkShopAccountStatus }
-    | { kind: 'subscription'; shop: ApkShopAdminView; decision: 'approve' | 'reject' }
+    | { kind: 'subscription'; shop: ApkShopAdminView; decision: 'approve' | 'reject' | 'approve_trial' }
     | { kind: 'device'; shop: ApkShopAdminView; deviceId: string; revoked: boolean }
     | null
   >(null);
@@ -163,7 +163,7 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
     [auditLogs, selectedShop],
   );
 
-  const openSubscriptionDialog = (shop: ApkShopAdminView, decision: 'approve' | 'reject') => {
+  const openSubscriptionDialog = (shop: ApkShopAdminView, decision: 'approve' | 'reject' | 'approve_trial') => {
     setActionReason('');
     setSubPlanId(shop.pendingPaymentRequest?.planId || shop.subscriptionPlanId || plans[0]?.id || 'essentiel');
     const matchedPlan = plans.find(
@@ -211,9 +211,11 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
           return;
         }
         setNotice(
-          pendingAction.decision === 'approve'
-            ? `Abonnement de « ${res.shop.shopName} » validé jusqu’au ${res.shop.subscriptionExpirationDate.slice(0, 10)}.`
-            : `Demande d’abonnement de « ${res.shop.shopName} » refusée.`,
+          pendingAction.decision === 'approve_trial'
+            ? `Essai gratuit de 48 heures accordé à « ${res.shop.shopName} ».`
+            : pendingAction.decision === 'approve'
+              ? `Abonnement de « ${res.shop.shopName} » validé jusqu’au ${res.shop.subscriptionExpirationDate.slice(0, 10)}.`
+              : `Demande d’abonnement de « ${res.shop.shopName} » refusée.`,
         );
       } else if (pendingAction.kind === 'device') {
         const res = await toggleAdminApkDeviceRevocation({
@@ -475,6 +477,15 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
+                {selectedShop.status === 'en_attente' && selectedShop.subscriptionStatus === 'En attente de paiement' && !selectedShop.pendingPaymentRequest && (
+                  <button
+                    type="button"
+                    onClick={() => openSubscriptionDialog(selectedShop, 'approve_trial')}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#134E32] border border-[#1F6F49] text-xs font-semibold text-[#72D6A3]"
+                  >
+                    Accorder l’essai gratuit de 48 h
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openSubscriptionDialog(selectedShop, 'approve')}
@@ -627,9 +638,11 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
               {pendingAction.kind === 'status' &&
                 `Confirmer le statut : ${STATUS_META[pendingAction.targetStatus].label}`}
               {pendingAction.kind === 'subscription' &&
-                (pendingAction.decision === 'approve'
-                  ? 'Confirmer la validation d’abonnement'
-                  : 'Confirmer le refus de paiement')}
+                (pendingAction.decision === 'approve_trial'
+                  ? 'Confirmer l’essai gratuit de 48 heures'
+                  : pendingAction.decision === 'approve'
+                    ? 'Confirmer la validation d’abonnement'
+                    : 'Confirmer le refus de paiement')}
               {pendingAction.kind === 'device' &&
                 (pendingAction.revoked
                   ? 'Confirmer la révocation de l’appareil'
@@ -640,6 +653,11 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
               {pendingAction.shop.boutiqueId})
             </p>
 
+            {pendingAction.kind === 'subscription' && pendingAction.decision === 'approve_trial' && (
+              <div className="rounded-lg border border-[#1F6F49] bg-[#134E32] p-3 text-xs text-[#D1FAE5]">
+                L’essai commencera immédiatement après confirmation et expirera automatiquement exactement 48 heures plus tard. Une boutique ne peut recevoir cet essai qu’une seule fois.
+              </div>
+            )}
             {pendingAction.kind === 'subscription' && pendingAction.decision === 'approve' && (
               <div className="grid grid-cols-2 gap-3">
                 <label className="text-xs text-[#C6DAEE] space-y-1">
