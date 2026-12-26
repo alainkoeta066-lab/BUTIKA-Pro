@@ -158,7 +158,7 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     const reg1Json = (await reg1Res.json()) as {
       ok: boolean;
       deviceToken: string;
-      sync: { boutiqueId: string; status: string };
+      sync: { boutiqueId: string; status: string; subscription: { status: string; authoritative: boolean } };
     };
     expect(reg1Json.ok).toBe(true);
     expect(reg1Json.deviceToken.length).toBeGreaterThanOrEqual(20);
