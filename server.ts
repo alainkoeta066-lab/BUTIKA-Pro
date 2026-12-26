@@ -5,6 +5,7 @@ import path from 'node:path';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
   buildAllowedOrigins,
@@ -33,6 +34,7 @@ import {
   createApkRegistryManager,
   type ApkRegistryManagerOptions,
 } from './src/utils/apkRegistryServer.ts';
+import { createFirestoreApkRegistryStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -70,6 +72,16 @@ function getFirebaseAdminAuth(): Auth | null {
   const app = getApps().length ? getApp() : initializeApp({ projectId: cfg.projectId });
   cachedAuth = getAuth(app);
   return cachedAuth;
+}
+
+function getFirebaseAdminFirestore(): Firestore | null {
+  if (!getFirebaseAdminAuth()) return null;
+  try {
+    return getFirestore(getApp());
+  } catch (err) {
+    console.warn('[apk-registry] Firestore Admin indisponible:', err);
+    return null;
+  }
 }
 
 export async function verifyFirebaseIdTokenWithSafeFallback(
@@ -467,17 +479,38 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     firestoreAdapter,
   });
 
+  const registryOverrides = customOptions?.apkRegistryOptions ?? {};
+  const adminFirestore = getFirebaseAdminFirestore();
+  const registryStorage =
+    registryOverrides.storage ??
+    (!registryOverrides.stateFilePath && adminFirestore
+      ? createFirestoreApkRegistryStorage(adminFirestore)
+      : undefined);
+
+  if (process.env.NODE_ENV === 'production' && !registryStorage) {
+    throw new Error(
+      'Démarrage refusé : le registre APK doit utiliser Firestore en production. Vérifiez firebase-applet-config.json et les identifiants du compte de service.',
+    );
+  }
+
   const apkRegistry = createApkRegistryManager({
+    ...registryOverrides,
+    storage: registryStorage,
+    stateFilePath: registryStorage
+      ? ''
+      : registryOverrides.stateFilePath?.trim() ||
+        process.env.APK_REGISTRY_PATH?.trim() ||
+        path.resolve(import.meta.dirname, '.boutika-apk-registry.json'),
+    tokenSecret:
+      registryOverrides.tokenSecret ||
+      process.env.APK_REGISTRY_TOKEN_SECRET?.trim() ||
+      process.env.ADMIN_SESSION_SECRET?.trim() ||
+      undefined,
     authenticateOwnerSession: async (req, res) => {
       const ctx = await adminSecurity.authenticateOwnerSession(req, res);
       if (!ctx) return null;
       return { user: ctx.user, session: ctx.sessionPayload };
     },
-    stateFilePath:
-      process.env.APK_REGISTRY_PATH?.trim() ||
-      path.resolve(import.meta.dirname, '.boutika-apk-registry.json'),
-    tokenSecret: process.env.APK_REGISTRY_TOKEN_SECRET?.trim() || undefined,
-    ...(customOptions?.apkRegistryOptions ?? {}),
   });
 
   app.post('/api/assistant', async (req: Request, res: Response) => {
