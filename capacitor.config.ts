@@ -5,6 +5,11 @@ const config: CapacitorConfig = {
   appName: 'BOUTIKA-GESTION',
   webDir: 'dist',
   plugins: {
+    FirebaseAuthentication: {
+      // Les sessions sont gérées par le SDK Firebase JS ; le plugin natif fournit les credentials OAuth/SMS.
+      skipNativeAuth: true,
+      providers: ['google.com', 'phone'],
+    },
     SplashScreen: {
       launchAutoHide: true,
       launchShowDuration: 1000,
