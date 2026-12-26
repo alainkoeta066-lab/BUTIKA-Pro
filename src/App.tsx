@@ -933,7 +933,7 @@ export default function App() {
   } | null>(null);
   const [deviceRevokedReason, setDeviceRevokedReason] = useState<string | null>(null);
   const [apkEnforcement, setApkEnforcement] = useState<{
-    status: 'suspendu' | 'bloque' | 'device_revoked';
+    status: 'en_attente' | 'suspendu' | 'bloque' | 'device_revoked';
     reason: string;
   } | null>(null);
   const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
@@ -2398,10 +2398,12 @@ export default function App() {
             status: 'device_revoked',
             reason: sync.revokedReason || 'Appareil révoqué par l’administration.',
           });
-        } else if (sync.status === 'suspendu' || sync.status === 'bloque') {
+        } else if (sync.status === 'en_attente' || sync.status === 'suspendu' || sync.status === 'bloque') {
           setApkEnforcement({
             status: sync.status,
-            reason: sync.statusReason || 'Boutique suspendue par l’administration.',
+            reason: sync.statusReason || (sync.status === 'en_attente'
+              ? 'Boutique en attente de validation par l’administration.'
+              : 'Boutique suspendue par l’administration.'),
           });
         } else {
           setApkEnforcement(null);
@@ -5378,9 +5380,11 @@ export default function App() {
                 <p className="text-xs font-semibold uppercase tracking-wide text-[#FF9E9E]">
                   {apkEnforcement.status === 'device_revoked'
                     ? 'Appareil révoqué'
-                    : apkEnforcement.status === 'bloque'
-                      ? 'Boutique bloquée'
-                      : 'Boutique suspendue'}
+                    : apkEnforcement.status === 'en_attente'
+                      ? 'Boutique en attente de validation'
+                      : apkEnforcement.status === 'bloque'
+                        ? 'Boutique bloquée'
+                        : 'Boutique suspendue'}
                 </p>
                 <h1 className="text-xl font-display font-bold text-white">
                   Accès temporairement restreint
