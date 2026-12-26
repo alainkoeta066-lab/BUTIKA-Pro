@@ -160,7 +160,7 @@ describe('merchantPhonePinServer — authentification téléphone + PIN', () => 
       pepper, store,
       verifyIdToken: async () => ({ uid: 'uid-phone-01', phoneNumber: '+22670112233', emailVerified: false, signInProvider: 'phone' }),
       createCustomToken: async () => 'token',
-      assertUserActive: async () => false,
+      assertUserActive: async () => true,
     });
     const badPin = response();
     await handlers.enroll({ headers: { 'x-firebase-id-token': 'otp' }, body: { pin: '1234' } }, badPin);
@@ -170,8 +170,14 @@ describe('merchantPhonePinServer — authentification téléphone + PIN', () => 
     expect(badPhone.statusCode).toBe(400);
     const e = response();
     await handlers.enroll({ headers: { 'x-firebase-id-token': 'otp' }, body: { pin: '482615' } }, e);
+    const disabledHandlers = createMerchantPhonePinHandlers({
+      pepper, store,
+      verifyIdToken: async () => { throw new Error('not used'); },
+      createCustomToken: async () => 'token',
+      assertUserActive: async () => false,
+    });
     const disabled = response();
-    await handlers.login({ headers: {}, body: { phoneE164: '+22670112233', pin: '482615' } }, disabled);
+    await disabledHandlers.login({ headers: {}, body: { phoneE164: '+22670112233', pin: '482615' } }, disabled);
     expect(disabled.statusCode).toBe(403);
     expect(disabled.payload.code).toBe('ACCOUNT_UNAVAILABLE');
   });
