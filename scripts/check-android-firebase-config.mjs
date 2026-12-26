@@ -40,7 +40,7 @@ if (!androidClient) {
 }
 
 const appId = androidClient?.client_info?.mobilesdk_app_id;
-if (typeof appId !== 'string' || !/^1:\\d+:android:[a-f0-9]+$/i.test(appId)) {
+if (typeof appId !== 'string' || !/^1:\d+:android:[a-f0-9]+$/i.test(appId)) {
   fail('mobilesdk_app_id Android invalide : enregistrez une vraie application Android dans Firebase Console.');
 }
 
