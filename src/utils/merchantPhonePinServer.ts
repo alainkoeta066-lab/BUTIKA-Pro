@@ -23,8 +23,7 @@ export interface MerchantPhonePinAttempt {
 export interface MerchantPhonePinStore {
   getCredential(phoneKey: string): Promise<MerchantPhonePinCredential | null>;
   saveCredential(phoneKey: string, credential: MerchantPhonePinCredential): Promise<void>;
-  getAttempt(phoneKey: string): Promise<MerchantPhonePinAttempt>;
-  recordFailure(phoneKey: string, nowMs: number): Promise<MerchantPhonePinAttempt>;
+  consumeAttempt(phoneKey: string, nowMs: number): Promise<MerchantPhonePinAttempt & { allowed: boolean }>;
   resetAttempt(phoneKey: string): Promise<void>;
 }
 
@@ -114,25 +113,37 @@ export function createMerchantPhonePinHandlers(deps: MerchantPhonePinDependencie
       res.status(400).json({ ok: false, code: 'INVALID_PIN', error: 'Le PIN doit contenir de 6 à 12 chiffres.' });
       return;
     }
-    const phoneKey = createMerchantPhoneKey(phoneE164, deps.pepper);
-    const current = await deps.store.getCredential(phoneKey);
-    if (current && current.uid !== user.uid) {
-      res.status(409).json({ ok: false, code: 'PHONE_ALREADY_LINKED', error: 'Ce numéro est déjà associé à un autre compte. Contactez l’administration.' });
+    if (!(await deps.assertUserActive(user.uid, phoneE164))) {
+      res.status(403).json({ ok: false, code: 'ACCOUNT_UNAVAILABLE', error: 'Ce compte ne peut pas être activé. Contactez l’administration.' });
       return;
     }
-    const salt = randomBytes(32).toString('hex');
-    const hash = await derivePinHash(pin, salt, deps.pepper);
-    const timestamp = now();
-    await deps.store.saveCredential(phoneKey, {
-      uid: user.uid,
-      salt,
-      pinHash: hash.toString('hex'),
-      createdAtMs: current?.createdAtMs ?? timestamp,
-      updatedAtMs: timestamp,
-    });
-    await deps.store.resetAttempt(phoneKey);
-    const customToken = await deps.createCustomToken(user.uid, { pinVerified: true, authMethod: 'phone_pin' });
-    res.status(200).json({ ok: true, customToken, phoneVerified: true });
+    const phoneKey = createMerchantPhoneKey(phoneE164, deps.pepper);
+    try {
+      const current = await deps.store.getCredential(phoneKey);
+      if (current && current.uid !== user.uid) {
+        res.status(409).json({ ok: false, code: 'PHONE_ALREADY_LINKED', error: 'Ce numéro est déjà associé à un autre compte. Contactez l’administration.' });
+        return;
+      }
+      const salt = randomBytes(32).toString('hex');
+      const hash = await derivePinHash(pin, salt, deps.pepper);
+      const timestamp = now();
+      await deps.store.saveCredential(phoneKey, {
+        uid: user.uid,
+        salt,
+        pinHash: hash.toString('hex'),
+        createdAtMs: current?.createdAtMs ?? timestamp,
+        updatedAtMs: timestamp,
+      });
+      await deps.store.resetAttempt(phoneKey);
+      const customToken = await deps.createCustomToken(user.uid, { pinVerified: true, authMethod: 'phone_pin' });
+      res.status(200).json({ ok: true, customToken, phoneVerified: true });
+    } catch (err) {
+      if (err instanceof Error && err.message === 'PHONE_ALREADY_LINKED') {
+        res.status(409).json({ ok: false, code: 'PHONE_ALREADY_LINKED', error: 'Ce numéro est déjà associé à un autre compte. Contactez l’administration.' });
+        return;
+      }
+      res.status(503).json({ ok: false, code: 'PHONE_PIN_STORAGE_UNAVAILABLE', error: 'Impossible d’enregistrer le PIN sécurisé. Réessayez plus tard.' });
+    }
   }
 
   async function login(req: PhonePinHttpRequest, res: PhonePinHttpResponse): Promise<void> {
@@ -148,18 +159,25 @@ export function createMerchantPhonePinHandlers(deps: MerchantPhonePinDependencie
       return;
     }
     const phoneKey = createMerchantPhoneKey(phoneE164, deps.pepper);
-    const attempt = await deps.store.getAttempt(phoneKey);
-    if (attempt.lockedUntilMs > now()) {
-      res.status(429).json({ ok: false, code: 'PHONE_PIN_LOCKED', error: 'Trop de tentatives. Réessayez après le délai de sécurité.' });
+    let attempt: MerchantPhonePinAttempt & { allowed: boolean };
+    let credential: MerchantPhonePinCredential | null;
+    let candidate: Buffer;
+    try {
+      attempt = await deps.store.consumeAttempt(phoneKey, now());
+      if (!attempt.allowed) {
+        res.status(429).json({ ok: false, code: 'PHONE_PIN_LOCKED', error: 'Trop de tentatives. Réessayez après le délai de sécurité.' });
+        return;
+      }
+      credential = await deps.store.getCredential(phoneKey);
+      // Exécuter également scrypt pour un numéro inconnu afin de limiter les différences de temps.
+      const salt = credential?.salt ?? 'boutika-dummy-salt-32-bytes-minimum';
+      candidate = await derivePinHash(pin, salt, deps.pepper);
+    } catch {
+      res.status(503).json({ ok: false, code: 'PHONE_PIN_STORAGE_UNAVAILABLE', error: 'Le service de connexion est momentanément indisponible.' });
       return;
     }
-    const credential = await deps.store.getCredential(phoneKey);
-    // Exécuter également scrypt pour un numéro inconnu afin de limiter les différences de temps.
-    const salt = credential?.salt ?? 'boutika-dummy-salt-32-bytes-minimum';
-    const candidate = await derivePinHash(pin, salt, deps.pepper);
     const valid = Boolean(credential && safeHashEqual(credential.pinHash, candidate));
     if (!credential || !valid) {
-      await deps.store.recordFailure(phoneKey, now());
       res.status(401).json({ ok: false, code: 'INVALID_CREDENTIALS', error: 'Numéro ou PIN incorrect.' });
       return;
     }
