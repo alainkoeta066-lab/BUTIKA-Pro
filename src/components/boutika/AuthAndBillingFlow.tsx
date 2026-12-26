@@ -502,7 +502,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
           <BoutikaLogo />
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1D5CA4]">
             <HardDrive className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Mode local sécurisé</span>
+            <span className="hidden sm:inline">Accès sécurisé</span>
           </div>
         </div>
       </header>
@@ -562,107 +562,118 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 </div>
               )}
 
-              <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                    Numéro de téléphone *
-                  </label>
-                  <div className="flex gap-2">
-                    <select
-                      aria-label="Indicatif du pays"
-                      value={countryDialCode}
-                      onChange={(e) => setCountryDialCode(e.target.value)}
-                      className="w-28 shrink-0 px-2.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    >
-                      {PHONE_COUNTRY_OPTIONS.map((opt) => (
-                        <option key={opt.code} value={opt.dialCode}>
-                          {opt.dialCode} {opt.code}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="relative flex-1 min-w-0">
-                      <Phone className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
-                      <input
-                        type="tel"
-                        inputMode="tel"
-                        autoComplete="tel-national"
-                        required
-                        value={phoneRaw}
-                        onChange={(e) => {
-                          setPhoneRaw(e.target.value);
-                          if (authError) setAuthError(null);
-                        }}
-                        placeholder="Ex. 70 12 34 56"
-                        className="w-full pl-9 pr-3 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                      />
+              {existingLocalAccounts.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-semibold text-[#5A6B7C]">
+                    Accès temporaire aux anciennes boutiques locales de cet appareil :
+                  </p>
+                <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
+                      Numéro de téléphone *
+                    </label>
+                    <div className="flex gap-2">
+                      <select
+                        aria-label="Indicatif du pays"
+                        value={countryDialCode}
+                        onChange={(e) => setCountryDialCode(e.target.value)}
+                        className="w-28 shrink-0 px-2.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                      >
+                        {PHONE_COUNTRY_OPTIONS.map((opt) => (
+                          <option key={opt.code} value={opt.dialCode}>
+                            {opt.dialCode} {opt.code}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="relative flex-1 min-w-0">
+                        <Phone className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
+                        <input
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="tel-national"
+                          required
+                          value={phoneRaw}
+                          onChange={(e) => {
+                            setPhoneRaw(e.target.value);
+                            if (authError) setAuthError(null);
+                          }}
+                          placeholder="Ex. 70 12 34 56"
+                          className="w-full pl-9 pr-3 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                    Code PIN personnel *
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
-                    <input
-                      type={showPin ? 'text' : 'password'}
-                      inputMode="numeric"
-                      autoComplete="current-password"
-                      required
-                      value={pin}
-                      onChange={(e) => {
-                        setPin(e.target.value);
-                        if (authError) setAuthError(null);
-                      }}
-                      placeholder="Votre code PIN (4 à 12 chiffres)"
-                      className="w-full pl-9 pr-12 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPin((v) => !v)}
-                      aria-label={showPin ? 'Masquer le code PIN' : 'Afficher le code PIN'}
-                      className="absolute right-1 top-0.5 min-w-[42px] min-h-[42px] flex items-center justify-center text-[#5A6B7C] hover:text-[#0B1F33]"
+  
+                  <div>
+                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
+                      Code PIN personnel *
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
+                      <input
+                        type={showPin ? 'text' : 'password'}
+                        inputMode="numeric"
+                        autoComplete="current-password"
+                        required
+                        value={pin}
+                        onChange={(e) => {
+                          setPin(e.target.value);
+                          if (authError) setAuthError(null);
+                        }}
+                        placeholder="Votre code PIN (4 à 12 chiffres)"
+                        className="w-full pl-9 pr-12 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPin((v) => !v)}
+                        aria-label={showPin ? 'Masquer le code PIN' : 'Afficher le code PIN'}
+                        className="absolute right-1 top-0.5 min-w-[42px] min-h-[42px] flex items-center justify-center text-[#5A6B7C] hover:text-[#0B1F33]"
+                      >
+                        {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+  
+                  {authError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed"
                     >
-                      {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {authError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed"
-                  >
-                    {authError}
-                  </div>
-                )}
-
-                {authSuccess && (
-                  <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#15803D] font-medium flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{authSuccess}</span>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
-                >
-                  {isPendingKey('local-login') ? (
-                    <>
-                      <ValidationSpinner size="sm" />
-                      <span>Vérification du code PIN…</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Se connecter</span>
-                    </>
+                      {authError}
+                    </div>
                   )}
-                </button>
-              </form>
+  
+                  {authSuccess && (
+                    <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#15803D] font-medium flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{authSuccess}</span>
+                    </div>
+                  )}
+  
+                  <button
+                    type="submit"
+                    disabled={isPending}
+                    className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
+                  >
+                    {isPendingKey('local-login') ? (
+                      <>
+                        <ValidationSpinner size="sm" />
+                        <span>Vérification du code PIN…</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>Se connecter</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+                </div>
+              ) : (
+                <p className="rounded-lg border border-[#DCE4ED] bg-[#F8FAFC] px-3 py-2 text-xs text-[#5A6B7C]">
+                  Aucune ancienne boutique locale détectée. Utilisez la connexion Google pour créer ou retrouver une boutique centralisée.
+                </p>
+              )}
 
               <div className="pt-4 border-t border-[#DCE4ED] space-y-2.5 text-center">
                 <button
