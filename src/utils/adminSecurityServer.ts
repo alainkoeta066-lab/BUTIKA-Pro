@@ -288,6 +288,7 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
         return true;
       } catch (err) {
         console.error('[admin-security] Lecture du code maître dans Firestore impossible:', err);
+        passcodeStorageLoadPromise = null;
         return false;
       }
     })();
@@ -330,14 +331,15 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
       hash,
       updatedAt: new Date(now()).toISOString(),
     };
-    memoryPasscodeRecord = record;
-    storagePasscodeRecord = record;
     if (options.passcodeStorage) {
       await options.passcodeStorage.save(record);
+      memoryPasscodeRecord = record;
+      storagePasscodeRecord = record;
       passcodeStorageLoaded = true;
       return record;
     }
 
+    memoryPasscodeRecord = record;
     const serialized = JSON.stringify(record, null, 2);
     try {
       fs.writeFileSync(stateFilePath, serialized, { encoding: 'utf8', mode: 0o600 });
