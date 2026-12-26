@@ -1955,7 +1955,10 @@ export default function App() {
     };
   }, []);
 
-  const currentToday = todayKey(new Date(nowTickMs));
+  // Utilise l’horloge du serveur central pour calculer les échéances d’essai et d’abonnement,
+  // y compris après redémarrage ou lorsque l’appareil est temporairement hors ligne.
+  const effectiveNowMs = nowTickMs + serverClockOffsetMs;
+  const currentToday = todayKey(new Date(effectiveNowMs));
   const currentPlan = useMemo(
     () => plans.find((p) => p.id === activeSubscription.planId) || plans[1],
     [plans, activeSubscription.planId],
@@ -1966,10 +1969,10 @@ export default function App() {
         subscription: activeSubscription,
         sales: activeSales,
         today: currentToday,
-        nowMs: nowTickMs,
+        nowMs: effectiveNowMs,
         maxFreeDailySales: currentPlan.maxDailySales,
       }),
-    [activeSubscription, activeSales, currentToday, nowTickMs, currentPlan.maxDailySales],
+    [activeSubscription, activeSales, currentToday, effectiveNowMs, currentPlan.maxDailySales],
   );
 
   // Bascule automatiquement le statut d'abonnement sur « Expiré » dès l'heure exacte dépassée
