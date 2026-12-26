@@ -1015,7 +1015,7 @@ export default function App() {
 
       const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
       if (Capacitor.getPlatform() === 'android') {
-        if (!safeUrl || !isDirectApkUrl(safeUrl)) {
+        if (!safeUrl || !isDirectApkUrl(safeUrl) || !safeUrl.startsWith('https://')) {
           window.alert('Aucun lien HTTPS direct vers le fichier APK n’est configuré. Contactez l’administrateur pour publier un lien APK valide.');
           return;
         }
@@ -1159,7 +1159,7 @@ export default function App() {
   );
   const handleStartNativeApkUpdate = useCallback(async (release: AppReleaseInfo) => {
     const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
-    if (!safeUrl || !isDirectApkUrl(safeUrl)) {
+    if (!safeUrl || !isDirectApkUrl(safeUrl) || !safeUrl.startsWith('https://')) {
       throw new Error('Aucun lien HTTPS direct valide vers le fichier APK.');
     }
     await nativeApkInstaller.downloadApk({ url: safeUrl });
