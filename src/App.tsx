@@ -1319,8 +1319,10 @@ export default function App() {
     }
 
     let unsubAuth: (() => void) | null = null;
+    let authStateRevision = 0;
     try {
-      unsubAuth = onAuthStateChanged(auth, (user) => {
+      unsubAuth = onAuthStateChanged(auth, async (user) => {
+        const revision = ++authStateRevision;
         if (merchantUnsubRef.current) {
           merchantUnsubRef.current();
           merchantUnsubRef.current = null;
@@ -1339,12 +1341,23 @@ export default function App() {
           return;
         }
 
-        if (!user.emailVerified) {
+        let phonePinVerified = false;
+        try {
+          const tokenResult = await user.getIdTokenResult();
+          phonePinVerified =
+            tokenResult.claims.pinVerified === true &&
+            tokenResult.claims.authMethod === 'phone_pin';
+        } catch {
+          phonePinVerified = false;
+        }
+        if (revision !== authStateRevision) return;
+
+        if (!user.emailVerified && !phonePinVerified) {
           setMerchantCloud({
             ...emptyMerchantCloudState(),
             loading: false,
             error:
-              'Votre adresse Google n’est pas vérifiée. Utilisez un compte Gmail vérifié pour accéder à votre boutique Cloud.',
+              'Votre compte doit avoir une adresse Google vérifiée ou une session téléphone + PIN validée par le serveur.',
           });
           return;
         }
@@ -1357,6 +1370,7 @@ export default function App() {
     }
 
     return () => {
+      authStateRevision += 1;
       if (unsubAuth) unsubAuth();
       if (merchantUnsubRef.current) {
         merchantUnsubRef.current();
