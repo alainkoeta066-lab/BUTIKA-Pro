@@ -3545,7 +3545,7 @@ export default function App() {
       const cloudBoutique: BoutiqueProfile = {
         ...params.boutique,
         id: boutiqueId,
-        accountMode: 'firebase',
+        accountMode: 'google',
         createdAt: params.boutique.createdAt || start,
       };
       const registryResult = await syncLocalShopWithServer({
