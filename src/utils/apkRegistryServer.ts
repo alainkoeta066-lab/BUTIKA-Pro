@@ -431,10 +431,17 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     return cmd;
   };
 
+  const isSubscriptionExpired = (shop: ApkShopRecord, currentMs: number): boolean => {
+    if (!shop.subscriptionAuthoritative || shop.subscriptionStatus !== 'Actif') return false;
+    const expirationMs = Date.parse(shop.subscriptionExpirationDate);
+    return Number.isFinite(expirationMs) && expirationMs <= currentMs;
+  };
+
   const toPublicShopView = (shop: ApkShopRecord, currentMs: number): PublicApkShopView => {
     const lastMs = Date.parse(shop.lastSeenAt);
     const syncStatus: 'synced' | 'stale' =
       Number.isFinite(lastMs) && currentMs - lastMs <= staleAfterMs ? 'synced' : 'stale';
+    const subscriptionExpired = isSubscriptionExpired(shop, currentMs);
     return {
       boutiqueId: shop.boutiqueId,
       shopName: shop.shopName,
@@ -448,12 +455,12 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       firstSeenAt: shop.firstSeenAt,
       lastSeenAt: shop.lastSeenAt,
       syncStatus,
-      status: shop.status,
-      statusReason: shop.statusReason,
-      statusUpdatedAt: shop.statusUpdatedAt,
-      statusUpdatedBy: shop.statusUpdatedBy,
+      status: subscriptionExpired ? 'suspendu' : shop.status,
+      statusReason: subscriptionExpired ? 'Abonnement expiré. Renouvelez-le auprès de l’administration.' : shop.statusReason,
+      statusUpdatedAt: subscriptionExpired ? shop.subscriptionExpirationDate : shop.statusUpdatedAt,
+      statusUpdatedBy: subscriptionExpired ? 'system' : shop.statusUpdatedBy,
       subscriptionPlanId: shop.subscriptionPlanId,
-      subscriptionStatus: shop.subscriptionStatus,
+      subscriptionStatus: subscriptionExpired ? 'Expiré' : shop.subscriptionStatus,
       subscriptionStartDate: shop.subscriptionStartDate,
       subscriptionExpirationDate: shop.subscriptionExpirationDate,
       subscriptionAuthoritative: shop.subscriptionAuthoritative,
@@ -556,27 +563,28 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         console.warn('[apk-registry] Lecture de la configuration distante impossible:', err);
       }
     }
+    const subscriptionExpired = isSubscriptionExpired(shop, nowMs());
     return {
       boutiqueId: shop.boutiqueId,
       remoteConfig,
       boutiqueOverride,
-      status: shop.status,
-      statusReason: shop.statusReason,
-      statusUpdatedAt: shop.statusUpdatedAt,
+      status: subscriptionExpired ? 'suspendu' : shop.status,
+      statusReason: subscriptionExpired ? 'Abonnement expiré. Renouvelez-le auprès de l’administration.' : shop.statusReason,
+      statusUpdatedAt: subscriptionExpired ? shop.subscriptionExpirationDate : shop.statusUpdatedAt,
       deviceRevoked: device.revoked,
       revokedReason: device.revokedReason,
       subscription: shop.subscriptionAuthoritative
         ? {
             authoritative: true,
             planId: shop.subscriptionPlanId,
-            status: shop.subscriptionStatus,
+            status: subscriptionExpired ? 'Expiré' : shop.subscriptionStatus,
             startDate: shop.subscriptionStartDate,
             expirationDate: shop.subscriptionExpirationDate,
           }
         : {
             authoritative: false,
             planId: shop.subscriptionPlanId,
-            status: shop.subscriptionStatus,
+            status: subscriptionExpired ? 'Expiré' : shop.subscriptionStatus,
             startDate: shop.subscriptionStartDate,
             expirationDate: shop.subscriptionExpirationDate,
           },
