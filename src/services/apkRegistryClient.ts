@@ -47,13 +47,14 @@ export interface ApkDeviceView {
 
 export interface ApkShopAdminView {
   boutiqueId: string;
+  ownerUid?: string;
   shopName: string;
   ownerName: string;
   ownerPhoneMasked: string;
   ownerPhotoDataUrl?: string;
   city: string;
   category: string;
-  accountMode: 'local';
+  accountMode: 'local' | 'firebase';
   createdAt: string;
   firstSeenAt: string;
   lastSeenAt: string;
