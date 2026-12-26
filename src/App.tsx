@@ -2761,9 +2761,18 @@ export default function App() {
   };
 
   const handleStartBlankShop = useCallback(
-    (input: Omit<BlankShopInput, 'today'>) => {
+    async (input: Omit<BlankShopInput, 'today'>) => {
       const today = todayDate();
       const blank = createBlankShopState({ ...input, today });
+      const registration = await syncLocalShopWithServer({
+        boutique: blank.boutique,
+        subscription: blank.subscription,
+      });
+      if (!registration.ok) {
+        setCloudAuthError(`Création impossible : le serveur central n’a pas confirmé cette nouvelle boutique. ${registration.error}`);
+        return;
+      }
+      setCloudAuthError(null);
       const stamp = nowTimestamp();
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
@@ -2887,6 +2896,15 @@ export default function App() {
       const res = await createLocalPhoneAccount({
         ...params,
         plan: selectedPlan,
+        beforePersist: async (shop) => {
+          const registration = await syncLocalShopWithServer({
+            boutique: shop.boutique,
+            subscription: shop.subscription,
+          });
+          return registration.ok
+            ? { ok: true as const }
+            : { ok: false as const, error: `Création refusée : le serveur central n’a pas confirmé la boutique. ${registration.error}` };
+        },
       });
       if (!res.ok) {
         return { ok: false, error: res.error };
@@ -3466,6 +3484,15 @@ export default function App() {
           logoPreset: params.boutique.logoPreset,
           planId: plan.id,
           plan,
+          beforePersist: async (shop) => {
+            const registration = await syncLocalShopWithServer({
+              boutique: shop.boutique,
+              subscription: shop.subscription,
+            });
+            return registration.ok
+              ? { ok: true as const }
+              : { ok: false as const, error: `Création refusée : le serveur central n’a pas confirmé la boutique. ${registration.error}` };
+          },
         });
         if (res.ok) {
           safeRemove(LOCAL_SHOP_STORAGE_KEY);
@@ -3481,9 +3508,11 @@ export default function App() {
           setMerchantSection('dashboard');
           return;
         }
+        setCloudAuthError(res.error);
+        return;
       }
 
-      // Repli immédiat sans PIN (boutique locale opérationnelle directement sur cet appareil)
+      // Repli sans compte PIN : l’enregistrement central reste obligatoire (boutique locale opérationnelle directement sur cet appareil)
       const fallbackSuffix = Math.random().toString(36).toUpperCase().slice(2, 6);
       const localBoutiqueId = `BTK-LOC-${nowMs.toString(36).toUpperCase().slice(-5)}${fallbackSuffix}`;
       const localBoutique: BoutiqueProfile = {
@@ -3567,7 +3596,16 @@ export default function App() {
         updatedAt: start,
       };
 
-      await saveIsolatedShop(localShop).catch(() => {});
+      const registration = await syncLocalShopWithServer({
+        boutique: localShop.boutique,
+        subscription: localShop.subscription,
+      });
+      if (!registration.ok) {
+        setCloudAuthError(`Création impossible : le serveur central n’a pas confirmé cette nouvelle boutique. ${registration.error}`);
+        return;
+      }
+      setCloudAuthError(null);
+      await saveIsolatedShop(localShop);
       await setActiveLocalSession({
         activeAccountId: 'LOCAL-DEVICE',
         activeBoutiqueId: localBoutiqueId,
