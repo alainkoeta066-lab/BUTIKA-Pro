@@ -4,7 +4,7 @@ import { APP_VERSION } from '../utils/appVersion';
 import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 import { buildStableDeviceId, summarizeUserAgent } from '../utils/remoteControl';
 import { safeLoad, safeSave } from '../utils/safeStorage';
-import type { BoutiqueProfile, SubscriptionRecord } from '../types/boutika';
+import type { BoutiqueProfile, BoutiqueRemoteOverride, GlobalRemoteConfig, SubscriptionRecord } from '../types/boutika';
 import { parseStrictAdminJsonResponse } from './adminSecurityApi';
 
 export type ApkShopAccountStatus = 'en_attente' | 'actif' | 'suspendu' | 'bloque';
@@ -97,6 +97,8 @@ export interface ApkRegistryStats {
 
 export interface ApkSyncResponsePayload {
   boutiqueId: string;
+  remoteConfig: GlobalRemoteConfig | null;
+  boutiqueOverride: BoutiqueRemoteOverride | null;
   status: ApkShopAccountStatus;
   statusReason: string;
   statusUpdatedAt: string;
