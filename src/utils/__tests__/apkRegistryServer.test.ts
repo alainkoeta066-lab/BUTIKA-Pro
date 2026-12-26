@@ -123,6 +123,18 @@ async function startTestServer() {
 }
 
 describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Admin (HTTP E2E)', () => {
+  it('refuse une inscription sans jeton Firebase valide', async () => {
+    const { baseUrl } = await startTestServer();
+    const response = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ boutiqueId: 'BTK-NO-AUTH', deviceId: 'DEV-NO-AUTH' }),
+    });
+    expect(response.status).toBe(401);
+    const payload = (await response.json()) as { code?: string };
+    expect(payload.code).toBe('AUTH_REQUIRED');
+  });
+
   it('enregistre plusieurs boutiques APK, protège les jetons, contrôle les abonnements, suspend/réactive et révoque les appareils', async () => {
     const { baseUrl, apkRegistryFile, obtainAdminSessionToken } = await startTestServer();
     const adminSessionToken = await obtainAdminSessionToken();
@@ -176,6 +188,32 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     const persistedRaw = fs.readFileSync(apkRegistryFile, 'utf8');
     expect(persistedRaw).not.toContain(reg1Json.deviceToken);
     expect(persistedRaw).toContain('tokenHash');
+
+    const wrongOwnerRegistration = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Firebase-ID-Token': 'other-merchant-token',
+      },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-TEST-1',
+        deviceId: 'DEV-ANDROID-HIJACK',
+        shopName: 'Tentative de rattachement',
+        ownerPhone: '+22670112233',
+      }),
+    });
+    expect(wrongOwnerRegistration.status).toBe(409);
+
+    const wrongOwnerHeartbeat = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+        'X-Firebase-ID-Token': 'other-merchant-token',
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    expect(wrongOwnerHeartbeat.status).toBe(403);
 
     // 2. Enregistrement boutique 2 (BTK-TEST-2) -> toutes deux visibles séparément
     const reg2Res = await fetch(`${baseUrl}/api/apk/register`, {
