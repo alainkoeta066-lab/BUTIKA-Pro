@@ -168,6 +168,7 @@ import {
 } from './services/localMerchantAuth';
 import {
   ackApkCommand,
+  hasStoredApkDeviceToken,
   submitApkSubscriptionRequest,
   syncLocalShopWithServer,
 } from './services/apkRegistryClient';
@@ -925,7 +926,7 @@ export default function App() {
   } | null>(null);
   const [deviceRevokedReason, setDeviceRevokedReason] = useState<string | null>(null);
   const [apkEnforcement, setApkEnforcement] = useState<{
-    status: 'suspendu' | 'bloque' | 'device_revoked';
+    status: 'en_attente' | 'suspendu' | 'bloque' | 'device_revoked';
     reason: string;
   } | null>(null);
   const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
@@ -2354,6 +2355,15 @@ export default function App() {
             status: sync.status,
             reason: sync.statusReason || 'Boutique suspendue par l’administration.',
           });
+        } else if (
+          sync.status === 'en_attente' ||
+          !sync.subscription.authoritative ||
+          sync.subscription.status !== 'Actif'
+        ) {
+          setApkEnforcement({
+            status: 'en_attente',
+            reason: sync.statusReason || 'Votre inscription doit être approuvée par l’administrateur avant l’activation de la boutique.',
+          });
         } else {
           setApkEnforcement(null);
         }
@@ -2874,9 +2884,54 @@ export default function App() {
       planId: PlanId;
       fallbackFromCloud?: boolean;
     }): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return { ok: false, error: 'Une connexion Internet est obligatoire pour inscrire une nouvelle boutique. Aucune inscription locale hors ligne ne sera créée.' };
+      }
+
       const selectedPlan = plans.find((p) => p.id === params.planId) || plans[0];
+      const randomBytes = new Uint8Array(4);
+      const randomSuffix =
+        typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function'
+          ? Array.from(crypto.getRandomValues(randomBytes), (v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()
+          : Math.random().toString(36).slice(2, 10).toUpperCase();
+      const boutiqueId = `BTK-LOC-${Date.now().toString(36).toUpperCase()}${randomSuffix}`;
+      const nowIso = new Date().toISOString();
+      const enrollmentBoutique: BoutiqueProfile = {
+        id: boutiqueId,
+        subdomainSlug: params.boutiqueName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'ma-boutique',
+        name: params.boutiqueName.trim(),
+        logoPreset: params.logoPreset,
+        ownerName: params.ownerName.trim(),
+        phone: `${params.countryDialCode}${params.phoneRaw}`,
+        city: params.city.trim(),
+        address: params.address?.trim() || params.city.trim(),
+        openingHours: params.openingHours?.trim() || '08h00 - 20h00',
+        category: params.category?.trim() || 'Commerce général',
+        acceptedPayments: params.acceptedPayments || ['Espèces', 'Orange Money', 'Moov Money', 'Crédit client'],
+        currency: params.currency || 'F CFA',
+        accountMode: 'local',
+        createdAt: nowIso,
+      };
+      const enrollmentResult = await syncLocalShopWithServer({
+        boutique: enrollmentBoutique,
+        subscription: {
+          planId: params.planId,
+          status: 'En attente de paiement',
+          startDate: nowIso,
+          expirationDate: nowIso,
+          autoRenew: false,
+        },
+      });
+      if (!enrollmentResult.ok) {
+        return {
+          ok: false,
+          error: `Inscription centrale impossible : ${enrollmentResult.error} Aucune boutique n’a été créée sur cet appareil.`,
+        };
+      }
+
       const res = await createLocalPhoneAccount({
         ...params,
+        boutiqueId,
         plan: selectedPlan,
       });
       if (!res.ok) {
@@ -2890,6 +2945,10 @@ export default function App() {
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       applyIsolatedShopToReactState(res.shop, res.account);
+      setApkEnforcement({
+        status: 'en_attente',
+        reason: 'Votre boutique est bien enregistrée. L’administrateur doit approuver votre demande avant l’ouverture des fonctions de gestion.',
+      });
       initPendingPostSignupGoal(res.shop.boutiqueId);
       await refreshLocalAccountsSummary();
       setCloudFallbackNotice(params.fallbackFromCloud ? CLOUD_FALLBACK_TO_LOCAL_MSG : null);
@@ -2901,6 +2960,7 @@ export default function App() {
       plans,
       firebaseUser,
       applyIsolatedShopToReactState,
+      syncLocalShopWithServer,
       refreshLocalAccountsSummary,
       enterMerchantSurface,
     ],
@@ -5291,17 +5351,26 @@ export default function App() {
                 <p className="text-xs font-semibold uppercase tracking-wide text-[#FF9E9E]">
                   {apkEnforcement.status === 'device_revoked'
                     ? 'Appareil révoqué'
-                    : apkEnforcement.status === 'bloque'
-                      ? 'Boutique bloquée'
-                      : 'Boutique suspendue'}
+                    : apkEnforcement.status === 'en_attente'
+                      ? 'Inscription en attente'
+                      : apkEnforcement.status === 'bloque'
+                        ? 'Boutique bloquée'
+                        : 'Boutique suspendue'}
                 </p>
                 <h1 className="text-xl font-display font-bold text-white">
-                  Accès temporairement restreint
+                  {apkEnforcement.status === 'en_attente'
+                    ? 'Validation de votre boutique requise'
+                    : 'Accès temporairement restreint'}
                 </h1>
                 <p className="text-sm text-[#D5E1EC]">
                   Boutique : <strong className="text-white">{activeBoutique.name}</strong> (
                   {activeBoutique.id})
                 </p>
+                {apkEnforcement.status === 'en_attente' && (
+                  <p className="text-xs text-[#F3C87D]">
+                    Les ventes et le stock seront accessibles dès que l’administration aura autorisé cette boutique. La vérification doit être faite en ligne.
+                  </p>
+                )}
               </div>
 
               <div className="rounded-xl border border-[#7B2B2B] bg-[#4A1818] p-3.5 text-sm text-[#FAD4D4]">
