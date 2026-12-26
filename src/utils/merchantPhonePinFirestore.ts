@@ -55,7 +55,10 @@ export function createFirestoreMerchantPhonePinStore(db: Firestore): MerchantPho
         if (current.lockedUntilMs > nowMs) {
           return { ...current, allowed: false };
         }
-        const failedAttempts = current.failedAttempts + 1;
+        const priorFailures = current.lockedUntilMs > 0 && current.lockedUntilMs <= nowMs
+          ? 0
+          : current.failedAttempts;
+        const failedAttempts = priorFailures + 1;
         const lockedUntilMs = failedAttempts >= 5 ? nowMs + 15 * 60 * 1000 : 0;
         const next = { failedAttempts, lockedUntilMs, updatedAtMs: nowMs };
         tx.set(ref, next, { merge: true });
