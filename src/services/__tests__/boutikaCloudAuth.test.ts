@@ -40,7 +40,7 @@ import {
   verifyGoogleAccountForShopLock,
 } from '../boutikaCloud';
 
-describe('boutikaCloud — suppression complète de Google Auth commerçant', () => {
+describe('boutikaCloud — authentification Google commerçant et Admin', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMocks.authCurrentUser = null;
@@ -55,11 +55,12 @@ describe('boutikaCloud — suppression complète de Google Auth commerçant', ()
     expect(authMocks.signInWithPopup).not.toHaveBeenCalled();
   });
 
-  it('signInWithGoogleCloud refuse immédiatement sans ouvrir de popup ni redirection', async () => {
-    await expect(signInWithGoogleCloud('commercant@gmail.com')).rejects.toMatchObject({
-      code: 'auth/merchant-google-disabled',
-    });
-    expect(authMocks.signInWithPopup).not.toHaveBeenCalled();
+  it('signInWithGoogleCloud ouvre une popup interactive et retourne l’utilisateur Firebase', async () => {
+    const merchant = { uid: 'merchant-1', email: 'commercant@gmail.com', emailVerified: true };
+    authMocks.signInWithPopup.mockResolvedValueOnce({ user: merchant });
+    const user = await signInWithGoogleCloud('commercant@gmail.com');
+    expect(user).toEqual(merchant);
+    expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1);
     expect(authMocks.signInWithRedirect).not.toHaveBeenCalled();
   });
 
