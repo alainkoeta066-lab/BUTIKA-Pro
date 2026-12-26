@@ -67,6 +67,7 @@ export interface ApkShopRecord {
   subscriptionStartDate: string;
   subscriptionExpirationDate: string;
   subscriptionAuthoritative: boolean;
+  adminActivationRequired?: boolean;
   pendingPaymentRequest: ApkPendingPaymentRequest | null;
   devices: ApkDeviceRecord[];
   commands: ApkPendingCommand[];
@@ -675,7 +676,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       // L’APK ne peut jamais s’accorder lui-même un abonnement ou un accès actif.
       // Seule une action Admin autoritaire peut activer la boutique ou son essai.
       status: 'en_attente',
-      statusReason: '',
+      statusReason: 'En attente de validation par l’administrateur.',
       statusUpdatedAt: nowIso,
       statusUpdatedBy: 'system',
       subscriptionPlanId: planId,
@@ -683,6 +684,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       subscriptionStartDate: subStart,
       subscriptionExpirationDate: subExp,
       subscriptionAuthoritative: false,
+      adminActivationRequired: true,
       pendingPaymentRequest: null,
       devices: [newDevice],
       commands: [],
@@ -764,10 +766,12 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     if (!shop.subscriptionAuthoritative) {
       const planRaw = cleanText(body.subscriptionPlanId, 40).toLowerCase();
       if (SAFE_PLAN_RE.test(planRaw)) shop.subscriptionPlanId = planRaw;
-      shop.subscriptionStatus = 'En attente de paiement';
-      if (shop.statusUpdatedBy === 'system') {
-        shop.status = 'en_attente';
-        shop.statusReason = 'En attente de validation par l’administrateur.';
+      if (shop.adminActivationRequired) {
+        shop.subscriptionStatus = 'En attente de paiement';
+        if (shop.statusUpdatedBy === 'system') {
+          shop.status = 'en_attente';
+          shop.statusReason = 'En attente de validation par l’administrateur.';
+        }
       }
     }
 
@@ -998,6 +1002,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const actorLabel = maskEmailForAudit(authCtx.user.email);
     const prevStatus = shop.status;
     shop.status = nextStatus;
+    if (nextStatus === 'actif') shop.adminActivationRequired = false;
     shop.statusReason = reason || (nextStatus === 'actif' ? 'Réactivée par l’administration.' : '');
     shop.statusUpdatedAt = new Date(nowMs()).toISOString();
     shop.statusUpdatedBy = actorLabel;
@@ -1121,6 +1126,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     shop.subscriptionStartDate = nowIso;
     shop.subscriptionExpirationDate = nextExpIso;
     shop.subscriptionAuthoritative = true;
+    shop.adminActivationRequired = false;
     shop.pendingPaymentRequest = null;
     if (shop.status === 'en_attente' || shop.status === 'suspendu') {
       shop.status = 'actif';
