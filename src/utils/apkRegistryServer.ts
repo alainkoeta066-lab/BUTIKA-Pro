@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { HttpRequestLike, HttpResponseLike, VerifiedFirebaseUser } from './assistantSecurity.ts';
 import { maskEmailForAudit, type AdminSessionPayload } from './adminSecurityServer.ts';
+import type { BoutiqueRemoteOverride, GlobalRemoteConfig } from '../types/boutika.ts';
 
 export type ApkShopAccountStatus = 'en_attente' | 'actif' | 'suspendu' | 'bloque';
 
@@ -156,6 +157,8 @@ export interface ApkRegistryStorage {
   listShops(): Promise<ApkShopRecord[]>;
   saveShop(shop: ApkShopRecord, newAuditLogs?: ApkAuditLogEntry[]): Promise<void>;
   listAuditLogs(limit: number): Promise<ApkAuditLogEntry[]>;
+  loadGlobalRemoteConfig?(): Promise<GlobalRemoteConfig | null>;
+  loadBoutiqueRemoteOverride?(boutiqueId: string): Promise<BoutiqueRemoteOverride | null>;
 }
 
 export interface ApkRegistryManagerOptions {
@@ -537,12 +540,26 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     return { shop, device };
   };
 
-  const buildDeviceSyncPayload = (shop: ApkShopRecord, device: ApkDeviceRecord) => {
+  const buildDeviceSyncPayload = async (shop: ApkShopRecord, device: ApkDeviceRecord) => {
     const pendingCommands = shop.commands.filter(
       (cmd) => !cmd.ackedByDeviceIds.includes(device.deviceId),
     );
+    let remoteConfig: GlobalRemoteConfig | null = null;
+    let boutiqueOverride: BoutiqueRemoteOverride | null = null;
+    if (options.storage?.loadGlobalRemoteConfig) {
+      try {
+        remoteConfig = await options.storage.loadGlobalRemoteConfig();
+        boutiqueOverride = options.storage.loadBoutiqueRemoteOverride
+          ? await options.storage.loadBoutiqueRemoteOverride(shop.boutiqueId)
+          : null;
+      } catch (err) {
+        console.warn('[apk-registry] Lecture de la configuration distante impossible:', err);
+      }
+    }
     return {
       boutiqueId: shop.boutiqueId,
+      remoteConfig,
+      boutiqueOverride,
       status: shop.status,
       statusReason: shop.statusReason,
       statusUpdatedAt: shop.statusUpdatedAt,
@@ -658,7 +675,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         res.status(200).json({
           ok: true,
           reusedToken: true,
-          sync: buildDeviceSyncPayload(existingShop, existingDevice),
+          sync: await buildDeviceSyncPayload(existingShop, existingDevice),
         });
         return;
       }
@@ -711,7 +728,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       res.status(201).json({
         ok: true,
         deviceToken: rawDeviceToken,
-        sync: buildDeviceSyncPayload(existingShop, newDevice),
+        sync: await buildDeviceSyncPayload(existingShop, newDevice),
       });
       return;
     }
@@ -776,7 +793,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     res.status(201).json({
       ok: true,
       deviceToken: rawDeviceToken,
-      sync: buildDeviceSyncPayload(newShop, newDevice),
+      sync: await buildDeviceSyncPayload(newShop, newDevice),
     });
   };
 
@@ -864,7 +881,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       }
     res.status(200).json({
       ok: true,
-      sync: buildDeviceSyncPayload(shop, device),
+      sync: await buildDeviceSyncPayload(shop, device),
     });
   };
 
@@ -950,7 +967,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     res.status(200).json({
       ok: true,
       request: shop.pendingPaymentRequest,
-      sync: buildDeviceSyncPayload(shop, device),
+      sync: await buildDeviceSyncPayload(shop, device),
     });
   };
 
