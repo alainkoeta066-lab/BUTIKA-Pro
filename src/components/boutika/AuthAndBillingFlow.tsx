@@ -538,10 +538,24 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   Connexion à ma boutique
                 </h1>
                 <p className="text-xs text-[#5A6B7C] leading-relaxed">
-                  Entrez votre numéro de téléphone et votre code PIN personnel. Fonctionne hors
-                  ligne, sans compte Google et sans navigateur externe.
+                  Pour ouvrir une nouvelle boutique, connectez-vous avec Google. Les anciennes boutiques locales peuvent être récupérées ou migrées.
                 </p>
               </div>
+              {onSignInGoogle && (
+                <div className="space-y-2">
+                  {cloudUserEmail ? (
+                    <p className="rounded-lg border border-[#A7D9C0] bg-[#ECFDF5] px-3 py-2 text-xs text-[#166534]">
+                      Compte Google connecté : <strong>{cloudUserEmail}</strong>
+                    </p>
+                  ) : (
+                    <button type="button" onClick={() => void handleGoogleSignIn()} disabled={googleSignInBusy || cloudAuthBusy}
+                      className="w-full min-h-[48px] rounded-xl border border-[#D4DFE9] bg-white text-sm font-semibold text-[#17324D] hover:bg-[#F8FAFC] disabled:opacity-60">
+                      {googleSignInBusy || cloudAuthBusy ? 'Connexion Google…' : 'Continuer avec Google'}
+                    </button>
+                  )}
+                  {cloudAuthError && <p role="alert" className="text-xs text-[#B83737]">{cloudAuthError}</p>}
+                </div>
+              )}
 
               {existingLocalAccounts.length > 0 && (
                 <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3 space-y-2">
@@ -709,24 +723,29 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
             <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 sm:p-7 space-y-5">
               <div className="space-y-1.5">
                 <p className="text-xs font-semibold text-[#1D5CA4]">
-                  Inscription autonome hors ligne · Sans compte Google
+                  Inscription en ligne sécurisée
                 </p>
                 <h1 className="text-xl font-display font-bold text-[#0B1F33]">
-                  Créer mon compte commerçant
+                  Créer ma boutique
                 </h1>
                 <p className="text-xs text-[#5A6B7C] leading-relaxed">
-                  Créez votre boutique isolée directement sur cet appareil avec votre numéro de
-                  téléphone et votre code PIN personnel. Aucun SMS ni Internet requis.
+                  Connectez d’abord un compte Google vérifié. La boutique sera enregistrée sur le serveur et restera en attente de validation administrative.
                 </p>
               </div>
 
-              <TrustCallout tone="info" icon={<Info className="w-4 h-4 shrink-0" />}>
-                <p className="text-xs leading-relaxed">
-                  Votre numéro de téléphone sert d’<strong>identifiant local</strong> sur cet
-                  appareil (il n’est pas vérifié par SMS). Choisissez un code PIN personnel que vous
-                  reteniez facilement.
-                </p>
-              </TrustCallout>
+              <div className="space-y-2">
+                {cloudUserEmail ? (
+                  <p className="rounded-lg border border-[#A7D9C0] bg-[#ECFDF5] px-3 py-2 text-xs text-[#166534]">
+                    Compte Google connecté : <strong>{cloudUserEmail}</strong>
+                  </p>
+                ) : (
+                  <button type="button" onClick={() => void handleGoogleSignIn()} disabled={googleSignInBusy || cloudAuthBusy}
+                    className="w-full min-h-[48px] rounded-xl border border-[#D4DFE9] bg-white text-sm font-semibold text-[#17324D] hover:bg-[#F8FAFC] disabled:opacity-60">
+                    {googleSignInBusy || cloudAuthBusy ? 'Connexion Google…' : 'Se connecter avec Google'}
+                  </button>
+                )}
+                {cloudAuthError && <p role="alert" className="text-xs text-[#B83737]">{cloudAuthError}</p>}
+              </div>
 
               <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
                 <div>
