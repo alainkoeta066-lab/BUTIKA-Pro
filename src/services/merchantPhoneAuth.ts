@@ -51,7 +51,7 @@ async function postPhonePin(path: string, body: Record<string, unknown>, idToken
  */
 export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContainerId: string): Promise<void> {
   requireAuth();
-  if (!/^\\+[1-9]\\d{7,14}$/.test(phoneE164)) {
+  if (!/^\+[1-9]\d{7,14}$/.test(phoneE164)) {
     throw new Error('Le numéro doit être au format international (+226…).');
   }
 
@@ -87,10 +87,10 @@ export async function confirmMerchantPhoneOtpAndSetPin(params: {
   verificationCode: string;
   pin: string;
 }): Promise<User> {
-  if (!/^\\d{6,12}$/.test(params.pin)) {
+  if (!/^\d{6,12}$/.test(params.pin)) {
     throw new Error('Le PIN doit contenir de 6 à 12 chiffres.');
   }
-  if (!/^\\d{6}$/.test(params.verificationCode)) {
+  if (!/^\d{6}$/.test(params.verificationCode)) {
     throw new Error('Le code SMS doit contenir 6 chiffres.');
   }
 
@@ -120,10 +120,10 @@ export async function confirmMerchantPhoneOtpAndSetPin(params: {
 }
 
 export async function loginMerchantWithPhonePin(phoneE164: string, pin: string): Promise<User> {
-  if (!/^\\+[1-9]\\d{7,14}$/.test(phoneE164)) {
+  if (!/^\+[1-9]\d{7,14}$/.test(phoneE164)) {
     throw new Error('Le numéro doit être au format international (+226…).');
   }
-  if (!/^\\d{6,12}$/.test(pin)) {
+  if (!/^\d{6,12}$/.test(pin)) {
     throw new Error('Le PIN doit contenir de 6 à 12 chiffres.');
   }
   const result = await postPhonePin('/api/auth/phone-pin/login', { phoneE164, pin });
