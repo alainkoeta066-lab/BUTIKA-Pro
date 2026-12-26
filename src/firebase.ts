@@ -385,7 +385,7 @@ if (typeof window !== 'undefined') {
     if (!isFirestoreServiceAvailable()) void attemptFirestoreRecovery();
   });
 }
-if (typeof document !== 'undefined') {
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && !isFirestoreServiceAvailable()) {
       void attemptFirestoreRecovery();
