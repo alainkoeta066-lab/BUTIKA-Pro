@@ -20,7 +20,7 @@ type Ref = {
 
 function createFakeFirestore(): Firestore {
   const docs = new Map<string, DocValue>();
-  const snapshot = (ref: Omit<Ref, 'get'>) => {
+  const snapshot = (ref: { collection: string; id: string; path: string }) => {
     const value = docs.get(ref.path);
     return {
       exists: Boolean(value),
