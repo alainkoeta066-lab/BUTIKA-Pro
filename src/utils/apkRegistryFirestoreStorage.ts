@@ -4,6 +4,7 @@ import type {
   ApkRegistryStorage,
   ApkShopRecord,
 } from './apkRegistryServer.ts';
+import type { BoutiqueRemoteOverride, GlobalRemoteConfig } from '../types/boutika.ts';
 
 /**
  * Durable multi-instance store for APK shop enrollment.
@@ -60,6 +61,16 @@ export function createFirestoreApkRegistryStorage(db: Firestore): ApkRegistrySto
       const safeLimit = Math.min(500, Math.max(1, Math.floor(limit)));
       const snap = await auditLogs.orderBy('createdAt', 'desc').limit(safeLimit).get();
       return snap.docs.map((doc) => doc.data() as ApkAuditLogEntry);
+    },
+
+    async loadGlobalRemoteConfig(): Promise<GlobalRemoteConfig | null> {
+      const snap = await db.collection('remoteConfig').doc('global').get();
+      return snap.exists ? (snap.data() as GlobalRemoteConfig) : null;
+    },
+
+    async loadBoutiqueRemoteOverride(boutiqueId: string): Promise<BoutiqueRemoteOverride | null> {
+      const snap = await db.collection('boutiqueOverrides').doc(boutiqueId).get();
+      return snap.exists ? (snap.data() as BoutiqueRemoteOverride) : null;
     },
   };
 }
