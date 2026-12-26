@@ -27,7 +27,7 @@ Le compte de service Cloud Run doit avoir accès à Firestore (rôle `roles/data
 
 1. Lancer le workflow manuel avec `confirm_deploy=yes`.
 2. Copier l'URL Cloud Run affichée dans les logs.
-3. Créer/modifier la variable GitHub Actions `VITE_API_BASE_URL) avec cette URL.
+3. Créer/modifier la variable GitHub Actions `VITE_API_BASE_URL` avec cette URL.
 4. Relancer le build Android pour intégrer l'adresse du serveur dans l'APK.
 5. Vérifier `/api/health`, l'inscription d'une boutique de test, l'approbation de 48 heures et la réception d'une commande distante.
 
