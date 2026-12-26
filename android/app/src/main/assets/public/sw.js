@@ -91,7 +91,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "0f780a59614ecb5c9203d4680e164b22"
   }, {
     "url": "index.html",
-    "revision": "4a49a95ee8a343d1bd9a1f4387f280d8"
+    "revision": "2109174e5b7af1efb8f44de28c127073"
   }, {
     "url": "icon.svg",
     "revision": "dffd2058c66b5ee2dd57e1dd6d8fafce"
@@ -159,10 +159,10 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/lucide-vendor-BgA01BZH.js",
     "revision": null
   }, {
-    "url": "assets/index-DWuI7ltW.css",
+    "url": "assets/index-i_gAEFxQ.css",
     "revision": null
   }, {
-    "url": "assets/index-5feekOgR.js",
+    "url": "assets/index-DUcZoYab.js",
     "revision": null
   }, {
     "url": "assets/firebase-core-BO7CQlDL.js",
@@ -180,34 +180,34 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/aiQuotas-DW0PFokP.js",
     "revision": null
   }, {
-    "url": "assets/StockManagementView-BU4vjs24.js",
+    "url": "assets/StockManagementView-DemHzxD_.js",
     "revision": null
   }, {
-    "url": "assets/ReportsSettingsSubViews-Blrxl1lq.js",
+    "url": "assets/ReportsSettingsSubViews-D9JuJtv9.js",
     "revision": null
   }, {
-    "url": "assets/OrdersClientsExpensesViews-Cx523XRx.js",
+    "url": "assets/OrdersClientsExpensesViews-DgJjy9e9.js",
     "revision": null
   }, {
-    "url": "assets/MerchantShell-BwKdls78.js",
+    "url": "assets/MerchantShell-CjUEfEw1.js",
     "revision": null
   }, {
-    "url": "assets/HelpSupportView-DR9Qr-LC.js",
+    "url": "assets/HelpSupportView-BjiNz7Ps.js",
     "revision": null
   }, {
-    "url": "assets/BoutikaSalesView-s550EpFu.js",
+    "url": "assets/BoutikaSalesView-DXqYnMid.js",
     "revision": null
   }, {
-    "url": "assets/BoutikaProductsView-D3gIUi9n.js",
+    "url": "assets/BoutikaProductsView-B0htsgz3.js",
     "revision": null
   }, {
-    "url": "assets/AssistantAiView-94t0BCNO.js",
+    "url": "assets/AssistantAiView-B1G4-ej1.js",
     "revision": null
   }, {
-    "url": "assets/App-C7yMVXjY.js",
+    "url": "assets/App-BzhT-8gS.js",
     "revision": null
   }, {
-    "url": "assets/AdminConsoleView-C3T7cuvk.js",
+    "url": "assets/AdminConsoleView-BkKly5sc.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",

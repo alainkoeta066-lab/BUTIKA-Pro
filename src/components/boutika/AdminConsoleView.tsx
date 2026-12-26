@@ -1446,7 +1446,9 @@ export const AdminConsoleView: React.FC<Props> = ({
                   key={item.id}
                   type="button"
                   onClick={() => setTab(item.id)}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-2 transition-colors border"
+                  title={item.label}
+                  aria-label={item.label}
+                  className="group relative min-h-[42px] px-3 py-2 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center justify-center transition-all border"
                   style={
                     active
                       ? {
@@ -1455,20 +1457,24 @@ export const AdminConsoleView: React.FC<Props> = ({
                           borderColor: '#087E83',
                         }
                       : {
-                          backgroundColor: 'transparent',
+                          backgroundColor: '#17324D',
                           color: '#D5E1EC',
-                          borderColor: 'transparent',
+                          borderColor: '#25476B',
                         }
                   }
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <div className="flex items-center gap-1.5">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="max-w-0 overflow-hidden whitespace-nowrap group-hover:max-w-xs group-focus:max-w-xs transition-all duration-200 ease-in-out opacity-0 group-hover:opacity-100 group-focus:opacity-100">
+                      {item.label}
+                    </span>
+                  </div>
                   {badgeCount > 0 && (
                     <span
-                      className="px-1.5 py-0.5 text-xs font-mono font-bold rounded"
+                      className="absolute -top-1 -right-1 px-1.5 py-0.2 text-[10px] font-mono font-bold rounded-full"
                       style={
                         active
-                          ? { backgroundColor: '#102438', color: '#7FD4D7' }
+                          ? { backgroundColor: '#102438', color: '#7FD4D7', border: '1px solid #7FD4D7' }
                           : { backgroundColor: '#C34242', color: '#FFFFFF' }
                       }
                     >

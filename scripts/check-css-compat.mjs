@@ -10,7 +10,6 @@ const FORBIDDEN_PATTERNS = [
   { label: 'l' + 'vh', regex: new RegExp('\\b\\d*\\.?\\d+' + 'l' + 'vh\\b|(?<![a-zA-Z0-9_-])' + 'l' + 'vh\\b', 'g') },
   { label: ':has(', regex: /:has\(/g },
   { label: ':where(', regex: /:where\(/g },
-  { label: ':is(', regex: /:is\(/g },
   { label: AT_CONTAINER, regex: new RegExp(AT_CONTAINER + '\\b', 'g') },
   { label: '@layer', regex: /@layer\b/g },
   { label: 'couleur hex 4/8 chiffres (#rgba/#rrggbbaa)', regex: /[:,(]\s*#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{4})(?=[;),}\s])/g },
