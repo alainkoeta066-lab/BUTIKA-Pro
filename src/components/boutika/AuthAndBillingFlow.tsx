@@ -53,7 +53,7 @@ import {
   type PendingGoogleAuthDraft,
 } from '../../utils/googleAuthDraft';
 import { LOCAL_MODE_BACKUP_REMINDER } from '../../services/nativeGoogleAuth';
-import { confirmMerchantPhoneOtpAndSetPin, loginMerchantWithPhonePin, requestMerchantPhoneOtp, resetMerchantPhoneAuthFlow } from '../../services/merchantPhoneAuth';
+import { confirmMerchantPhoneOtpAndSetPin, formatMerchantPhoneAuthError, loginMerchantWithPhonePin, requestMerchantPhoneOtp, resetMerchantPhoneAuthFlow } from '../../services/merchantPhoneAuth';
 
 export {
   clearPendingGoogleAuthDraft,
@@ -244,7 +244,13 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     clearFeedback();
     try {
       const ok = await onSignInGoogle();
-      if (ok) setAuthSuccess('Compte Google vérifié. Vous pouvez maintenant enregistrer votre boutique en ligne.');
+      if (ok) {
+        setAuthSuccess('Compte Google vérifié. Vous pouvez maintenant compléter les informations de votre boutique.');
+      } else {
+        setAuthError('La connexion Google n’a pas été confirmée. Consultez le message de diagnostic ci-dessus, vérifiez Internet et réessayez.');
+      }
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'La connexion Google a échoué. Réessayez.');
     } finally {
       setGoogleSignInBusy(false);
     }
@@ -262,7 +268,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       setPhoneOtpRequested(true);
       setAuthSuccess('Code SMS envoyé. Saisissez-le pour vérifier votre numéro.');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Impossible d’envoyer le code SMS.');
+      setAuthError(formatMerchantPhoneAuthError(err));
     } finally {
       setPhoneAuthBusy(false);
     }
@@ -284,7 +290,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       setPhonePinConfirm('');
       setAuthSuccess('Numéro vérifié et PIN sécurisé. Vous pouvez terminer votre inscription.');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'La vérification SMS a échoué.');
+      setAuthError(formatMerchantPhoneAuthError(err));
     } finally {
       setPhoneAuthBusy(false);
     }
@@ -806,7 +812,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   </p>
                 ) : (
                   <>
-                    <p className="text-[11px] text-[#5A6B7C]">Un code SMS Firebase confirme que vous possédez ce numéro. Le PIN est ensuite haché côté serveur ; il n’est jamais stocké en clair.</p>
+                    <p className="text-[11px] text-[#5A6B7C]">Un code SMS Firebase confirme que vous possédez ce numéro. Le PIN est ensuite haché côté serveur ; il n’est jamais stocké en clair. La connexion Google confirme automatiquement l’adresse Google ; aucun code e-mail séparé n’est envoyé dans ce parcours.</p>
                     {!phoneOtpRequested ? (
                       <button type="button" onClick={() => void handleRequestPhoneOtp()} disabled={phoneAuthBusy || phoneRaw.trim().length < 6}
                         className="w-full min-h-[44px] rounded-xl border border-[#1D5CA4] bg-white text-xs font-semibold text-[#1D5CA4] disabled:opacity-50">
