@@ -930,6 +930,7 @@ export default function App() {
   } | null>(null);
   const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
   const [apkSyncChecking, setApkSyncChecking] = useState(false);
+  const [apkSyncError, setApkSyncError] = useState<string | null>(null);
   const ackedApkCommandIdsRef = useRef<Set<string>>(new Set());
   const clearOwnerPhotoPendingRef = useRef(false);
   const apkSyncPayloadRef = useRef<{
@@ -2315,14 +2316,17 @@ export default function App() {
   // (visibilité temps réel dans la Console Admin, validation d'abonnement, suspension/révocation non destructive).
   useEffect(() => {
     if (!localDbReady || isCloudMerchantActive || surface !== 'merchant') {
+      setApkSyncError(null);
       return;
     }
     const boutiqueId = activeBoutique.id;
     if (!boutiqueId || boutiqueId === 'BTK-VIERGE') {
       setApkEnforcement(null);
+      setApkSyncError(null);
       return;
     }
     if (!isOnline) {
+      setApkSyncError('Connexion Internet indisponible : la synchronisation avec la Console Admin reprendra automatiquement dès le retour du réseau.');
       return;
     }
 
@@ -2338,7 +2342,12 @@ export default function App() {
           ownerPhotoDataUrl: activeOwnerProfile.photoDataUrl || undefined,
           clearOwnerPhoto: shouldClearPhoto,
         });
-        if (cancelled || !result.ok) return;
+        if (cancelled) return;
+        if (!result.ok) {
+          setApkSyncError(result.error || 'Échec de synchronisation avec le serveur central.');
+          return;
+        }
+        setApkSyncError(null);
         if (shouldClearPhoto) {
           clearOwnerPhotoPendingRef.current = false;
         }
@@ -5343,6 +5352,31 @@ export default function App() {
                   {localAccount ? 'Se déconnecter' : 'Retour à l’accueil'}
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+      {surface === 'merchant' &&
+        !isCloudMerchantActive &&
+        !apkEnforcement &&
+        apkSyncError &&
+        !isShopLockActive(shopLock) &&
+        authReady &&
+        localDbReady && (
+          <div className="mx-auto w-full max-w-5xl px-4 pt-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-[#9A6B24] bg-[#FFF7E8] px-4 py-3 text-[#6B4514]">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">Synchronisation Console Admin en attente</p>
+                <p className="text-xs mt-1 break-words">{apkSyncError}</p>
+              </div>
+              <button
+                type="button"
+                disabled={apkSyncChecking || !isOnline}
+                onClick={() => setApkSyncRetryNonce((n) => n + 1)}
+                className="min-h-[40px] shrink-0 rounded-lg bg-[#8A5A16] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+              >
+                {apkSyncChecking ? 'Vérification...' : 'Réessayer'}
+              </button>
             </div>
           </div>
         )}
