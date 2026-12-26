@@ -14,6 +14,7 @@ import {
 import type { SubscriptionPlan } from '../../types/boutika';
 import {
   fetchAdminApkShops,
+  sendAdminApkCommand,
   toggleAdminApkDeviceRevocation,
   updateAdminApkShopStatus,
   validateAdminApkSubscription,
@@ -120,6 +121,7 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
     | { kind: 'status'; shop: ApkShopAdminView; targetStatus: ApkShopAccountStatus }
     | { kind: 'subscription'; shop: ApkShopAdminView; decision: 'approve' | 'reject' | 'approve_trial' }
     | { kind: 'device'; shop: ApkShopAdminView; deviceId: string; revoked: boolean }
+    | { kind: 'command'; shop: ApkShopAdminView | null; commandType: 'announcement' | 'refresh_config' }
     | null
   >(null);
   const [actionReason, setActionReason] = useState('');
@@ -217,6 +219,24 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
               ? `Abonnement de « ${res.shop.shopName} » validé jusqu’au ${res.shop.subscriptionExpirationDate.slice(0, 10)}.`
               : `Demande d’abonnement de « ${res.shop.shopName} » refusée.`,
         );
+      } else if (pendingAction.kind === 'command') {
+        const res = await sendAdminApkCommand({
+          adminSessionToken,
+          scope: pendingAction.shop ? 'boutique' : 'all',
+          boutiqueId: pendingAction.shop?.boutiqueId,
+          type: pendingAction.commandType,
+          message: actionReason.trim(),
+        });
+        if (!res.ok) {
+          if (isAdminSessionInvalidCode(res.code)) onSessionInvalidated?.(res.error);
+          setError(res.error);
+          return;
+        }
+        setNotice(
+          pendingAction.commandType === 'announcement'
+            ? `Message envoyé à ${res.queuedCount} boutique(s) APK.`
+            : `Actualisation de configuration demandée pour ${res.queuedCount} boutique(s) APK.`,
+        );
       } else if (pendingAction.kind === 'device') {
         const res = await toggleAdminApkDeviceRevocation({
           adminSessionToken,
@@ -254,15 +274,37 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
             Registre central temps réel des boutiques téléphone + PIN synchronisées depuis l’APK Android.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void loadShops()}
-          disabled={loading}
-          className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#2D557C] bg-[#17324D] hover:bg-[#1E4062] text-xs font-semibold text-white inline-flex items-center gap-2 disabled:opacity-60"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Actualiser
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setActionReason('');
+              setPendingAction({ kind: 'command', shop: null, commandType: 'announcement' });
+            }}
+            className="min-h-[40px] px-3 py-2 rounded-xl bg-[#087E83] hover:bg-[#0A9399] text-xs font-semibold text-white"
+          >
+            Message à toutes les boutiques
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActionReason('');
+              setPendingAction({ kind: 'command', shop: null, commandType: 'refresh_config' });
+            }}
+            className="min-h-[40px] px-3 py-2 rounded-xl border border-[#2D557C] bg-[#17324D] hover:bg-[#1E4062] text-xs font-semibold text-white"
+          >
+            Actualiser la configuration
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadShops()}
+            disabled={loading}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#2D557C] bg-[#17324D] hover:bg-[#1E4062] text-xs font-semibold text-white inline-flex items-center gap-2 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            Actualiser
+          </button>
+        </div>
       </div>
 
       {/* Statistiques réelles issues du serveur */}
@@ -514,6 +556,26 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionReason('');
+                    setPendingAction({ kind: 'command', shop: selectedShop, commandType: 'announcement' });
+                  }}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#087E83] text-xs font-semibold text-white"
+                >
+                  Envoyer un message
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionReason('');
+                    setPendingAction({ kind: 'command', shop: selectedShop, commandType: 'refresh_config' });
+                  }}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#2D557C] text-xs font-semibold text-[#D5E1EC]"
+                >
+                  Actualiser la configuration
+                </button>
                 {selectedShop.status !== 'actif' && (
                   <button
                     type="button"
@@ -647,10 +709,14 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                 (pendingAction.revoked
                   ? 'Confirmer la révocation de l’appareil'
                   : 'Confirmer la restauration de l’appareil')}
+              {pendingAction.kind === 'command' &&
+                (pendingAction.commandType === 'announcement'
+                  ? 'Envoyer un message à distance'
+                  : 'Demander une actualisation de configuration')}
             </h3>
             <p className="text-xs text-[#B7C9DA]">
-              Boutique : <strong className="text-white">{pendingAction.shop.shopName}</strong> (
-              {pendingAction.shop.boutiqueId})
+              Cible : <strong className="text-white">{pendingAction.kind === 'command' && !pendingAction.shop ? 'Toutes les boutiques APK' : pendingAction.shop?.shopName}</strong>
+              {pendingAction.shop && <> ({pendingAction.shop.boutiqueId})</>}
             </p>
 
             {pendingAction.kind === 'subscription' && pendingAction.decision === 'approve_trial' && (
@@ -688,28 +754,26 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
               </div>
             )}
 
-            <label className="block text-xs text-[#C6DAEE] space-y-1">
-              <span>
-                Motif / note{' '}
-                {pendingAction.kind === 'status' &&
-                (pendingAction.targetStatus === 'suspendu' ||
-                  pendingAction.targetStatus === 'bloque')
-                  ? '(obligatoire)'
-                  : '(optionnel)'}
-              </span>
-              <textarea
-                rows={3}
-                value={actionReason}
-                onChange={(e) => setActionReason(e.target.value)}
-                required={
-                  pendingAction.kind === 'status' &&
-                  (pendingAction.targetStatus === 'suspendu' ||
-                    pendingAction.targetStatus === 'bloque')
-                }
-                placeholder="Ex. Paiement Orange Money vérifié / Retard de paiement / Compte compromis..."
-                className="w-full p-2.5 rounded-lg border border-[#25476B] bg-[#102438] text-white placeholder-[#7D99B4]"
-              />
-            </label>
+            {!(pendingAction.kind === 'command' && pendingAction.commandType === 'refresh_config') && (
+              <label className="block text-xs text-[#C6DAEE] space-y-1">
+                <span>
+                  {pendingAction.kind === 'command' ? 'Message à transmettre' : 'Motif / note'}{' '}
+                  {pendingAction.kind === 'command' && pendingAction.commandType === 'announcement' ? '(obligatoire)' : pendingAction.kind === 'status' && (pendingAction.targetStatus === 'suspendu' || pendingAction.targetStatus === 'bloque') ? '(obligatoire)' : '(optionnel)'}
+                </span>
+                <textarea
+                  rows={3}
+                  value={actionReason}
+                  onChange={(e) => setActionReason(e.target.value)}
+                  required={
+                    (pendingAction.kind === 'command' && pendingAction.commandType === 'announcement') ||
+                    (pendingAction.kind === 'status' &&
+                      (pendingAction.targetStatus === 'suspendu' || pendingAction.targetStatus === 'bloque'))
+                  }
+                  placeholder={pendingAction.kind === 'command' ? 'Message destiné au commerçant...' : 'Ex. Paiement vérifié / Retard de paiement / Compte compromis...'}
+                  className="w-full p-2.5 rounded-lg border border-[#25476B] bg-[#102438] text-white placeholder-[#7D99B4]"
+                />
+              </label>
+            )}
 
             <div className="flex justify-end gap-2">
               <button
