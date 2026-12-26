@@ -475,8 +475,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     store: merchantPhonePinStore ?? {
       getCredential: async () => null,
       saveCredential: async () => { throw new Error('PHONE_PIN_STORE_UNAVAILABLE'); },
-      getAttempt: async () => ({ failedAttempts: 0, lockedUntilMs: 0 }),
-      recordFailure: async () => ({ failedAttempts: 0, lockedUntilMs: 0 }),
+      consumeAttempt: async () => ({ failedAttempts: 0, lockedUntilMs: 0, allowed: false }),
       resetAttempt: async () => undefined,
     },
     pepper: merchantPhonePinStore ? (process.env.MERCHANT_PIN_PEPPER?.trim() ?? '') : '',
