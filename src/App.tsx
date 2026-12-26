@@ -957,6 +957,17 @@ export default function App() {
   const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
   const [cloudFallbackNotice, setCloudFallbackNotice] = useState<string | null>(null);
   const [merchantCloud, setMerchantCloud] = useState<MerchantCloudState>(emptyMerchantCloudState);
+  const pendingCloudRegistryEnrollmentRef = useRef<{
+    ownerUid: string;
+    boutique: BoutiqueProfile;
+    subscription: {
+      planId: PlanId;
+      status: 'En attente de paiement';
+      startDate: string;
+      expirationDate: string;
+      autoRenew: false;
+    };
+  } | null>(null);
   const [lastCloudSyncedAt, setLastCloudSyncedAt] = useState<string | null>(null);
   const [adminCloud, setAdminCloud] = useState<AdminCloudState>(emptyAdminCloudState);
   const [adminRefreshNonce, setAdminRefreshNonce] = useState(0);
@@ -3550,45 +3561,55 @@ export default function App() {
     }
 
     try {
-      const boutiqueId = await createCloudBoutique({
-        user: authenticatedUser,
-        boutiqueInput: {
-          name: params.boutique.name,
-          logoPreset: params.boutique.logoPreset,
-          ownerName: params.boutique.ownerName,
-          phone: params.boutique.phone,
-          city: params.boutique.city,
-          address: params.boutique.address || '',
-          openingHours: params.boutique.openingHours || '08h00 - 20h00',
-          category: params.boutique.category || 'Commerce général',
-          acceptedPayments: params.boutique.acceptedPayments,
-          currency: params.boutique.currency || 'F CFA',
-        },
-        plan,
-        provider: params.provider,
-        startDate: start,
-        expirationDate: exp,
-      });
-      const cloudBoutique: BoutiqueProfile = {
-        ...params.boutique,
-        id: boutiqueId,
-        accountMode: params.boutique.accountMode ?? (authenticatedUser.emailVerified ? 'google' : 'phone'),
-        createdAt: params.boutique.createdAt || start,
-      };
-      const registryResult = await syncLocalShopWithServer({
-        boutique: cloudBoutique,
-        subscription: {
-          planId: plan.id,
-          status: 'En attente de paiement',
+      let pendingEnrollment = pendingCloudRegistryEnrollmentRef.current;
+      if (!pendingEnrollment || pendingEnrollment.ownerUid !== authenticatedUser.uid) {
+        const boutiqueId = await createCloudBoutique({
+          user: authenticatedUser,
+          boutiqueInput: {
+            name: params.boutique.name,
+            logoPreset: params.boutique.logoPreset,
+            ownerName: params.boutique.ownerName,
+            phone: params.boutique.phone,
+            city: params.boutique.city,
+            address: params.boutique.address || '',
+            openingHours: params.boutique.openingHours || '08h00 - 20h00',
+            category: params.boutique.category || 'Commerce général',
+            acceptedPayments: params.boutique.acceptedPayments,
+            currency: params.boutique.currency || 'F CFA',
+          },
+          plan,
+          provider: params.provider,
           startDate: start,
           expirationDate: exp,
-          autoRenew: false,
-        },
+        });
+        const cloudBoutique: BoutiqueProfile = {
+          ...params.boutique,
+          id: boutiqueId,
+          accountMode: params.boutique.accountMode ?? (authenticatedUser.emailVerified ? 'google' : 'phone'),
+          createdAt: params.boutique.createdAt || start,
+        };
+        pendingEnrollment = {
+          ownerUid: authenticatedUser.uid,
+          boutique: cloudBoutique,
+          subscription: {
+            planId: plan.id,
+            status: 'En attente de paiement',
+            startDate: start,
+            expirationDate: exp,
+            autoRenew: false,
+          },
+        };
+        pendingCloudRegistryEnrollmentRef.current = pendingEnrollment;
+      }
+      const registryResult = await syncLocalShopWithServer({
+        boutique: pendingEnrollment.boutique,
+        subscription: pendingEnrollment.subscription,
       });
       if (!registryResult.ok) {
-        setCloudAuthError('La boutique Cloud est créée mais son appareil n’a pas encore été enregistré dans le registre central : ' + registryResult.error + '. Réessayez avec Internet ; aucune inscription locale de remplacement n’a été créée.');
+        setCloudAuthError('La boutique Cloud est créée mais son appareil n’a pas encore été enregistré dans le registre central : ' + registryResult.error + '. Réessayez avec Internet ; la même boutique sera réutilisée, aucun doublon local ou Cloud ne sera créé.');
         return;
       }
+      pendingCloudRegistryEnrollmentRef.current = null;
       setCloudAuthError(null);
       setCloudFallbackNotice(null);
       setMerchantCloud((current) => ({ ...current, loading: true, error: null }));
