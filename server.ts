@@ -733,6 +733,13 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     },
   );
 
+  app.post('/api/admin/apk/commands', async (req: Request, res: Response) => {
+    await apkRegistry.handleAdminQueueCommand(
+      { headers: req.headers, body: req.body },
+      makeExpressAdapter(res),
+    );
+  });
+
   app.get('/api/admin/apk/audit-logs', async (req: Request, res: Response) => {
     await apkRegistry.handleAdminGetAuditLogs(
       { headers: req.headers, body: {} },
