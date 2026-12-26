@@ -932,6 +932,7 @@ export default function App() {
   const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
   const [apkSyncChecking, setApkSyncChecking] = useState(false);
   const ackedApkCommandIdsRef = useRef<Set<string>>(new Set());
+  const lastApkRemoteConfigVersionRef = useRef<number | null>(null);
   const clearOwnerPhotoPendingRef = useRef(false);
   const apkSyncPayloadRef = useRef<{
     boutique: BoutiqueProfile;
@@ -2361,6 +2362,21 @@ export default function App() {
         }
 
         const { sync } = result;
+        if (sync.remoteConfig) {
+          setGlobalRemoteConfig(sync.remoteConfig);
+          setBoutiqueRemoteOverride(sync.boutiqueOverride);
+          if (
+            sync.remoteConfig.announcementActive &&
+            lastApkRemoteConfigVersionRef.current !== sync.remoteConfig.configVersion
+          ) {
+            setRemoteAnnouncementBanner({
+              title: sync.remoteConfig.announcementTitle || 'Information de BOUTIKA-Pro',
+              message: sync.remoteConfig.announcementMessage || sync.remoteConfig.welcomeMessage,
+              severity: sync.remoteConfig.announcementSeverity || 'info',
+            });
+          }
+          lastApkRemoteConfigVersionRef.current = sync.remoteConfig.configVersion;
+        }
         if (sync.deviceRevoked) {
           setApkEnforcement({
             status: 'device_revoked',
@@ -2412,6 +2428,15 @@ export default function App() {
 
         for (const cmd of sync.commands) {
           if (ackedApkCommandIdsRef.current.has(cmd.commandId)) continue;
+          if (cmd.type === 'announcement' && cmd.message.trim()) {
+            setRemoteAnnouncementBanner({
+              title: 'Message de l’administration',
+              message: cmd.message,
+              severity: 'info',
+            });
+          }
+          // refresh_config utilise la configuration Firestore jointe à cette réponse de synchronisation.
+          // Les commandes de suspension/révocation/abonnement sont déjà appliquées ci-dessus via l'état serveur.
           ackedApkCommandIdsRef.current.add(cmd.commandId);
           void ackApkCommand({ boutiqueId: sync.boutiqueId, commandId: cmd.commandId }).then(
             (ok) => {
