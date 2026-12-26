@@ -70,6 +70,7 @@ interface Props {
   plans: SubscriptionPlan[];
   initialBoutique: BoutiqueProfile;
   cloudUserEmail?: string | null;
+  cloudPhonePinVerified?: boolean;
   cloudUserName?: string | null;
   hasCloudBoutique?: boolean;
   cloudBoutiqueLoading?: boolean;
@@ -128,6 +129,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   plans,
   initialBoutique,
   cloudUserEmail,
+  cloudPhonePinVerified = false,
   cloudAuthBusy = false,
   cloudAuthError,
   onSignInGoogle,
@@ -353,7 +355,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       setAuthError(phoneCheck.error);
       return;
     }
-    if (!cloudUserEmail && !phoneAuthVerified) {
+    if (!cloudUserEmail && !phoneAuthVerified && !cloudPhonePinVerified) {
       setAuthError('Connectez-vous avec Google ou vérifiez votre numéro par SMS puis définissez un PIN. La création locale autonome est désactivée.');
       return;
     }
@@ -382,7 +384,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
         category: category.trim(),
         currency: 'F CFA',
         logoPreset,
-        accountMode: phoneAuthVerified ? 'phone' : 'google',
+        accountMode: phoneAuthVerified || cloudPhonePinVerified ? 'phone' : 'google',
         createdAt: new Date().toISOString(),
       };
       await onCompleteOnboarding({
