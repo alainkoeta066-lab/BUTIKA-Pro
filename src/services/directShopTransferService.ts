@@ -1,4 +1,4 @@
-import type { LocalMerchantAccount } from '../types/boutika';
+import type { AccountMode, LocalMerchantAccount } from '../types/boutika';
 import {
   buildQrDiscoveryPayload,
   checkAvailableStorageForTransfer,
@@ -50,7 +50,7 @@ export interface TransferableShopSummary {
   ownerName: string;
   city: string;
   phone: string;
-  accountMode: 'local' | 'google';
+  accountMode: AccountMode;
   productsCount: number;
   salesCount: number;
   clientsCount: number;
