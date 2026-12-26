@@ -34,12 +34,12 @@ if (projectAlias.projects?.default !== appConfig.projectId) {
 
 const rules = fs.readFileSync(path.join(root, target.rules), 'utf8');
 const requiredContracts = [
-  [/rules_version\\s*=\\s*'2'/, 'Rules version 2'],
-  [/function\\s+isVerifiedSignedIn/, 'authentification vérifiée'],
-  [/request\\.auth\\.token\\.pinVerified\\s*==\\s*true/, 'claim serveur pinVerified'],
-  [/function\\s+isActiveBoutiqueOwner/, 'contrôle d’accès boutique active'],
-  [/subscriptionStatus\\s*==\\s*'Actif'/, 'abonnement actif obligatoire'],
-  [/accessStatus\\s+in\\s+\\['ESSAI_ACTIF',\\s*'ABONNEMENT_ACTIF'\\]/, 'état d’accès approuvé obligatoire'],
+  [/rules_version\s*=\s*'2'/, 'Rules version 2'],
+  [/function\s+isVerifiedSignedIn/, 'authentification vérifiée'],
+  [/request\.auth\.token\.pinVerified\s*==\s*true/, 'claim serveur pinVerified'],
+  [/function\s+isActiveBoutiqueOwner/, 'contrôle d’accès boutique active'],
+  [/subscriptionStatus\s*==\s*'Actif'/, 'abonnement actif obligatoire'],
+  [/accessStatus\s+in\s+\['ESSAI_ACTIF',\s*'ABONNEMENT_ACTIF'\]/, 'état d’accès approuvé obligatoire'],
 ];
 for (const [pattern, label] of requiredContracts) {
   if (!pattern.test(rules)) fail(`Contrat Firestore manquant : ${label}.`);
