@@ -1,5 +1,6 @@
 import { slugifyBoutique } from '../data/boutikaSeed';
 import type {
+  AccountMode,
   BoutiqueProfile,
   LocalMerchantAccount,
   LocalSessionRecord,
@@ -670,7 +671,7 @@ export interface LegacyShopSummary {
   ownerName: string;
   city: string;
   phone: string;
-  accountMode: 'local' | 'google';
+  accountMode: AccountMode;
   hasProductsCount: number;
   hasSalesCount: number;
   updatedAt: string;
