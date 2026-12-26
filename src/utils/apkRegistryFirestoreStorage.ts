@@ -5,6 +5,7 @@ import type {
   ApkShopRecord,
 } from './apkRegistryServer.ts';
 import type { BoutiqueRemoteOverride, GlobalRemoteConfig } from '../types/boutika.ts';
+import type { AdminPasscodeStorage, PersistedPasscodeRecord } from './adminSecurityServer.ts';
 
 /**
  * Durable multi-instance store for APK shop enrollment.
@@ -95,6 +96,34 @@ export function createFirestoreApkRegistryStorage(db: Firestore): ApkRegistrySto
         boutiqueId: typeof data.boutiqueId === 'string' ? data.boutiqueId : boutiqueId,
         updatedAt: timestampToIso(data.updatedAt),
       } as BoutiqueRemoteOverride;
+    },
+  };
+}
+
+/** Stores only the salted scrypt hash; the master passcode itself is never written to Firestore. */
+export function createFirestoreAdminPasscodeStorage(db: Firestore): AdminPasscodeStorage {
+  const ref = db.collection('adminSecurity').doc('masterPasscode');
+  return {
+    async load(): Promise<PersistedPasscodeRecord | null> {
+      const snap = await ref.get();
+      if (!snap.exists) return null;
+      const data = snap.data() as Record<string, unknown>;
+      if (
+        typeof data.salt !== 'string' ||
+        data.salt.length < 16 ||
+        typeof data.hash !== 'string' ||
+        data.hash.length < 64
+      ) {
+        return null;
+      }
+      return {
+        salt: data.salt,
+        hash: data.hash,
+        updatedAt: timestampToIso(data.updatedAt),
+      };
+    },
+    async save(record: PersistedPasscodeRecord): Promise<void> {
+      await ref.set(record);
     },
   };
 }
