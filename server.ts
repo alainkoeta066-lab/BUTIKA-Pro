@@ -75,9 +75,12 @@ function getFirebaseAdminAuth(): Auth | null {
 }
 
 function getFirebaseAdminFirestore(): Firestore | null {
-  if (!getFirebaseAdminAuth()) return null;
+  const cfg = loadFirebaseAppletConfig();
+  if (!cfg || !getFirebaseAdminAuth()) return null;
   try {
-    return getFirestore(getApp());
+    return cfg.firestoreDatabaseId && cfg.firestoreDatabaseId !== '(default)'
+      ? getFirestore(getApp(), cfg.firestoreDatabaseId)
+      : getFirestore(getApp());
   } catch (err) {
     console.warn('[apk-registry] Firestore Admin indisponible:', err);
     return null;
