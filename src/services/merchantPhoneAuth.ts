@@ -14,6 +14,7 @@ let webConfirmation: ConfirmationResult | null = null;
 let webVerifier: RecaptchaVerifier | null = null;
 let nativeVerificationId: string | null = null;
 let nativePhoneAutoVerified = false;
+let nativePhoneAutoVerificationHandle: { remove: () => Promise<void> } | null = null;
 
 const NATIVE_PHONE_CODE_TIMEOUT_MS = 90_000;
 
@@ -93,6 +94,8 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
     }
     nativeVerificationId = null;
     nativePhoneAutoVerified = false;
+    await nativePhoneAutoVerificationHandle?.remove().catch(() => undefined);
+    nativePhoneAutoVerificationHandle = null;
     const handles: Array<{ remove: () => Promise<void> }> = [];
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     try {
@@ -113,11 +116,13 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
             })),
           );
           handles.push(failureHandle);
-          const completedHandle = await FirebaseAuthentication.addListener(
+          nativePhoneAutoVerificationHandle = await FirebaseAuthentication.addListener(
             'phoneVerificationCompleted',
-            () => resolve({ status: 'auto-verified' }),
+            () => {
+              nativePhoneAutoVerified = true;
+              resolve({ status: 'auto-verified' });
+            },
           );
-          handles.push(completedHandle);
           timeoutId = setTimeout(
             () => reject(Object.assign(new Error('Firebase n’a pas confirmé l’envoi du SMS dans le délai prévu.'), { code: 'auth/phone-code-timeout' })),
             NATIVE_PHONE_CODE_TIMEOUT_MS,
@@ -127,6 +132,10 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
       });
       nativePhoneAutoVerified = result.status === 'auto-verified';
       nativeVerificationId = result.verificationId ?? null;
+      if (result.status === 'auto-verified') {
+        await nativePhoneAutoVerificationHandle?.remove().catch(() => undefined);
+        nativePhoneAutoVerificationHandle = null;
+      }
       return result.status;
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
@@ -178,6 +187,8 @@ export async function confirmMerchantPhoneOtpAndSetPin(params: {
     idToken = tokenResult.token;
     nativeVerificationId = null;
     nativePhoneAutoVerified = false;
+    await nativePhoneAutoVerificationHandle?.remove().catch(() => undefined);
+    nativePhoneAutoVerificationHandle = null;
   } else {
     if (!webConfirmation) throw new Error('Demandez d’abord un code SMS.');
     if (!/^\d{6}$/.test(params.verificationCode)) {
@@ -211,6 +222,8 @@ export async function loginMerchantWithPhonePin(phoneE164: string, pin: string):
 export function resetMerchantPhoneAuthFlow(): void {
   nativeVerificationId = null;
   nativePhoneAutoVerified = false;
+  void nativePhoneAutoVerificationHandle?.remove().catch(() => undefined);
+  nativePhoneAutoVerificationHandle = null;
   webConfirmation = null;
   webVerifier?.clear();
   webVerifier = null;
