@@ -952,6 +952,7 @@ export default function App() {
   // Firebase Auth + Firestore Cloud State (étape vraie base connectée vers Console Admin)
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firebasePhonePinVerified, setFirebasePhonePinVerified] = useState(false);
   const [cloudAuthBusy, setCloudAuthBusy] = useState(false);
   const [cloudAuthError, setCloudAuthError] = useState<string | null>(null);
   const [cloudFallbackNotice, setCloudFallbackNotice] = useState<string | null>(null);
@@ -1298,6 +1299,7 @@ export default function App() {
 
     const resetToSignedOutLocalState = () => {
       setFirebaseUser(null);
+      setFirebasePhonePinVerified(false);
       setAuthReady(true);
       setMerchantCloud({ ...emptyMerchantCloudState(), loading: false });
       setLastCloudSyncedAt(null);
@@ -1331,6 +1333,7 @@ export default function App() {
         setFirebaseUser(user);
         setAuthReady(true);
         if (!user) {
+          setFirebasePhonePinVerified(false);
           setMerchantCloud(emptyMerchantCloudState());
           setLastCloudSyncedAt(null);
           setAdminCloud(emptyAdminCloudState());
@@ -1351,6 +1354,7 @@ export default function App() {
           phonePinVerified = false;
         }
         if (revision !== authStateRevision) return;
+        setFirebasePhonePinVerified(phonePinVerified);
 
         if (!user.emailVerified && !phonePinVerified) {
           setMerchantCloud({
@@ -5201,6 +5205,7 @@ export default function App() {
             plans={plans}
             initialBoutique={boutique}
             cloudUserEmail={firebaseUser?.emailVerified ? (firebaseUser.email ?? null) : null}
+            cloudPhonePinVerified={firebasePhonePinVerified}
             cloudUserName={firebaseUser?.emailVerified ? (firebaseUser.displayName ?? null) : null}
             hasCloudBoutique={Boolean(merchantCloud.boutique)}
             cloudBoutiqueLoading={firebaseUser !== null && merchantCloud.loading}
