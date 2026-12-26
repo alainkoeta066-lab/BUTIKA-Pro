@@ -294,6 +294,28 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     const hb2Json = (await hb2StillOk.json()) as { sync: { status: string } };
     expect(hb2Json.sync.status).toBe('en_attente');
 
+    const noticeRes = await fetch(`${baseUrl}/api/admin/apk/commands`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ scope: 'all', type: 'announcement', message: 'Avis important.' }),
+    });
+    expect(noticeRes.status).toBe(200);
+    const noticeJson = (await noticeRes.json()) as { queuedCount: number };
+    expect(noticeJson.queuedCount).toBe(2);
+
+    const noticeHeartbeat = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    const noticeSync = (await noticeHeartbeat.json()) as {
+      sync: { commands: Array<{ type: string; message: string }> };
+    };
+    expect(noticeSync.sync.commands.some((cmd) => cmd.type === 'announcement' && cmd.message === 'Avis important.')).toBe(true);
+
     // Une nouvelle boutique ne reçoit l'essai qu'après validation explicite de l'admin.
     const trialApproval = await fetch(
       `${baseUrl}/api/admin/apk/shops/BTK-TEST-2/subscription`,
