@@ -541,13 +541,6 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const createdAt = cleanIso(body.createdAt, nowIso);
     const planIdRaw = cleanText(body.subscriptionPlanId, 40).toLowerCase();
     const planId = SAFE_PLAN_RE.test(planIdRaw) ? planIdRaw : 'decouverte';
-    const subStatusRaw = cleanText(body.subscriptionStatus, 40);
-    const subStatus = (
-      ALLOWED_SUB_STATUSES.has(subStatusRaw) ? subStatusRaw : 'En attente de paiement'
-    ) as ApkShopRecord['subscriptionStatus'];
-    const subStart = cleanIso(body.subscriptionStartDate, nowIso);
-    const subExp = cleanIso(body.subscriptionExpirationDate, nowIso);
-
     const existingShop = state.shops[boutiqueId];
     const providedToken = readBearerToken(req.headers);
 
