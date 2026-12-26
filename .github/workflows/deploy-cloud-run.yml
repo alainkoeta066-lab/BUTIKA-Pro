@@ -52,6 +52,16 @@ jobs:
       - name: Setup gcloud
         uses: google-github-actions/setup-gcloud@v2
 
+      - name: Déployer les règles Firestore de la base BOUTIKA
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          npx --yes firebase-tools@latest deploy \
+            --only firestore:ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d \
+            --project "$GCP_PROJECT_ID" \
+            --non-interactive
+
       - name: Validate deployment configuration
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
