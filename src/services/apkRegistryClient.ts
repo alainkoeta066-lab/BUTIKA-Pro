@@ -126,6 +126,10 @@ function isStoredCreds(u: unknown): u is StoredSyncCredentials {
   return typeof r.tokensByBoutique === 'object' && r.tokensByBoutique !== null;
 }
 
+export function hasStoredApkDeviceToken(boutiqueId: string): boolean {
+  return Boolean(getStoredDeviceToken(boutiqueId));
+}
+
 function getStoredDeviceToken(boutiqueId: string): string | null {
   const creds = safeLoad<StoredSyncCredentials>(SYNC_CREDS_KEY, isStoredCreds);
   const token = creds?.tokensByBoutique?.[boutiqueId];
