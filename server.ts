@@ -490,7 +490,8 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       ? createFirestoreApkRegistryStorage(adminFirestore)
       : undefined);
 
-  if (process.env.NODE_ENV === 'production' && !registryStorage) {
+  const isProductionRuntime = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
+  if (isProductionRuntime && !registryStorage) {
     throw new Error(
       'Démarrage refusé : le registre APK doit utiliser Firestore en production. Vérifiez firebase-applet-config.json et les identifiants du compte de service.',
     );
