@@ -152,6 +152,10 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
 
   useEffect(() => {
     void loadShops();
+    const refreshId = window.setInterval(() => {
+      void loadShops();
+    }, 30_000);
+    return () => window.clearInterval(refreshId);
   }, [loadShops]);
 
   const selectedShop = useMemo(
