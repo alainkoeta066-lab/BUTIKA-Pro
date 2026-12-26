@@ -259,6 +259,12 @@ export function classifyAuthFailureSource(code: string, message: string): AuthFa
   if (combined.includes('android-no-google-account')) {
     return 'android-no-account';
   }
+  if (combined.includes('native-plugin-missing')) {
+    return 'native-plugin-missing';
+  }
+  if (combined.includes('admin-console-web-only')) {
+    return 'admin-console-web-only';
+  }
   if (combined.includes('capacitor-native-oauth-unsupported')) {
     return 'native-plugin-missing';
   }
