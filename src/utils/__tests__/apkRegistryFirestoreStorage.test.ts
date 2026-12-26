@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Firestore } from 'firebase-admin/firestore';
-import { createFirestoreApkRegistryStorage } from '../apkRegistryFirestoreStorage.ts';
+import { createFirestoreAdminPasscodeStorage, createFirestoreApkRegistryStorage } from '../apkRegistryFirestoreStorage.ts';
 import type { ApkAuditLogEntry, ApkShopRecord } from '../apkRegistryServer.ts';
 
 type DocValue = Record<string, unknown>;
@@ -15,6 +15,7 @@ type Ref = {
   id: string;
   path: string;
   get: () => Promise<Snapshot>;
+  set: (value: DocValue) => Promise<void>;
 };
 
 function createFakeFirestore(): Firestore {
@@ -30,7 +31,13 @@ function createFakeFirestore(): Firestore {
   };
   const makeRef = (collection: string, id: string): Ref => {
     const base = { collection, id, path: `${collection}/${id}` };
-    return { ...base, get: async () => snapshot(base) };
+    return {
+      ...base,
+      get: async () => snapshot(base),
+      set: async (value: DocValue) => {
+        docs.set(base.path, value);
+      },
+    };
   };
   const collection = (name: string) => ({
     doc: (id: string) => makeRef(name, id),
@@ -148,6 +155,17 @@ describe('Firestore APK registry storage', () => {
     await storage.saveShop(updated);
     expect(updated.revision).toBe(2);
     expect((await storage.loadShop(updated.boutiqueId))?.shopName).toBe('Boutique mise à jour');
+  });
+
+  it('stores only the salted master-passcode hash in the admin security document', async () => {
+    const storage = createFirestoreAdminPasscodeStorage(createFakeFirestore());
+    const record = {
+      salt: '0123456789abcdef0123456789abcdef',
+      hash: 'a'.repeat(128),
+      updatedAt: '2026-12-26T10:00:00.000Z',
+    };
+    await storage.save(record);
+    expect(await storage.load()).toEqual(record);
   });
 
   it('reads global and per-shop remote configuration and normalizes Firestore timestamps', async () => {
