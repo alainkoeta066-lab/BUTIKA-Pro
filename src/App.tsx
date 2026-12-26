@@ -2312,6 +2312,22 @@ export default function App() {
     };
   }, [activeBoutique, activeSubscription]);
 
+  // Aucun compte local ancien/restauré ne peut ouvrir la boutique sans enrôlement central préalable.
+  // Une installation déjà autorisée conserve son fonctionnement hors ligne grâce à son jeton local.
+  useEffect(() => {
+    if (!localDbReady || surface !== 'merchant' || isCloudMerchantActive) return;
+    const boutiqueId = activeBoutique.id;
+    if (!boutiqueId || boutiqueId === 'BTK-VIERGE') return;
+    if (!hasStoredApkDeviceToken(boutiqueId)) {
+      setApkEnforcement({
+        status: 'en_attente',
+        reason: isOnline
+          ? 'Cette installation doit être enregistrée auprès du serveur central avant son utilisation.'
+          : 'Connexion Internet obligatoire pour enregistrer cette installation auprès de la console administrateur.',
+      });
+    }
+  }, [localDbReady, surface, isCloudMerchantActive, activeBoutique.id, isOnline]);
+
   // Synchronisation automatique des boutiques APK locales vers le registre serveur central
   // (visibilité temps réel dans la Console Admin, validation d'abonnement, suspension/révocation non destructive).
   useEffect(() => {
