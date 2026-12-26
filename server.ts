@@ -35,6 +35,7 @@ import {
   type ApkRegistryManagerOptions,
 } from './src/utils/apkRegistryServer.ts';
 import { createFirestoreApkRegistryStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
+import { createFirestoreAdminPasscodeStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -445,6 +446,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   }
 
   const firebaseCfg = loadFirebaseAppletConfig();
+  const adminFirestore = isProductionRuntime ? getFirebaseAdminFirestore() : null;
   const firestoreAdapter =
     firebaseCfg && !customOptions?.disableFirestoreRest
       ? createFirestoreRestAdapter({
@@ -461,6 +463,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     ownerUid: process.env.ADMIN_OWNER_UID,
     envPasscode: process.env.ADMIN_MASTER_PASSCODE,
     sessionSecret: process.env.ADMIN_SESSION_SECRET,
+    passcodeStorage: adminFirestore ? createFirestoreAdminPasscodeStorage(adminFirestore) : undefined,
     stateFilePath: path.resolve(import.meta.dirname, '.boutika-admin-security.json'),
     getRuntimeDiagnostics: () => ({
       firebaseConfigLoaded: Boolean(loadFirebaseAppletConfig()),
@@ -491,7 +494,6 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   });
 
   const registryOverrides = customOptions?.apkRegistryOptions ?? {};
-  const adminFirestore = isProductionRuntime ? getFirebaseAdminFirestore() : null;
   const registryStorage =
     registryOverrides.storage ??
     (!registryOverrides.stateFilePath && adminFirestore
