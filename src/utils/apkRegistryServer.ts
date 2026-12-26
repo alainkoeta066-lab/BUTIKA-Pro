@@ -1210,7 +1210,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       res.status(400).json({
         ok: false,
         code: 'INVALID_DECISION',
-        error: 'Décision invalide (approve ou reject).',
+        error: 'Décision invalide (approve, approve_trial ou reject).',
       });
       return;
     }
