@@ -28,20 +28,38 @@ export interface NativeGoogleSignInResult {
 
 export function hasCapacitorGoogleAuthBridge(): boolean {
   try {
-    return Capacitor.isNativePlatform();
+    return (
+      Capacitor.isNativePlatform() &&
+      Capacitor.isPluginAvailable('FirebaseAuthentication')
+    );
   } catch {
     return false;
   }
 }
 
-function createNativeGoogleUnavailableError(message: string): Error & { code: string } {
-  return Object.assign(new Error(message), { code: 'auth/native-google-unavailable' });
+function createNativeGoogleUnavailableError(
+  message: string,
+  code = 'auth/native-google-unavailable',
+): Error & { code: string } {
+  return Object.assign(new Error(message), { code });
 }
 
 export async function signInWithCapacitorGoogleAuthPlugin(): Promise<NativeGoogleSignInResult> {
-  if (!hasCapacitorGoogleAuthBridge()) {
+  let isNative = false;
+  try {
+    isNative = Capacitor.isNativePlatform();
+  } catch {
+    isNative = false;
+  }
+  if (!isNative) {
     throw createNativeGoogleUnavailableError(
       'La connexion Google native est disponible uniquement dans l’application Android/iOS.',
+    );
+  }
+  if (!hasCapacitorGoogleAuthBridge()) {
+    throw createNativeGoogleUnavailableError(
+      'Le module Firebase Authentication natif est absent de cet APK. Recompilez l’application après installation du plugin et synchronisation Capacitor.',
+      'auth/native-plugin-missing',
     );
   }
   if (!auth) {
