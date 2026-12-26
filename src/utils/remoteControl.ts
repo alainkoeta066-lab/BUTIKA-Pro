@@ -317,11 +317,16 @@ export function isVersionBelowMinimum(currentVersion: string, minSupportedVersio
 export const DEVICE_ID_STORAGE_KEY = 'boutika_device_id_v1';
 export const EXECUTED_COMMANDS_STORAGE_KEY = 'boutika_executed_remote_cmds_v1';
 
+// Le fallback doit rester identique pendant toute la session si localStorage est bloqué.
+// Sans cela, chaque heartbeat génère un nouvel ID et le serveur rejette le jeton précédent.
+let volatileStableDeviceId: string | null = null;
+
 export function buildStableDeviceId(): string {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
       const existing = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
       if (existing && isValidDeviceId(existing)) {
+        volatileStableDeviceId = existing;
         return existing;
       }
       const randomPart = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -329,12 +334,16 @@ export function buildStableDeviceId(): string {
         : Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
       const id = `dev_${randomPart}`.slice(0, 48);
       window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
+      volatileStableDeviceId = id;
       return id;
     }
   } catch {
-    // Fallback below if storage unavailable
+    // Fallback en mémoire si le stockage est bloqué.
   }
-  return `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`.slice(0, 48);
+  if (!volatileStableDeviceId) {
+    volatileStableDeviceId = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`.slice(0, 48);
+  }
+  return volatileStableDeviceId;
 }
 
 export function detectDevicePlatform(): RegisteredDevicePlatform {
