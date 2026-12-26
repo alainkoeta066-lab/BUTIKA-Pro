@@ -16,7 +16,7 @@ export const CLOUD_FALLBACK_TO_LOCAL_MSG =
   'La connexion au serveur est nécessaire pour ouvrir votre boutique. Réessayez lorsque Internet sera disponible.';
 
 export const LOCAL_MODE_BACKUP_REMINDER =
-  'Les opérations hors ligne sont disponibles après validation initiale de la boutique par le serveur.';
+  'Les opérations hors ligne sont disponibles après validation initiale de la boutique par le serveur. Conservez aussi une sauvegarde chiffrée (.boutika) dans un endroit sûr.';
 
 export interface NativeGoogleSignInResult {
   user: User;
