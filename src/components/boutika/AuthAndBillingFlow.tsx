@@ -9,7 +9,6 @@ import {
   EyeOff,
   FileKey2,
   HardDrive,
-  Info,
   Lock,
   Phone,
   RefreshCw,
