@@ -1406,6 +1406,92 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     });
   };
 
+  const handleAdminQueueCommand = async (
+    req: HttpRequestLike,
+    res: HttpResponseLike,
+  ): Promise<void> => {
+    const authCtx = await options.authenticateOwnerSession(req, res);
+    if (!authCtx) return;
+
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const typeRaw = cleanText(body.type, 40);
+    if (typeRaw !== 'announcement' && typeRaw !== 'refresh_config') {
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_COMMAND',
+        error: 'Commande distante non autorisée.',
+      });
+      return;
+    }
+    const type = typeRaw as Extract<ApkCommandType, 'announcement' | 'refresh_config'>;
+    const scope = body.scope === 'all' ? 'all' : 'boutique';
+    const boutiqueId = cleanText(body.boutiqueId, 128);
+    const message = cleanText(body.message, 400);
+    if (type === 'announcement' && message.length < 3) {
+      res.status(400).json({
+        ok: false,
+        code: 'MESSAGE_REQUIRED',
+        error: 'Le message à envoyer doit contenir au moins 3 caractères.',
+      });
+      return;
+    }
+
+    if (scope === 'all') {
+      if (!(await loadAllShopsFromStorage())) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+        return;
+      }
+    } else {
+      if (!SAFE_ID_RE.test(boutiqueId)) {
+        res.status(400).json({ ok: false, code: 'INVALID_BOUTIQUE_ID', error: 'Identifiant boutique invalide.' });
+        return;
+      }
+      if (!(await loadShopFromStorage(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+        return;
+      }
+      if (!state.shops[boutiqueId]) {
+        res.status(404).json({ ok: false, code: 'SHOP_NOT_FOUND', error: 'Boutique introuvable.' });
+        return;
+      }
+    }
+
+    const targets =
+      scope === 'all'
+        ? Object.values(state.shops)
+        : [state.shops[boutiqueId]];
+    const actorLabel = maskEmailForAudit(authCtx.user.email);
+    let queuedCount = 0;
+    for (const shop of targets) {
+      enqueueCommand(
+        shop,
+        type,
+        type === 'announcement' ? message : 'Actualiser la configuration distante.',
+        actorLabel,
+      );
+      appendAudit({
+        action: 'command_queued',
+        boutiqueId: shop.boutiqueId,
+        actorUid: authCtx.user.uid,
+        actorLabel,
+        reason: type === 'announcement' ? 'Annonce administrateur' : 'Actualisation de configuration',
+        details: type === 'announcement' ? message : 'Configuration globale et paramètres boutique à recharger.',
+      });
+      if (!(await persistShop(shop.boutiqueId))) {
+        res.status(503).json({
+          ok: false,
+          code: 'REGISTRY_WRITE_FAILED',
+          error: `Commande enregistrée pour ${queuedCount} boutique(s), mais une sauvegarde a échoué. Relancez pour les autres boutiques.`,
+          queuedCount,
+        });
+        return;
+      }
+      queuedCount += 1;
+    }
+
+    res.status(200).json({ ok: true, queuedCount, scope, type });
+  };
+
   const handleAdminGetAuditLogs = async (
     req: HttpRequestLike,
     res: HttpResponseLike,
@@ -1433,6 +1519,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     handleAdminChangeShopStatus,
     handleAdminValidateSubscription,
     handleAdminToggleDeviceRevoke,
+    handleAdminQueueCommand,
     handleAdminGetAuditLogs,
   };
 }
