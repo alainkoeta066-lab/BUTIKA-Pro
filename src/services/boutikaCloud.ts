@@ -1837,21 +1837,9 @@ export async function createCloudBoutique(params: {
         await commitAll();
         return boutiqueId;
       } catch (retryErr) {
-        if (safePlanId === 'decouverte') {
-          try {
-            await setDoc(doc(db, 'boutiques', boutiqueId), boutiquePayload);
-            void setDoc(doc(db, 'merchants', merchantId), merchantProfilePayload).catch(() => {});
-            void setDoc(doc(db, 'merchantTrials', trialId), trialRequestPayload).catch(() => {});
-            void setDoc(
-              doc(db, `boutiques/${boutiqueId}/subscriptionPayments`, paymentId),
-              subPaymentPayload,
-            ).catch(() => {});
-            void setDoc(doc(db, 'adminPayments', txId), adminPaymentPayload).catch(() => {});
-            return boutiqueId;
-          } catch (directErr) {
-            handleFirestoreError(directErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
-          }
-        }
+        // Ne jamais créer une boutique partielle avec des écritures indépendantes :
+        // l'inscription doit rester atomique pour que l'Admin voie un dossier cohérent.
+        // L'utilisateur peut relancer l'inscription après correction de sa session/configuration.
         handleFirestoreError(retryErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
       }
     }
