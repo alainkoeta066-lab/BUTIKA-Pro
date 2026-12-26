@@ -116,8 +116,23 @@ jobs:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: |
           if [ -z "$VITE_API_BASE_URL" ]; then
-            echo "::warning::La variable GitHub VITE_API_BASE_URL est vide. Ajoutez-la dans Settings -> Secrets and variables -> Actions -> Variables pour que l'APK remonte dans la Console Admin (Boutiques APK)."
+            echo "::error::VITE_API_BASE_URL est obligatoire pour un APK synchronisé. Configurez l'URL HTTPS publique de l'API dans Settings -> Secrets and variables -> Actions -> Variables."
+            exit 1
           fi
+          node --input-type=module -e '
+            const raw = process.env.VITE_API_BASE_URL.trim();
+            let url;
+            try { url = new URL(raw); } catch {
+              console.error("::error::VITE_API_BASE_URL doit être une URL HTTPS valide.");
+              process.exit(1);
+            }
+            const localHosts = new Set(["localhost", "127.0.0.1", "0.0.0.0", "::1"]);
+            if (url.protocol !== "https:" || !url.hostname || url.username || url.password || localHosts.has(url.hostname.toLowerCase())) {
+              console.error("::error::VITE_API_BASE_URL doit être une URL HTTPS publique sans identifiants.");
+              process.exit(1);
+            }
+            console.log("URL API HTTPS configurée :", url.origin);
+          '
           npm run build
           node scripts/verify-assets.mjs
 
