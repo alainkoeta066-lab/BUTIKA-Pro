@@ -519,7 +519,7 @@ export async function updateAdminApkShopStatus(params: {
 export async function validateAdminApkSubscription(params: {
   adminSessionToken: string;
   boutiqueId: string;
-  decision: 'approve' | 'reject';
+  decision: 'approve' | 'reject' | 'approve_trial';
   planId?: string;
   durationDays?: number;
   note?: string;
