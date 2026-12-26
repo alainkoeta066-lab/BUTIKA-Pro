@@ -4,11 +4,17 @@ import { createFirestoreApkRegistryStorage } from '../apkRegistryFirestoreStorag
 import type { ApkAuditLogEntry, ApkShopRecord } from '../apkRegistryServer.ts';
 
 type DocValue = Record<string, unknown>;
+type Snapshot = {
+  exists: boolean;
+  id: string;
+  data: () => DocValue | undefined;
+  get: (field: string) => unknown;
+};
 type Ref = {
   collection: string;
   id: string;
   path: string;
-  get: () => Promise<ReturnType<typeof snapshot>>;
+  get: () => Promise<Snapshot>;
 };
 
 function createFakeFirestore(): Firestore {
