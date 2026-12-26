@@ -156,8 +156,15 @@ describe('Firestore APK registry storage', () => {
       enabled: true,
       updatedAt: { toDate: () => new Date('2026-12-26T11:00:00.000Z') },
     });
-    const global = await storage.loadGlobalRemoteConfig();
-    const override = await storage.loadBoutiqueRemoteOverride('BTK-TEST-STORE');
+    const loadGlobalRemoteConfig = storage.loadGlobalRemoteConfig;
+    const loadBoutiqueRemoteOverride = storage.loadBoutiqueRemoteOverride;
+    expect(loadGlobalRemoteConfig).toBeTypeOf('function');
+    expect(loadBoutiqueRemoteOverride).toBeTypeOf('function');
+    if (!loadGlobalRemoteConfig || !loadBoutiqueRemoteOverride) {
+      throw new Error('Les lecteurs de configuration distante doivent être disponibles.');
+    }
+    const global = await loadGlobalRemoteConfig();
+    const override = await loadBoutiqueRemoteOverride('BTK-TEST-STORE');
     expect(global?.updatedAt).toBe('2026-12-26T10:00:00.000Z');
     expect(global?.configVersion).toBe(7);
     expect(override?.updatedAt).toBe('2026-12-26T11:00:00.000Z');
