@@ -70,6 +70,12 @@ async function startTestServer() {
       emailVerified: true,
       role: 'merchant',
     },
+    'other-merchant-token': {
+      uid: 'uid-merchant-002',
+      email: 'other@boutika.bf',
+      emailVerified: true,
+      role: 'merchant',
+    },
   };
 
   const { app } = createBoutikaApiApp({
@@ -137,7 +143,7 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     // 1. Enregistrement boutique 1 (BTK-TEST-1) -> 201, token brut non stocké sur disque
     const reg1Res = await fetch(`${baseUrl}/api/apk/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Firebase-ID-Token': 'merchant-token' },
       body: JSON.stringify({
         boutiqueId: 'BTK-TEST-1',
         deviceId: 'DEV-ANDROID-001',
@@ -228,6 +234,7 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
       headers: {
         'Content-Type': 'application/json',
         Authorization: 'Bearer invalid-token-xxxxxxxxxxxxxxxxxxxx',
+        'X-Firebase-ID-Token': 'merchant-token',
       },
       body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
     });
@@ -278,6 +285,7 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${reg1Json.deviceToken}`,
+        'X-Firebase-ID-Token': 'merchant-token',
       },
       body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
     });
@@ -299,6 +307,7 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${reg2Json.deviceToken}`,
+        'X-Firebase-ID-Token': 'merchant-token',
       },
       body: JSON.stringify({ boutiqueId: 'BTK-TEST-2', deviceId: 'DEV-ANDROID-002' }),
     });
