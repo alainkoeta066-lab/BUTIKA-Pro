@@ -781,58 +781,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                      Code PIN personnel (4–12 chiffres) *
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showPin ? 'text' : 'password'}
-                        inputMode="numeric"
-                        autoComplete="new-password"
-                        required
-                        minLength={4}
-                        maxLength={12}
-                        value={pin}
-                        onChange={(e) => {
-                          setPin(e.target.value);
-                          if (authError) setAuthError(null);
-                        }}
-                        placeholder="Ex. 2468"
-                        className="w-full pl-3.5 pr-11 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPin((v) => !v)}
-                        aria-label={showPin ? 'Masquer le code PIN' : 'Afficher le code PIN'}
-                        className="absolute right-1 top-0.5 min-w-[40px] min-h-[40px] flex items-center justify-center text-[#5A6B7C]"
-                      >
-                        {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                      Confirmation du code PIN *
-                    </label>
-                    <input
-                      type={showPin ? 'text' : 'password'}
-                      inputMode="numeric"
-                      autoComplete="new-password"
-                      required
-                      minLength={4}
-                      maxLength={12}
-                      value={pinConfirm}
-                      onChange={(e) => {
-                        setPinConfirm(e.target.value);
-                        if (authError) setAuthError(null);
-                      }}
-                      placeholder="Retapez votre code PIN"
-                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    />
-                  </div>
-                </div>
+
 
                 <div>
                   <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
