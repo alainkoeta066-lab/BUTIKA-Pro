@@ -373,7 +373,7 @@ function scheduleFirestoreRecovery(): void {
   }, delay);
 }
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('online', () => {
     if (!isFirestoreServiceAvailable()) {
       if (firestoreRecoveryTimer) clearTimeout(firestoreRecoveryTimer);
