@@ -1044,7 +1044,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     if (!authCtx) return;
 
     const boutiqueId = cleanText(req.params?.boutiqueId, 128);
-    if (!(await loadShopFromStorage(boutiqueId))) {
+    if (!(await loadShopFromStorage(boutiqueId)) || !(await loadAuditLogsFromStorage())) {
       res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
       return;
     }
