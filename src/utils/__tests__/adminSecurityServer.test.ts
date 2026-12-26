@@ -154,11 +154,13 @@ describe('adminSecurityServer', () => {
   });
 
   it('conserve le Code Maître modifié dans un stockage partagé entre redémarrages', async () => {
-    let storedRecord: { salt: string; hash: string; updatedAt: string } | null = null;
+    const storedRecord: {
+      current: { salt: string; hash: string; updatedAt: string } | null;
+    } = { current: null };
     const passcodeStorage = {
-      load: async () => storedRecord,
+      load: async () => storedRecord.current,
       save: async (record: { salt: string; hash: string; updatedAt: string }) => {
-        storedRecord = record;
+        storedRecord.current = record;
       },
     };
     const ownerOptions = {
@@ -178,7 +180,7 @@ describe('adminSecurityServer', () => {
       setupRes,
     );
     expect(setupRes.statusCode).toBe(200);
-    expect(storedRecord?.hash).not.toContain('CodeInitial#2026');
+    expect(storedRecord.current?.hash).not.toContain('CodeInitial#2026');
 
     const changeRes = createMockRes();
     await firstManager.handleChangePasscode(
