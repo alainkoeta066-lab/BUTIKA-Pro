@@ -3751,8 +3751,8 @@ export default function App() {
       setMerchantSection('dashboard');
     };
 
-    // Authentification commerçants 100 % locale : aucune création de boutique Cloud/Google
-    // même si un administrateur plateforme est connecté sur ce navigateur.
+    // Les données de vente restent locales, mais chaque nouvelle boutique doit d'abord
+    // être enrôlée en ligne et approuvée par la console administrateur.
     await fallbackToLocalCreation();
   };
 
