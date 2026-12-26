@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { Capacitor } from '@capacitor/core';
 import {
   CLOUD_FALLBACK_TO_LOCAL_MSG,
   GOOGLE_CLOUD_UNAVAILABLE_NON_BLOCKING_MSG,
@@ -12,6 +13,19 @@ import {
 describe('nativeGoogleAuth — pont Google Firebase natif', () => {
   it('n’active le pont natif que dans un runtime Capacitor', () => {
     expect(hasCapacitorGoogleAuthBridge()).toBe(false);
+  });
+
+  it('signale un plugin Firebase Authentication absent dans un runtime natif', async () => {
+    const nativeSpy = vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const pluginSpy = vi.spyOn(Capacitor, 'isPluginAvailable').mockReturnValue(false);
+    try {
+      await expect(signInWithNativeGoogle()).rejects.toMatchObject({
+        code: 'auth/native-plugin-missing',
+      });
+    } finally {
+      nativeSpy.mockRestore();
+      pluginSpy.mockRestore();
+    }
   });
 
   it('refuse le parcours natif dans un environnement de test Web', async () => {
