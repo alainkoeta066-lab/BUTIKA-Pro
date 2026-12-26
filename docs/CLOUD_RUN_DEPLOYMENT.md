@@ -20,6 +20,7 @@ Créer ces secrets dans le projet Google Cloud :
 - `ADMIN_SESSION_SECRET`
 - `APK_REGISTRY_TOKEN_SECRET`
 - `GEMINI_API_KEY`
+- `MERCHANT_PIN_PEPPER` : secret aléatoire d’au moins 32 caractères, utilisé pour dériver les clés téléphone et renforcer le hachage scrypt des PIN. Ne jamais le mettre dans VITE_* ni dans l’APK.
 
 Le compte de service Cloud Run doit avoir accès à Firestore (rôle `roles/datastore.user`) et à ces secrets (`roles/secretmanager.secretAccessor`). Le compte de déploiement GitHub doit pouvoir déployer Cloud Run, lancer Cloud Build et utiliser le compte de service d'exécution.
 
