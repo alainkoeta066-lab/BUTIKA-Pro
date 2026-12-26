@@ -35,3 +35,11 @@ Le compte de service Cloud Run doit avoir accès à Firestore (rôle `roles/data
 ## Limite de session actuelle
 
 Le gestionnaire de session administrateur conserve la session active en mémoire. Le workflow limite donc le service à une instance Cloud Run. Un redémarrage peut obliger l'administrateur à se reconnecter ; les données des boutiques, elles, sont stockées durablement dans Firestore.
+
+## Règles Firestore
+
+Le fichier `firebase.json` associe `firestore.rules` à la base nommée `ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d`, qui est aussi celle indiquée dans `firebase-applet-config.json`. Le workflow de déploiement manuel publie ces règles avant le backend Cloud Run. Il faut garder ces deux identifiants synchronisés.
+
+La commande utilisée pour une base Firestore nommée suit la syntaxe officielle `firebase deploy --only firestore:<databaseId>`. <https://firebase.google.com/docs/cli>
+
+Le déploiement reste manuel et exige `confirm_deploy=yes`. Il n'a pas été exécuté dans le cadre de ces modifications.
