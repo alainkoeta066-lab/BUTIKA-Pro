@@ -47,6 +47,7 @@ export interface ApkPendingCommand {
 
 export interface ApkShopRecord {
   boutiqueId: string;
+  revision?: number;
   shopName: string;
   ownerName: string;
   ownerPhoneMasked: string;
@@ -150,7 +151,15 @@ interface PersistedRegistryState {
   auditLogs: ApkAuditLogEntry[];
 }
 
+export interface ApkRegistryStorage {
+  loadShop(boutiqueId: string): Promise<ApkShopRecord | null>;
+  listShops(): Promise<ApkShopRecord[]>;
+  saveShop(shop: ApkShopRecord, newAuditLogs?: ApkAuditLogEntry[]): Promise<void>;
+  listAuditLogs(limit: number): Promise<ApkAuditLogEntry[]>;
+}
+
 export interface ApkRegistryManagerOptions {
+  storage?: ApkRegistryStorage;
   stateFilePath?: string;
   tokenSecret?: string;
   staleAfterMs?: number;
@@ -301,7 +310,65 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     }
   };
 
-  loadState();
+  const persistedAuditIds = new Set<string>();
+  const loadShopFromStorage = async (boutiqueId: string): Promise<boolean> => {
+    if (!options.storage) return true;
+    try {
+      const shop = await options.storage.loadShop(boutiqueId);
+      if (shop) state.shops[boutiqueId] = shop;
+      else delete state.shops[boutiqueId];
+      return true;
+    } catch (err) {
+      console.error('[apk-registry] Lecture Firestore impossible:', err);
+      return false;
+    }
+  };
+  const loadAllShopsFromStorage = async (): Promise<boolean> => {
+    if (!options.storage) return true;
+    try {
+      const shops = await options.storage.listShops();
+      state.shops = Object.fromEntries(shops.map((shop) => [shop.boutiqueId, shop]));
+      return true;
+    } catch (err) {
+      console.error('[apk-registry] Chargement Firestore des boutiques impossible:', err);
+      return false;
+    }
+  };
+  const loadAuditLogsFromStorage = async (): Promise<boolean> => {
+    if (!options.storage) return true;
+    try {
+      const logs = await options.storage.listAuditLogs(maxAuditLogs);
+      state.auditLogs = logs.slice().reverse();
+      for (const log of logs) persistedAuditIds.add(log.id);
+      return true;
+    } catch (err) {
+      console.error('[apk-registry] Chargement Firestore des journaux impossible:', err);
+      return false;
+    }
+  };
+  const persistShop = async (boutiqueId: string): Promise<boolean> => {
+    if (!options.storage) {
+      persistState();
+      return true;
+    }
+    const shop = state.shops[boutiqueId];
+    if (!shop) return false;
+    const pendingLogs = state.auditLogs.filter((entry) => !persistedAuditIds.has(entry.id));
+    try {
+      await options.storage.saveShop(shop, pendingLogs);
+      for (const entry of pendingLogs) persistedAuditIds.add(entry.id);
+      return true;
+    } catch (err) {
+      console.error('[apk-registry] Écriture Firestore refusée (conflit ou indisponibilité):', err);
+      return false;
+    }
+  };
+
+  if (!options.storage) loadState();
+
+  if (options.storage && !configuredSecret) {
+    throw new Error('APK_REGISTRY_TOKEN_SECRET ou ADMIN_SESSION_SECRET est obligatoire avec le registre Firestore.');
+  }
 
   const secret =
     configuredSecret ||
@@ -544,6 +611,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const planId = SAFE_PLAN_RE.test(planIdRaw) ? planIdRaw : 'decouverte';
     // L'inscription initiale ne peut jamais s'auto-activer depuis les données envoyées par l'APK.
 
+    if (!(await loadShopFromStorage(boutiqueId))) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
     const existingShop = state.shops[boutiqueId];
     const providedToken = readBearerToken(req.headers);
 
@@ -580,7 +651,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         }
         if (city) existingShop.city = city;
         if (category) existingShop.category = category;
-        persistState();
+        if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
         res.status(200).json({
           ok: true,
           reusedToken: true,
@@ -630,7 +704,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         reason: 'Association d’un appareil supplémentaire',
         details: `Plateforme=${platform}, v=${appVersion}`,
       });
-      persistState();
+      if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
       res.status(201).json({
         ok: true,
         deviceToken: rawDeviceToken,
@@ -653,6 +730,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     };
     const newShop: ApkShopRecord = {
       boutiqueId,
+      revision: 0,
       shopName,
       ownerName,
       ownerPhoneMasked,
@@ -691,7 +769,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       reason: 'Première synchronisation boutique locale',
       details: `${shopName} (${platform}, v=${appVersion})`,
     });
-    persistState();
+    if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
     res.status(201).json({
       ok: true,
       deviceToken: rawDeviceToken,
@@ -723,6 +804,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       return;
     }
 
+    if (!(await loadShopFromStorage(boutiqueId))) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
     const authResult = authenticateDevice(req, res, boutiqueId, deviceId);
     if (!authResult) return;
     const { shop, device } = authResult;
@@ -773,7 +858,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       }
     }
 
-    persistState();
+    if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
     res.status(200).json({
       ok: true,
       sync: buildDeviceSyncPayload(shop, device),
@@ -807,6 +895,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       return;
     }
 
+    if (!(await loadShopFromStorage(boutiqueId))) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
     const authResult = authenticateDevice(req, res, boutiqueId, deviceId);
     if (!authResult) return;
     const { shop, device } = authResult;
@@ -851,7 +943,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       reason: `Demande ${planId} via ${provider}`,
       details: `Ref=${reference}, Montant=${amountXof} FCFA`,
     });
-    persistState();
+    if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
     res.status(200).json({
       ok: true,
       request: shop.pendingPaymentRequest,
@@ -874,6 +969,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       return;
     }
 
+    if (!(await loadShopFromStorage(boutiqueId))) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
     const authResult = authenticateDevice(req, res, boutiqueId, deviceId);
     if (!authResult) return;
     const { shop, device } = authResult;
@@ -884,7 +983,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     }
     device.lastSeenAt = new Date(nowMs()).toISOString();
     shop.lastSeenAt = device.lastSeenAt;
-    persistState();
+    if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
     res.status(200).json({ ok: true, commandId });
   };
 
@@ -896,6 +998,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
   ): Promise<void> => {
     const authCtx = await options.authenticateOwnerSession(req, res);
     if (!authCtx) return;
+    if (!(await loadAllShopsFromStorage()) || !(await loadAuditLogsFromStorage())) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
 
     const now = nowMs();
     const allShops = Object.values(state.shops)
@@ -938,6 +1044,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     if (!authCtx) return;
 
     const boutiqueId = cleanText(req.params?.boutiqueId, 128);
+    if (!(await loadShopFromStorage(boutiqueId))) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
     const shop = state.shops[boutiqueId];
     if (!shop) {
       res.status(404).json({
@@ -966,6 +1076,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     if (!authCtx) return;
 
     const boutiqueId = cleanText(req.params?.boutiqueId, 128);
+    if (!(await loadShopFromStorage(boutiqueId))) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
     const shop = state.shops[boutiqueId];
     if (!shop) {
       res.status(404).json({
@@ -1033,7 +1147,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       reason: shop.statusReason,
       details: `${prevStatus} -> ${nextStatus}`,
     });
-    persistState();
+    if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
 
     res.status(200).json({
       ok: true,
@@ -1050,6 +1167,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     if (!authCtx) return;
 
     const boutiqueId = cleanText(req.params?.boutiqueId, 128);
+    if (!(await loadShopFromStorage(boutiqueId))) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
     const shop = state.shops[boutiqueId];
     if (!shop) {
       res.status(404).json({
@@ -1097,7 +1218,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         reason: note || 'Paiement non confirmé',
         details: refInfo ? `Ref=${refInfo}` : 'Rejet administratif',
       });
-      persistState();
+      if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
       res.status(200).json({
         ok: true,
         shop: toPublicShopView(shop, now),
@@ -1150,7 +1274,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         reason: shop.statusReason,
         details: `Essai 48h : ${nowIso} -> ${trialExpiresAt}`,
       });
-      persistState();
+      if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
       res.status(200).json({
         ok: true,
         shop: toPublicShopView(shop, now),
@@ -1198,7 +1325,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       reason: note || `Validation abonnement ${planId} (${durationDays}j)`,
       details: `${planId} jusqu’au ${nextExpIso.slice(0, 10)}${refInfo ? ` (Ref=${refInfo})` : ''}`,
     });
-    persistState();
+    if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
 
     res.status(200).json({
       ok: true,
@@ -1216,6 +1346,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
 
     const boutiqueId = cleanText(req.params?.boutiqueId, 128);
     const deviceId = cleanText(req.params?.deviceId, 128);
+    if (!(await loadShopFromStorage(boutiqueId))) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
     const shop = state.shops[boutiqueId];
     const device = shop?.devices.find((d) => d.deviceId === deviceId);
     if (!shop || !device) {
@@ -1243,7 +1377,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       reason: device.revokedReason || 'Appareil restauré',
       details: `deviceId=${deviceId}`,
     });
-    persistState();
+    if (!(await persistShop(boutiqueId))) {
+        res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
+        return;
+      }
 
     res.status(200).json({
       ok: true,
@@ -1258,6 +1395,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
   ): Promise<void> => {
     const authCtx = await options.authenticateOwnerSession(req, res);
     if (!authCtx) return;
+    if (!(await loadAuditLogsFromStorage())) {
+      res.status(503).json({ ok: false, code: 'REGISTRY_UNAVAILABLE', error: 'Registre central temporairement indisponible.' });
+      return;
+    }
 
     res.status(200).json({
       ok: true,
