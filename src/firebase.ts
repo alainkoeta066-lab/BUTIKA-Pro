@@ -131,6 +131,7 @@ function canUseWebStorage(kind: 'localStorage' | 'sessionStorage'): boolean {
 }
 
 function createFirestoreInstance(): Firestore {
+  if (isValidFirebaseApp(app)) firestoreInitError = null;
   const databaseId = firebaseConfig.firestoreDatabaseId;
   const hasIdb = canUseIndexedDb();
   const hasBc = canUseBroadcastChannel();
