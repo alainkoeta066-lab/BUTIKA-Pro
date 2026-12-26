@@ -67,6 +67,7 @@ export interface ApkShopRecord {
   subscriptionStartDate: string;
   subscriptionExpirationDate: string;
   subscriptionAuthoritative: boolean;
+  freeTrialGrantedAt?: string;
   pendingPaymentRequest: ApkPendingPaymentRequest | null;
   devices: ApkDeviceRecord[];
   commands: ApkPendingCommand[];
@@ -78,6 +79,7 @@ export interface ApkAuditLogEntry {
     | 'shop_registered'
     | 'shop_status_changed'
     | 'subscription_approved'
+    | 'trial_approved'
     | 'subscription_rejected'
     | 'payment_request_submitted'
     | 'device_revoked'
@@ -540,12 +542,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const createdAt = cleanIso(body.createdAt, nowIso);
     const planIdRaw = cleanText(body.subscriptionPlanId, 40).toLowerCase();
     const planId = SAFE_PLAN_RE.test(planIdRaw) ? planIdRaw : 'decouverte';
-    const subStatusRaw = cleanText(body.subscriptionStatus, 40);
-    const subStatus = (
-      ALLOWED_SUB_STATUSES.has(subStatusRaw) ? subStatusRaw : 'En attente de paiement'
-    ) as ApkShopRecord['subscriptionStatus'];
-    const subStart = cleanIso(body.subscriptionStartDate, nowIso);
-    const subExp = cleanIso(body.subscriptionExpirationDate, nowIso);
+    // L'inscription initiale ne peut jamais s'auto-activer depuis les données envoyées par l'APK.
 
     const existingShop = state.shops[boutiqueId];
     const providedToken = readBearerToken(req.headers);
@@ -672,15 +669,15 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       createdAt,
       firstSeenAt: nowIso,
       lastSeenAt: nowIso,
-      status: subStatus === 'Actif' ? 'actif' : 'en_attente',
+      status: 'en_attente',
       statusReason: '',
       statusUpdatedAt: nowIso,
       statusUpdatedBy: 'system',
       subscriptionPlanId: planId,
-      subscriptionStatus: subStatus,
-      subscriptionStartDate: subStart,
-      subscriptionExpirationDate: subExp,
-      subscriptionAuthoritative: false,
+      subscriptionStatus: 'En attente de paiement',
+      subscriptionStartDate: nowIso,
+      subscriptionExpirationDate: nowIso,
+      subscriptionAuthoritative: true,
       pendingPaymentRequest: null,
       devices: [newDevice],
       commands: [],
@@ -1070,7 +1067,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const now = nowMs();
     const nowIso = new Date(now).toISOString();
 
-    if (decision !== 'approve' && decision !== 'reject') {
+    if (decision !== 'approve' && decision !== 'reject' && decision !== 'approve_trial') {
       res.status(400).json({
         ok: false,
         code: 'INVALID_DECISION',
@@ -1099,6 +1096,59 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         actorLabel,
         reason: note || 'Paiement non confirmé',
         details: refInfo ? `Ref=${refInfo}` : 'Rejet administratif',
+      });
+      persistState();
+      res.status(200).json({
+        ok: true,
+        shop: toPublicShopView(shop, now),
+        audit,
+      });
+      return;
+    }
+
+    if (decision === 'approve_trial') {
+      if (shop.freeTrialGrantedAt) {
+        res.status(409).json({
+          ok: false,
+          code: 'FREE_TRIAL_ALREADY_GRANTED',
+          error: 'Cet essai gratuit de 48 heures a déjà été accordé à cette boutique.',
+        });
+        return;
+      }
+      if (shop.status !== 'en_attente' || shop.subscriptionStatus !== 'En attente de paiement') {
+        res.status(409).json({
+          ok: false,
+          code: 'SHOP_NOT_ELIGIBLE_FOR_TRIAL',
+          error: 'La boutique ne remplit plus les conditions pour recevoir un essai gratuit.',
+        });
+        return;
+      }
+
+      const trialExpiresAt = new Date(now + 48 * 60 * 60 * 1000).toISOString();
+      shop.freeTrialGrantedAt = nowIso;
+      shop.subscriptionPlanId = 'decouverte';
+      shop.subscriptionStatus = 'Actif';
+      shop.subscriptionStartDate = nowIso;
+      shop.subscriptionExpirationDate = trialExpiresAt;
+      shop.subscriptionAuthoritative = true;
+      shop.status = 'actif';
+      shop.statusReason = note || 'Essai gratuit de 48 heures approuvé par l’administration.';
+      shop.statusUpdatedAt = nowIso;
+      shop.statusUpdatedBy = actorLabel;
+
+      enqueueCommand(
+        shop,
+        'subscription_updated',
+        'Essai gratuit de 48 heures activé. Connectez-vous à Internet pour synchroniser votre accès.',
+        actorLabel,
+      );
+      const audit = appendAudit({
+        action: 'trial_approved',
+        boutiqueId,
+        actorUid: authCtx.user.uid,
+        actorLabel,
+        reason: shop.statusReason,
+        details: `Essai 48h : ${nowIso} -> ${trialExpiresAt}`,
       });
       persistState();
       res.status(200).json({
