@@ -53,10 +53,11 @@ export interface ApkShopRecord {
   ownerName: string;
   ownerPhoneMasked: string;
   ownerPhoneHash: string;
+  ownerUid?: string;
   ownerPhotoDataUrl?: string;
   city: string;
   category: string;
-  accountMode: 'local';
+  accountMode: 'local' | 'firebase';
   createdAt: string;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -108,6 +109,7 @@ export interface PublicApkDeviceView {
 
 export interface PublicApkShopView {
   boutiqueId: string;
+  ownerUid?: string;
   shopName: string;
   ownerName: string;
   ownerPhoneMasked: string;
@@ -173,6 +175,10 @@ export interface ApkRegistryManagerOptions {
     req: HttpRequestLike,
     res: HttpResponseLike,
   ) => Promise<{ user: VerifiedFirebaseUser; session: AdminSessionPayload } | null>;
+  authenticateMerchant: (
+    req: HttpRequestLike,
+    res: HttpResponseLike,
+  ) => Promise<VerifiedFirebaseUser | null>;
 }
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_\-]{3,128}$/;
@@ -444,6 +450,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const subscriptionExpired = isSubscriptionExpired(shop, currentMs);
     return {
       boutiqueId: shop.boutiqueId,
+      ...(shop.ownerUid ? { ownerUid: shop.ownerUid } : {}),
       shopName: shop.shopName,
       ownerName: shop.ownerName,
       ownerPhoneMasked: shop.ownerPhoneMasked,
@@ -595,6 +602,12 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
   };
 
   const handleRegister = async (req: HttpRequestLike, res: HttpResponseLike): Promise<void> => {
+    const authUser = await options.authenticateMerchant(req, res);
+    if (!authUser) return;
+    if (!authUser.emailVerified && !authUser.phoneNumber) {
+      res.status(401).json({ ok: false, code: 'UNVERIFIED_IDENTITY', error: 'Vérifiez votre adresse e-mail ou votre numéro de téléphone avant de créer une boutique.' });
+      return;
+    }
     const now = nowMs();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const boutiqueId = cleanText(body.boutiqueId, 128);
@@ -624,6 +637,12 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const rawPhone = cleanText(body.ownerPhone, 40);
     const ownerPhoneMasked = rawPhone ? maskPhone(rawPhone) : '';
     const ownerPhoneHash = rawPhone ? hashValue(rawPhone.replace(/\D/g, '')) : '';
+    const verifiedPhoneDigits = (authUser.phoneNumber || '').replace(/\D/g, '');
+    const submittedPhoneDigits = rawPhone.replace(/\D/g, '');
+    if (verifiedPhoneDigits && submittedPhoneDigits && verifiedPhoneDigits !== submittedPhoneDigits) {
+      res.status(403).json({ ok: false, code: 'PHONE_IDENTITY_MISMATCH', error: 'Le numéro de la boutique ne correspond pas au numéro vérifié sur ce compte Firebase.' });
+      return;
+    }
     const city = cleanText(body.city, 80);
     const category = cleanText(body.category, 80);
     const platformRaw = cleanText(body.platform, 20).toLowerCase();
@@ -642,6 +661,17 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     }
     const existingShop = state.shops[boutiqueId];
     const providedToken = readBearerToken(req.headers);
+
+    if (existingShop && (!existingShop.ownerUid || existingShop.ownerUid !== authUser.uid)) {
+      res.status(409).json({
+        ok: false,
+        code: existingShop.ownerUid ? 'SHOP_OWNER_MISMATCH' : 'LEGACY_SHOP_MIGRATION_REQUIRED',
+        error: existingShop.ownerUid
+          ? 'Cette boutique est déjà rattachée à un autre compte Firebase.'
+          : 'Cette ancienne boutique doit être migrée et vérifiée avant de pouvoir être rattachée à un compte Firebase.',
+      });
+      return;
+    }
 
     if (existingShop) {
       const existingDevice = existingShop.devices.find((d) => d.deviceId === deviceId);
@@ -769,7 +799,8 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         : {}),
       city,
       category,
-      accountMode: 'local',
+      accountMode: 'firebase',
+      ownerUid: authUser.uid,
       createdAt,
       firstSeenAt: nowIso,
       lastSeenAt: nowIso,
@@ -790,8 +821,8 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     appendAudit({
       action: 'shop_registered',
       boutiqueId,
-      actorUid: `device:${deviceId.slice(0, 24)}`,
-      actorLabel: 'APK commerçant',
+      actorUid: authUser.uid,
+      actorLabel: 'Commerçant authentifié Firebase',
       reason: 'Première synchronisation boutique locale',
       details: `${shopName} (${platform}, v=${appVersion})`,
     });
@@ -807,6 +838,8 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
   };
 
   const handleHeartbeat = async (req: HttpRequestLike, res: HttpResponseLike): Promise<void> => {
+    const authUser = await options.authenticateMerchant(req, res);
+    if (!authUser) return;
     const now = nowMs();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const boutiqueId = cleanText(body.boutiqueId, 128);
@@ -837,6 +870,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const authResult = authenticateDevice(req, res, boutiqueId, deviceId);
     if (!authResult) return;
     const { shop, device } = authResult;
+    if (!shop.ownerUid || shop.ownerUid !== authUser.uid) {
+      res.status(403).json({ ok: false, code: 'SHOP_OWNER_MISMATCH', error: 'Cette session Firebase ne possède pas cette boutique.' });
+      return;
+    }
     const nowIso = new Date(now).toISOString();
 
     device.lastSeenAt = nowIso;
@@ -898,6 +935,8 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     req: HttpRequestLike,
     res: HttpResponseLike,
   ): Promise<void> => {
+    const authUser = await options.authenticateMerchant(req, res);
+    if (!authUser) return;
     const now = nowMs();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const boutiqueId = cleanText(body.boutiqueId, 128);
@@ -928,6 +967,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const authResult = authenticateDevice(req, res, boutiqueId, deviceId);
     if (!authResult) return;
     const { shop, device } = authResult;
+    if (!shop.ownerUid || shop.ownerUid !== authUser.uid) {
+      res.status(403).json({ ok: false, code: 'SHOP_OWNER_MISMATCH', error: 'Cette session Firebase ne possède pas cette boutique.' });
+      return;
+    }
 
     const planId = cleanText(body.planId, 40).toLowerCase();
     const provider = cleanText(body.provider, 48);
@@ -981,6 +1024,8 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
   };
 
   const handleCommandAck = async (req: HttpRequestLike, res: HttpResponseLike): Promise<void> => {
+    const authUser = await options.authenticateMerchant(req, res);
+    if (!authUser) return;
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const boutiqueId = cleanText(body.boutiqueId, 128);
     const deviceId = cleanText(body.deviceId, 128);
@@ -1002,6 +1047,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const authResult = authenticateDevice(req, res, boutiqueId, deviceId);
     if (!authResult) return;
     const { shop, device } = authResult;
+    if (!shop.ownerUid || shop.ownerUid !== authUser.uid) {
+      res.status(403).json({ ok: false, code: 'SHOP_OWNER_MISMATCH', error: 'Cette session Firebase ne possède pas cette boutique.' });
+      return;
+    }
 
     const cmd = shop.commands.find((c) => c.commandId === commandId);
     if (cmd && !cmd.ackedByDeviceIds.includes(device.deviceId)) {
