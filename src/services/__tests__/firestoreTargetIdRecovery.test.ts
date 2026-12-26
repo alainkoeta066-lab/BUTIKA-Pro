@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => {
   const calls: SnapshotCall[] = [];
   const docMock = vi.fn((_db: unknown, col: string, id?: string) => ({ path: id ? `${col}/${id}` : col }));
   const isFirestoreServiceAvailableMock = vi.fn(() => true);
+  const firestoreReadyListeners = new Set<() => void>();
+  const onFirestoreServiceAvailableMock = vi.fn((listener: () => void) => {
+    firestoreReadyListeners.add(listener);
+    return () => firestoreReadyListeners.delete(listener);
+  });
   const handleFirestoreErrorMock = vi.fn((err: unknown) => {
     throw err;
   });
@@ -31,6 +36,8 @@ const mocks = vi.hoisted(() => {
     calls,
     docMock,
     isFirestoreServiceAvailableMock,
+    firestoreReadyListeners,
+    onFirestoreServiceAvailableMock,
     handleFirestoreErrorMock,
     onSnapshotMock,
   };
@@ -73,6 +80,7 @@ vi.mock('../../firebase', () => ({
   auth: { currentUser: null },
   db: { __mockDb: true },
   isFirestoreServiceAvailable: mocks.isFirestoreServiceAvailableMock,
+  onFirestoreServiceAvailable: mocks.onFirestoreServiceAvailableMock,
   OperationType: {
     CREATE: 'create',
     UPDATE: 'update',
@@ -91,6 +99,25 @@ import {
 } from '../boutikaCloud';
 
 describe('Récupération Firestore — Target ID already exists', () => {
+  it('reprend automatiquement un abonnement après le rétablissement de Firestore', () => {
+    mocks.isFirestoreServiceAvailableMock.mockReturnValue(false);
+    const onUpdate = vi.fn();
+    const stop = subscribePublicPaymentConfig(onUpdate);
+
+    expect(onUpdate).toHaveBeenCalledWith(null);
+    expect(mocks.docMock).not.toHaveBeenCalled();
+    expect(mocks.firestoreReadyListeners.size).toBe(1);
+
+    mocks.isFirestoreServiceAvailableMock.mockReturnValue(true);
+    for (const listener of [...mocks.firestoreReadyListeners]) listener();
+
+    expect(mocks.docMock).toHaveBeenCalledWith(expect.anything(), 'paymentSettings', 'public');
+    expect(mocks.onSnapshotMock).toHaveBeenCalledTimes(1);
+
+    stop();
+    expect(mocks.firestoreReadyListeners.size).toBe(0);
+  });
+
   it('bloque les listeners métier et admin avant doc() si Firestore est indisponible', () => {
     mocks.isFirestoreServiceAvailableMock.mockReturnValue(false);
 
@@ -117,6 +144,8 @@ describe('Récupération Firestore — Target ID already exists', () => {
     mocks.calls.length = 0;
     mocks.docMock.mockClear();
     mocks.isFirestoreServiceAvailableMock.mockReturnValue(true);
+    mocks.firestoreReadyListeners.clear();
+    mocks.onFirestoreServiceAvailableMock.mockClear();
     mocks.onSnapshotMock.mockClear();
     mocks.handleFirestoreErrorMock.mockClear();
   });
