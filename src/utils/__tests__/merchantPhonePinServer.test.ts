@@ -24,14 +24,14 @@ function makeStore(): MerchantPhonePinStore & {
       if (old && old.uid !== value.uid) throw new Error('PHONE_ALREADY_LINKED');
       credentials.set(key, value);
     },
-    async getAttempt(key) { return attempts.get(key) ?? { failedAttempts: 0, lockedUntilMs: 0 }; },
-    async recordFailure(key, nowMs) {
+    async consumeAttempt(key, nowMs) {
       const old = attempts.get(key) ?? { failedAttempts: 0, lockedUntilMs: 0 };
+      if (old.lockedUntilMs > nowMs) return { ...old, allowed: false };
       const failedAttempts = old.failedAttempts + 1;
       const lockedUntilMs = failedAttempts >= MERCHANT_PHONE_PIN_MAX_ATTEMPTS ? nowMs + MERCHANT_PHONE_PIN_LOCKOUT_MS : 0;
       const next = { failedAttempts, lockedUntilMs };
       attempts.set(key, next);
-      return next;
+      return { ...next, allowed: true };
     },
     async resetAttempt(key) { attempts.set(key, { failedAttempts: 0, lockedUntilMs: 0 }); },
   };
