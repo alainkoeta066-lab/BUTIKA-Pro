@@ -582,11 +582,12 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
           </div>
           <div className="space-y-1">
             <h2 className="text-base font-display font-bold text-[#0B1F33]">
-              Transférer ma boutique vers un autre téléphone
+              Copier ma boutique vers un nouveau téléphone (Transfert direct)
             </h2>
             <p className="text-xs text-[#5A6B7C] leading-relaxed">
-              Transfert direct chiffré de téléphone à téléphone (Wi-Fi Direct, Wi-Fi local ou Bluetooth)
-              — <strong>sans Internet, sans Google, sans Firebase et sans ordinateur</strong>.
+              Sert à <strong>changer de téléphone</strong> : envoie une copie complète et chiffrée de
+              l’ancien appareil vers le nouveau (Wi-Fi Direct, Wi-Fi local ou Bluetooth) —{' '}
+              <strong>sans Internet, sans Google et sans ordinateur</strong>.
             </p>
           </div>
         </div>
@@ -619,6 +620,30 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
       {/* Choix clair des 3 possibilités indépendantes pour le commerçant */}
       {role === 'choose' && (
         <div className="space-y-4">
+          <div className="rounded-xl border border-[#C6DAEE] bg-[#F8FBFF] p-3.5 text-xs text-[#334155] space-y-2">
+            <p className="font-semibold text-[#0B1F33]">
+              À retenir avant de transférer (copie en 1 fois, pas de synchronisation continue)
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+              <div className="rounded-lg border border-[#DCE4ED] bg-white px-2.5 py-2">
+                <strong className="text-[#0B1F33]">1. Ancien téléphone</strong>
+                <p className="text-[#5A6B7C]">Appuyez sur « Envoyer » et créez le QR code.</p>
+              </div>
+              <div className="rounded-lg border border-[#DCE4ED] bg-white px-2.5 py-2">
+                <strong className="text-[#0B1F33]">2. Nouveau téléphone</strong>
+                <p className="text-[#5A6B7C]">Appuyez sur « Recevoir » et scannez le QR code.</p>
+              </div>
+              <div className="rounded-lg border border-[#DCE4ED] bg-white px-2.5 py-2">
+                <strong className="text-[#0B1F33]">3. Copie terminée</strong>
+                <p className="text-[#5A6B7C]">L’ancien téléphone n’est pas effacé, mais les 2 téléphones ne se synchronisent pas ensuite.</p>
+              </div>
+            </div>
+            <p className="text-[11px] text-[#5A6B7C] leading-relaxed">
+              Vous avez plusieurs gérants qui doivent voir les mêmes ventes en même temps ? Ce n’est
+              pas ce transfert ponctuel : il faut une synchronisation cloud partagée (compte Google).
+            </p>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <button
               type="button"
@@ -632,7 +657,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                 <span className="w-9 h-9 rounded-lg bg-[#0B1F33] text-white flex items-center justify-center">
                   <Send className="w-4 h-4" />
                 </span>
-                <StatusBadge tone="info">Ancien téléphone</StatusBadge>
+                <StatusBadge tone="info">Étape 1 · Ancien téléphone</StatusBadge>
               </div>
               <p className="text-sm font-display font-bold text-[#0B1F33]">
                 Envoyer ma boutique depuis cet appareil
@@ -655,7 +680,7 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
                 <span className="w-9 h-9 rounded-lg bg-[#1D5CA4] text-white flex items-center justify-center">
                   <Smartphone className="w-4 h-4" />
                 </span>
-                <StatusBadge tone="success">Nouveau téléphone</StatusBadge>
+                <StatusBadge tone="success">Étape 2 · Nouveau téléphone</StatusBadge>
               </div>
               <p className="text-sm font-display font-bold text-[#0B1F33]">
                 Recevoir une boutique sur ce nouvel appareil
@@ -668,10 +693,10 @@ export const DirectShopTransferPanel: React.FC<DirectTransferPanelProps> = ({
           </div>
 
           <div className="rounded-xl border border-[#DCE4ED] bg-[#F1F5F9] p-3.5 text-xs text-[#5A6B7C] flex flex-wrap items-center gap-x-5 gap-y-1.5">
-            <span className="font-semibold text-[#0B1F33]">Vos 3 options indépendantes :</span>
+            <span className="font-semibold text-[#0B1F33]">Différence entre les 3 options :</span>
             <span>1. Garder sur cet appareil</span>
-            <span>2. Exporter un fichier chiffré (.boutika)</span>
-            <span>3. Transférer directement d’un téléphone à un autre</span>
+            <span>2. Fichier de sauvegarde chiffré (.boutika)</span>
+            <span>3. Copier une fois vers un nouveau téléphone</span>
           </div>
         </div>
       )}

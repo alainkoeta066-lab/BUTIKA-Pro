@@ -195,8 +195,9 @@ export async function syncLocalShopWithServer(params: {
   boutique: BoutiqueProfile;
   subscription: SubscriptionRecord;
   ownerPhotoDataUrl?: string | null;
+  clearOwnerPhoto?: boolean;
 }): Promise<LocalShopSyncResult> {
-  const { boutique, subscription, ownerPhotoDataUrl } = params;
+  const { boutique, subscription, ownerPhotoDataUrl, clearOwnerPhoto } = params;
   if (!boutique.id || boutique.id === 'BTK-VIERGE') {
     return { ok: false, state: 'unconfigured', error: 'Aucune boutique active.' };
   }
@@ -242,7 +243,10 @@ export async function syncLocalShopWithServer(params: {
     subscriptionStatus: subscription.status,
     subscriptionStartDate: subscription.startDate,
     subscriptionExpirationDate: subscription.expirationDate,
-    ...(ownerPhotoDataUrl !== undefined ? { ownerPhotoDataUrl: ownerPhotoDataUrl ?? '' } : {}),
+    ...(ownerPhotoDataUrl && ownerPhotoDataUrl.length >= 32
+      ? { ownerPhotoDataUrl }
+      : {}),
+    ...(clearOwnerPhoto ? { clearOwnerPhoto: true } : {}),
   };
 
   try {

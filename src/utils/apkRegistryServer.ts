@@ -568,14 +568,18 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         existingShop.lastSeenAt = nowIso;
         existingShop.shopName = shopName;
         existingShop.ownerName = ownerName;
-        if (typeof body.ownerPhotoDataUrl === 'string') {
+        if (body.clearOwnerPhoto === true) {
+          existingShop.ownerPhotoDataUrl = undefined;
+        } else if (typeof body.ownerPhotoDataUrl === 'string' && body.ownerPhotoDataUrl.length > 0) {
           const cleanedPhoto =
             body.ownerPhotoDataUrl.length >= 32 &&
             body.ownerPhotoDataUrl.length <= 120_000 &&
             /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.ownerPhotoDataUrl)
               ? body.ownerPhotoDataUrl
               : undefined;
-          existingShop.ownerPhotoDataUrl = body.ownerPhotoDataUrl === '' ? undefined : cleanedPhoto ?? existingShop.ownerPhotoDataUrl;
+          if (cleanedPhoto) {
+            existingShop.ownerPhotoDataUrl = cleanedPhoto;
+          }
         }
         if (city) existingShop.city = city;
         if (category) existingShop.category = category;
@@ -742,16 +746,15 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     if (city) shop.city = city;
     const category = cleanText(body.category, 80);
     if (category) shop.category = category;
-    if (typeof body.ownerPhotoDataUrl === 'string') {
-      if (body.ownerPhotoDataUrl === '') {
-        shop.ownerPhotoDataUrl = undefined;
-      } else if (
-        body.ownerPhotoDataUrl.length >= 32 &&
-        body.ownerPhotoDataUrl.length <= 120_000 &&
-        /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.ownerPhotoDataUrl)
-      ) {
-        shop.ownerPhotoDataUrl = body.ownerPhotoDataUrl;
-      }
+    if (body.clearOwnerPhoto === true) {
+      shop.ownerPhotoDataUrl = undefined;
+    } else if (
+      typeof body.ownerPhotoDataUrl === 'string' &&
+      body.ownerPhotoDataUrl.length >= 32 &&
+      body.ownerPhotoDataUrl.length <= 120_000 &&
+      /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(body.ownerPhotoDataUrl)
+    ) {
+      shop.ownerPhotoDataUrl = body.ownerPhotoDataUrl;
     }
 
     // Ne met à jour le miroir d'abonnement depuis l'APK QUE si l'admin n'a pas encore imposé un état autoritaire

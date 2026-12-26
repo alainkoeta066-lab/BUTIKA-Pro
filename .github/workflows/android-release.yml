@@ -64,15 +64,57 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           KEYSTORE_PATH="${{ runner.temp }}/boutika-release.jks"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+          CLEAN_B64="$(printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ')"
+          if [ -z "$CLEAN_B64" ]; then
+            echo "::error::Le secret ANDROID_KEYSTORE_BASE64 est vide."
+            exit 1
+          fi
+          if ! printf '%s' "$CLEAN_B64" | base64 --decode > "$KEYSTORE_PATH" 2>/dev/null; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 n'est pas un base64 valide. Ré-encodez votre fichier .jks sans préfixe (ex: base64 -w0 release.jks)."
+            exit 1
+          fi
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "::error::Le fichier keystore décodé est vide."
+            exit 1
+          fi
           chmod 600 "$KEYSTORE_PATH"
-          echo "Empreinte du certificat utilisé pour signer l'APK :"
-          CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass "$ANDROID_KEYSTORE_PASSWORD")" || {
-            echo "::error::Impossible de lire l'alias '$ANDROID_KEY_ALIAS' dans le keystore fourni. Vérifiez ANDROID_KEY_ALIAS et ANDROID_KEYSTORE_PASSWORD."
+
+          case "$ANDROID_KEYSTORE_PASSWORD" in
+            *$'\r'*|*$'\n'*)
+              echo "::warning::ANDROID_KEYSTORE_PASSWORD contient un retour à la ligne (copier-coller). Recollez-le sur une seule ligne."
+              ;;
+          esac
+          case "$ANDROID_KEY_PASSWORD" in
+            *$'\r'*|*$'\n'*)
+              echo "::warning::ANDROID_KEY_PASSWORD contient un retour à la ligne (copier-coller). Recollez-le sur une seule ligne."
+              ;;
+          esac
+          case "$ANDROID_KEY_ALIAS" in
+            *$'\r'*|*$'\n'*)
+              echo "::warning::ANDROID_KEY_ALIAS contient un retour à la ligne (copier-coller). Recollez-le sur une seule ligne."
+              ;;
+          esac
+          if [ "$ANDROID_KEY_ALIAS" != "$(printf '%s' "$ANDROID_KEY_ALIAS" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ]; then
+            echo "::warning::ANDROID_KEY_ALIAS contient des espaces en début ou fin."
+          fi
+
+          if ! STORE_LIST="$(keytool -list -keystore "$KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD 2>&1)"; then
+            echo "::error::Impossible d'ouvrir le keystore (ANDROID_KEYSTORE_PASSWORD incorrect ou fichier ANDROID_KEYSTORE_BASE64 corrompu/incomplet)."
+            printf '%s\n' "$STORE_LIST"
+            exit 1
+          fi
+
+          CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$ANDROID_KEY_ALIAS" -storepass:env ANDROID_KEYSTORE_PASSWORD 2>&1)" || {
+            echo "::error::Le mot de passe du keystore est bon, mais l'alias ANDROID_KEY_ALIAS n'existe pas dans ce keystore (respectez majuscules/minuscules)."
+            echo "Alias trouvés dans ce keystore :"
+            printf '%s\n' "$STORE_LIST" | grep -E "PrivateKeyEntry|trustedCertEntry" || printf '%s\n' "$STORE_LIST"
             exit 1
           }
+
+          echo "Empreinte du certificat utilisé pour signer l'APK :"
           printf '%s\n' "$CERT_INFO" | grep -E "Alias name:|SHA1:|SHA256:"
           KEYSTORE_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F'SHA1:' '/SHA1:/ {gsub(/[^0-9A-Fa-f]/, "", $2); print tolower($2); exit}')"
           echo "ANDROID_KEYSTORE_SHA1=$KEYSTORE_SHA1" >> "$GITHUB_ENV"

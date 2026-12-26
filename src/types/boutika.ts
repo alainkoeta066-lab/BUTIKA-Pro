@@ -16,7 +16,8 @@ export type PaymentMethodBF =
   | 'Moov Money'
   | 'Carte bancaire'
   | 'Agrégateur UEMOA'
-  | 'Crédit client';
+  | 'Crédit client'
+  | (string & {});
 
 export type MerchantSection =
   | 'dashboard'
@@ -42,6 +43,7 @@ export interface SubscriptionPlan {
   tagline: string;
   dashboardAccess: boolean;
   maxBoutiques: number;
+  maxDevices?: number;
   maxProducts: number;
   aiDailyQuota?: number;
   aiMonthlyQuota: number;

@@ -129,6 +129,41 @@ import {
 } from './AdminRemoteControlPanels';
 import type { AdminRemoteControlState } from '../../services/remoteControlService';
 import { ApkShopsAdminSection } from './ApkShopsAdminSection';
+import {
+  fetchAdminApkShops,
+  type ApkShopAdminView,
+} from '../../services/apkRegistryClient';
+import { isValidProfilePhotoDataUrl } from '../../utils/profilePhoto';
+
+function getConsoleAvatarInitials(name: string): string {
+  const parts = (name || 'B').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return (parts[0] || 'B').slice(0, 2).toUpperCase();
+}
+
+const ConsoleShopAvatar: React.FC<{
+  name: string;
+  photoDataUrl?: string;
+  size?: 'sm' | 'md';
+}> = ({ name, photoDataUrl, size = 'sm' }) => {
+  const dim = size === 'md' ? 'w-11 h-11 text-xs' : 'w-9 h-9 text-[11px]';
+  if (isValidProfilePhotoDataUrl(photoDataUrl)) {
+    return (
+      <img
+        src={photoDataUrl}
+        alt={name}
+        className={`${dim} rounded-full object-cover border-2 border-[#087E83] shrink-0`}
+      />
+    );
+  }
+  return (
+    <span
+      className={`${dim} rounded-full bg-[#102438] border border-[#2D557E] text-[#7FD4D7] font-display font-bold flex items-center justify-center shrink-0`}
+    >
+      {getConsoleAvatarInitials(name)}
+    </span>
+  );
+};
 
 interface Props {
   plans: SubscriptionPlan[];
@@ -266,7 +301,45 @@ export const AdminConsoleView: React.FC<Props> = ({
 }) => {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [apkPendingCount, setApkPendingCount] = useState(0);
+  const [apkShopsOverview, setApkShopsOverview] = useState<ApkShopAdminView[]>([]);
   const [remotePreselectedBoutiqueId, setRemotePreselectedBoutiqueId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!adminSessionToken) {
+      setApkShopsOverview([]);
+      return;
+    }
+    let cancelled = false;
+    const loadApkOverview = async () => {
+      try {
+        const res = await fetchAdminApkShops(adminSessionToken);
+        if (cancelled || !res.ok) return;
+        setApkShopsOverview(res.shops);
+        setApkPendingCount(res.stats.pendingPaymentsCount);
+      } catch {
+        // Silencieux : l'onglet « Boutiques APK » remontera l'erreur détaillée si nécessaire.
+      }
+    };
+    void loadApkOverview();
+    return () => {
+      cancelled = true;
+    };
+  }, [adminSessionToken, tab]);
+
+  const apkPhotoByBoutiqueId = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const shop of apkShopsOverview) {
+      if (isValidProfilePhotoDataUrl(shop.ownerPhotoDataUrl)) {
+        map[shop.boutiqueId] = shop.ownerPhotoDataUrl;
+      }
+    }
+    return map;
+  }, [apkShopsOverview]);
+
+  const apkShopsOnly = useMemo(() => {
+    const knownIds = new Set(merchants.map((m) => m.boutiqueId));
+    return apkShopsOverview.filter((s) => !knownIds.has(s.boutiqueId));
+  }, [apkShopsOverview, merchants]);
   const [settingsForm, setSettingsForm] = useState<AiPlatformSettings>(platformSettings);
   const [formDirty, setFormDirty] = useState(false);
   const [plansDraft, setPlansDraft] = useState<SubscriptionPlan[]>(plans);
@@ -1747,7 +1820,7 @@ export const AdminConsoleView: React.FC<Props> = ({
               <div className="px-5 py-4 border-b border-[#25476B] flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-display font-bold text-white">
-                    Toutes les boutiques connectées ({merchants.length})
+                    Toutes les boutiques connectées ({merchants.length + apkShopsOnly.length})
                   </h2>
                   <p className="text-xs text-[#C6DAEE]">
                     Cliquez sur « Inspecter » pour consulter les métriques opérationnelles (ventes
@@ -1764,9 +1837,9 @@ export const AdminConsoleView: React.FC<Props> = ({
                 </button>
               </div>
 
-              {merchants.length === 0 ? (
+              {merchants.length === 0 && apkShopsOnly.length === 0 ? (
                 <p className="p-6 text-xs text-center text-[#C6DAEE]">
-                  Aucune boutique enregistrée sur Firestore pour le moment.
+                  Aucune boutique enregistrée sur Firestore ni synchronisée via l’APK pour le moment.
                 </p>
               ) : (
                 <div className="overflow-x-auto">
@@ -1788,10 +1861,19 @@ export const AdminConsoleView: React.FC<Props> = ({
                         return (
                           <tr key={m.id} className="hover:bg-[#1E4163]">
                             <td className="py-3 px-4">
-                              <p className="font-semibold text-white">{m.boutiqueName}</p>
-                              <p className="text-xs font-mono text-[#C6DAEE]">
-                                {m.city} · {m.category || 'Commerce'}
-                              </p>
+                              <div className="flex items-center gap-2.5">
+                                <ConsoleShopAvatar
+                                  name={m.boutiqueName || m.ownerName}
+                                  photoDataUrl={apkPhotoByBoutiqueId[m.boutiqueId]}
+                                  size="sm"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-white truncate">{m.boutiqueName}</p>
+                                  <p className="text-xs font-mono text-[#C6DAEE] truncate">
+                                    {m.city} · {m.category || 'Commerce'}
+                                  </p>
+                                </div>
+                              </div>
                             </td>
                             <td className="py-3 px-4">
                               <p className="text-[#D5E1EC]">{m.ownerName}</p>
@@ -1844,6 +1926,71 @@ export const AdminConsoleView: React.FC<Props> = ({
                           </tr>
                         );
                       })}
+                      {apkShopsOnly.map((shop) => (
+                        <tr key={`apk-${shop.boutiqueId}`} className="hover:bg-[#1E4163]">
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-2.5">
+                              <ConsoleShopAvatar
+                                name={shop.shopName || shop.ownerName}
+                                photoDataUrl={shop.ownerPhotoDataUrl}
+                                size="sm"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-white truncate">
+                                  {shop.shopName || shop.boutiqueId}
+                                </p>
+                                <p className="text-xs font-mono text-[#C6DAEE] truncate">
+                                  {shop.city || '—'} · APK · {shop.boutiqueId}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <p className="text-[#D5E1EC]">{shop.ownerName || '—'}</p>
+                            <p className="text-xs font-mono text-[#9DB4CA]">
+                              {shop.ownerPhoneMasked || '—'}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 font-mono">
+                            <p className="text-white uppercase">{shop.subscriptionPlanId}</p>
+                            <p className="text-xs text-[#9DB4CA]">
+                              {shop.subscriptionExpirationDate?.slice(0, 10) || '—'}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 font-mono tabular-nums">
+                            <p className="text-white">
+                              {shop.devices.length} {shop.devices.length > 1 ? 'appareils' : 'appareil'}
+                            </p>
+                            <p className="text-xs text-[#9DB4CA]">Sync APK</p>
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[#9DB4CA]">APK</td>
+                          <td className="py-3 px-4">
+                            <span
+                              className="font-semibold"
+                              style={{
+                                color:
+                                  shop.status === 'actif'
+                                    ? '#72D6A3'
+                                    : shop.status === 'en_attente'
+                                      ? '#F3C87D'
+                                      : '#FAD4D4',
+                              }}
+                            >
+                              {shop.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setTab('apk_shops')}
+                              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#3E648B] bg-[#102438] hover:bg-[#2864A5] text-white font-semibold inline-flex items-center gap-1.5 transition-colors"
+                            >
+                              <Smartphone className="w-3.5 h-3.5 text-[#7FD4D7]" />
+                              <span>Gérer APK</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -1971,22 +2118,29 @@ export const AdminConsoleView: React.FC<Props> = ({
                     >
                       <div className="space-y-3">
                         <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <h2 className="text-base font-display font-bold text-white truncate">
-                                {m.boutiqueName}
-                              </h2>
-                              <span
-                                className="text-xs font-semibold shrink-0"
-                                style={{ color: statusColor(m.status) }}
-                              >
-                                • {m.status}
-                              </span>
+                          <div className="flex items-start gap-3 min-w-0">
+                            <ConsoleShopAvatar
+                              name={m.boutiqueName || m.ownerName}
+                              photoDataUrl={apkPhotoByBoutiqueId[m.boutiqueId]}
+                              size="md"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <h2 className="text-base font-display font-bold text-white truncate">
+                                  {m.boutiqueName}
+                                </h2>
+                                <span
+                                  className="text-xs font-semibold shrink-0"
+                                  style={{ color: statusColor(m.status) }}
+                                >
+                                  • {m.status}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#C6DAEE]">
+                                {m.category || 'Commerce général'} · {m.city}
+                                {m.address ? ` (${m.address})` : ''}
+                              </p>
                             </div>
-                            <p className="text-xs text-[#C6DAEE]">
-                              {m.category || 'Commerce général'} · {m.city}
-                              {m.address ? ` (${m.address})` : ''}
-                            </p>
                           </div>
 
                           <div className="text-right shrink-0">
@@ -2130,6 +2284,80 @@ export const AdminConsoleView: React.FC<Props> = ({
                   );
                 })}
               </div>
+            )}
+
+            {apkShopsOnly.length > 0 && (
+              <section className="space-y-3 pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-display font-bold text-white">
+                      Boutiques APK synchronisées ({apkShopsOnly.length})
+                    </h2>
+                    <p className="text-xs text-[#C6DAEE]">
+                      Boutiques enregistrées directement depuis l’application Android (mode local + synchro serveur).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('apk_shops')}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#3E648B] bg-[#102438] hover:bg-[#2864A5] text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Smartphone className="w-3.5 h-3.5 text-[#7FD4D7]" />
+                    <span>Ouvrir la gestion APK →</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {apkShopsOnly.map((shop) => (
+                    <div
+                      key={`merchants-apk-${shop.boutiqueId}`}
+                      className="rounded-xl border border-[#25476B] bg-[#17324D] p-5 flex items-start justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <ConsoleShopAvatar
+                          name={shop.shopName || shop.ownerName}
+                          photoDataUrl={shop.ownerPhotoDataUrl}
+                          size="md"
+                        />
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-sm font-display font-bold text-white truncate">
+                              {shop.shopName || shop.boutiqueId}
+                            </h3>
+                            <span
+                              className="text-xs font-semibold"
+                              style={{
+                                color:
+                                  shop.status === 'actif'
+                                    ? '#72D6A3'
+                                    : shop.status === 'en_attente'
+                                      ? '#F3C87D'
+                                      : '#FAD4D4',
+                              }}
+                            >
+                              • {shop.status}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#C6DAEE] truncate">
+                            {shop.ownerName || '—'} · {shop.city || '—'} · {shop.ownerPhoneMasked || '—'}
+                          </p>
+                          <p className="text-[11px] font-mono text-[#9DB4CA]">
+                            {shop.boutiqueId} · {shop.subscriptionPlanId.toUpperCase()} · {shop.devices.length}{' '}
+                            {shop.devices.length > 1 ? 'appareils' : 'appareil'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setTab('apk_shops')}
+                        className="shrink-0 min-h-[36px] px-3 py-1.5 rounded-xl border border-[#3E648B] bg-[#102438] hover:bg-[#2864A5] text-xs font-semibold text-white transition-colors"
+                      >
+                        Gérer
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
             )}
 
             <AdminTrialAndMerchantsPanel

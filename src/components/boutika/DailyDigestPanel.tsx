@@ -11,6 +11,7 @@ import {
   Eye,
   FileText,
   Info,
+  Lock,
   MessageCircle,
   RefreshCw,
   RotateCcw,
@@ -43,6 +44,7 @@ import {
   shouldResetTriggerForTimeChange,
 } from '../../utils/digestSchedule';
 import { formatDailyActionsWhatsAppText } from '../../utils/pdfDailyActions';
+import { verifyClosingPin, type ShopLockConfig } from '../../utils/shopLock';
 import { downloadDailyActionsPdf, shareDailyActionsPdf } from '../../utils/pdfDownloadShare';
 import type {
   NormalizedPermissionState,
@@ -81,6 +83,7 @@ interface Props {
     message: string;
   }>;
   onResetLocalShop: () => void;
+  shopLockConfig?: ShopLockConfig;
   isCloudMode?: boolean;
   cloudUserEmail?: string | null;
   isOnline?: boolean;
@@ -113,6 +116,7 @@ export const DailyDigestPanel: React.FC<Props> = ({
   onSyncDigestSchedule,
   onTestDigestNotification,
   onResetLocalShop,
+  shopLockConfig,
   isCloudMode = false,
   cloudUserEmail = null,
   isOnline = true,
@@ -135,7 +139,11 @@ export const DailyDigestPanel: React.FC<Props> = ({
   );
   const [pdfFeedback, setPdfFeedback] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => new Date());
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmResetStep, setConfirmResetStep] = useState<0 | 1 | 2>(0);
+  const [resetPinInput, setResetPinInput] = useState('');
+  const [resetPinError, setResetPinError] = useState<string | null>(null);
+  const [resetAckChecked, setResetAckChecked] = useState(false);
+  const [resetVerifying, setResetVerifying] = useState(false);
   const [blankFormOpen, setBlankFormOpen] = useState(false);
   const [blankName, setBlankName] = useState('');
   const [blankOwner, setBlankOwner] = useState('');
@@ -941,7 +949,10 @@ export const DailyDigestPanel: React.FC<Props> = ({
                   type="button"
                   onClick={() => {
                     setBlankFormOpen(true);
-                    setConfirmReset(false);
+                    setConfirmResetStep(0);
+                    setResetPinInput('');
+                    setResetPinError(null);
+                    setResetAckChecked(false);
                   }}
                   className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] text-[#1D5CA4] hover:bg-[#E2ECF7] transition-colors"
                 >
@@ -950,53 +961,206 @@ export const DailyDigestPanel: React.FC<Props> = ({
                 </button>
               )}
 
-              {!confirmReset ? (
+              {confirmResetStep === 0 && (
                 <button
                   type="button"
                   onClick={() => {
-                    setConfirmReset(true);
+                    setConfirmResetStep(1);
+                    setResetPinInput('');
+                    setResetPinError(null);
+                    setResetAckChecked(false);
                     setBlankFormOpen(false);
                   }}
                   className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#B83737] bg-[#FDF1F1] hover:bg-[#FCE6E6] border border-[#EFC2C2] rounded-xl shrink-0 transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>Réinitialiser l’espace local</span>
+                  <span>Réinitialiser la boutique</span>
                 </button>
-              ) : (
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={() =>
-                      runDelayed('reset-local-shop', () => {
-                        onResetLocalShop();
-                        setConfirmReset(false);
-                        setPreviewOpen(false);
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[44px] text-xs font-semibold text-white bg-[#B83737] hover:bg-[#A63535] disabled:opacity-75 rounded-lg transition-colors"
-                  >
-                    {isPendingKey('reset-local-shop') ? (
-                      <>
-                        <ValidationSpinner size="xs" />
-                        <span>Réinitialisation…</span>
-                      </>
-                    ) : (
-                      <span>Confirmer la remise à zéro</span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isPending}
-                    onClick={() => setConfirmReset(false)}
-                    className="px-3.5 py-2 min-h-[44px] text-xs font-medium text-[#0F2336] bg-[#F1F5F9] hover:bg-[#DCE4ED] border border-[#DCE4ED] disabled:opacity-50 rounded-lg transition-colors"
-                  >
-                    Annuler
-                  </button>
-                </div>
               )}
             </div>
           </div>
+
+          {confirmResetStep === 1 && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (resetVerifying) return;
+                setResetPinError(null);
+                const lockEnabled = Boolean(
+                  shopLockConfig?.enabled && shopLockConfig.pinHash && shopLockConfig.pinSalt,
+                );
+                if (lockEnabled && shopLockConfig) {
+                  if (!resetPinInput.trim()) {
+                    setResetPinError('Saisissez le code de verrou de la boutique.');
+                    return;
+                  }
+                  setResetVerifying(true);
+                  try {
+                    const ok = await verifyClosingPin(resetPinInput, shopLockConfig);
+                    if (!ok) {
+                      setResetPinError('Code de verrou incorrect. Réinitialisation bloquée.');
+                      return;
+                    }
+                  } finally {
+                    setResetVerifying(false);
+                  }
+                } else if (!resetAckChecked) {
+                  setResetPinError(
+                    'Cochez la case de confirmation avant de passer à la validation finale.',
+                  );
+                  return;
+                }
+                setConfirmResetStep(2);
+              }}
+              className="rounded-xl border border-[#F3D19E] bg-[#FFF8EB] p-4 space-y-3"
+            >
+              <div className="flex items-start gap-2.5">
+                <Lock className="w-4 h-4 text-[#9A5B06] shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs text-[#5C3A06]">
+                  <p className="font-bold">
+                    Confirmation 1/2 — Vérification de sécurité avant réinitialisation
+                  </p>
+                  <p>
+                    Cette action efface les données locales de <strong>{boutique.name}</strong> ({products.length} produits, {sales.length} ventes). Exportez d&apos;abord une sauvegarde chiffrée (.boutika) si nécessaire.
+                  </p>
+                </div>
+              </div>
+
+              {shopLockConfig?.enabled && shopLockConfig.pinHash && shopLockConfig.pinSalt ? (
+                <div className="max-w-xs space-y-1">
+                  <label
+                    htmlFor="reset-shop-lock-pin"
+                    className="block text-xs font-semibold text-[#5C3A06]"
+                  >
+                    Code de verrou de la boutique *
+                  </label>
+                  <input
+                    id="reset-shop-lock-pin"
+                    type="password"
+                    inputMode="numeric"
+                    value={resetPinInput}
+                    onChange={(e) => {
+                      setResetPinInput(e.target.value);
+                      setResetPinError(null);
+                    }}
+                    placeholder="Saisissez votre code secret"
+                    className="w-full px-3 py-2 min-h-[42px] text-sm font-mono tracking-widest rounded-lg border border-[#E5C07B] bg-white text-[#0F2336]"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs text-[#9A5B06] font-medium">
+                    Aucun code de verrou n&apos;est encore défini sur cette boutique (recommandé : activez-le ci-dessus dans « Code de fermeture de la boutique »).
+                  </p>
+                  <label className="flex items-start gap-2 text-xs text-[#5C3A06] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={resetAckChecked}
+                      onChange={(e) => {
+                        setResetAckChecked(e.target.checked);
+                        setResetPinError(null);
+                      }}
+                      className="w-4 h-4 mt-0.5 accent-[#B83737]"
+                    />
+                    <span>
+                      Je comprends que cette réinitialisation supprimera les données locales non sauvegardées.
+                    </span>
+                  </label>
+                </div>
+              )}
+
+              {resetPinError && (
+                <TrustCallout tone="danger">
+                  <p className="text-xs font-medium">{resetPinError}</p>
+                </TrustCallout>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={resetVerifying}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[42px] text-xs font-semibold text-white bg-[#B83737] hover:bg-[#9E2D2D] disabled:opacity-75 rounded-lg transition-colors"
+                >
+                  {resetVerifying ? (
+                    <>
+                      <ValidationSpinner size="xs" />
+                      <span>Vérification du code…</span>
+                    </>
+                  ) : (
+                    <span>Continuer vers la confirmation finale (1/2)</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={resetVerifying}
+                  onClick={() => {
+                    setConfirmResetStep(0);
+                    setResetPinInput('');
+                    setResetPinError(null);
+                    setResetAckChecked(false);
+                  }}
+                  className="px-3.5 py-2 min-h-[42px] text-xs font-medium text-[#0F2336] bg-white hover:bg-[#F1F5F9] border border-[#DCE4ED] rounded-lg transition-colors"
+                >
+                  Annuler
+                </button>
+              </div>
+            </form>
+          )}
+
+          {confirmResetStep === 2 && (
+            <div className="rounded-xl border-2 border-[#B83737] bg-[#FDF1F1] p-4 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-[#B83737] shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs text-[#7B1E1E]">
+                  <p className="font-display font-bold text-sm">
+                    Confirmation finale 2/2 — Action irréversible
+                  </p>
+                  <p>
+                    Êtes-vous absolument certain de vouloir réinitialiser <strong>{boutique.name}</strong> ({products.length} produits, {sales.length} ventes) ? Sans sauvegarde chiffrée (.boutika), ces données seront définitivement perdues sur cet appareil.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() =>
+                    runDelayed('reset-local-shop', () => {
+                      onResetLocalShop();
+                      setConfirmResetStep(0);
+                      setResetPinInput('');
+                      setResetPinError(null);
+                      setResetAckChecked(false);
+                      setPreviewOpen(false);
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-bold text-white bg-[#B83737] hover:bg-[#9E2D2D] disabled:opacity-75 rounded-lg transition-colors"
+                >
+                  {isPendingKey('reset-local-shop') ? (
+                    <>
+                      <ValidationSpinner size="xs" />
+                      <span>Réinitialisation en cours…</span>
+                    </>
+                  ) : (
+                    <span>Oui, réinitialiser définitivement (2/2)</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => {
+                    setConfirmResetStep(0);
+                    setResetPinInput('');
+                    setResetPinError(null);
+                    setResetAckChecked(false);
+                  }}
+                  className="px-4 py-2.5 min-h-[44px] text-xs font-semibold text-[#0F2336] bg-white hover:bg-[#F1F5F9] border border-[#DCE4ED] disabled:opacity-50 rounded-lg transition-colors"
+                >
+                  Annuler et garder mes données
+                </button>
+              </div>
+            </div>
+          )}
 
           {blankFormOpen && onStartBlankShop && (
             <form

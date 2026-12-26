@@ -10,11 +10,13 @@ import {
   KeyRound,
   Lock,
   LogOut,
+  Plus,
   ShieldCheck,
   Smartphone,
   Store,
   Wifi,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { formatFCFA, slugifyBoutique } from '../../data/boutikaSeed';
 import type {
@@ -395,17 +397,98 @@ export const BoutiqueSettingsView: React.FC<{
     setForm(boutique);
   }, [boutique]);
 
-  const paymentOptions: PaymentMethodBF[] = ['Espèces', 'Orange Money', 'Moov Money', 'Carte bancaire'];
+  const defaultPaymentOptions: PaymentMethodBF[] = [
+    'Espèces',
+    'Orange Money',
+    'Moov Money',
+    'Carte bancaire',
+  ];
+  const [showAddPayment, setShowAddPayment] = useState(false);
+  const [newPaymentLabel, setNewPaymentLabel] = useState('');
+  const [paymentFeedback, setPaymentFeedback] = useState<string | null>(null);
+
+  const paymentOptions: PaymentMethodBF[] = useMemo(() => {
+    const merged: PaymentMethodBF[] = [...defaultPaymentOptions];
+    const seen = new Set(merged.map((m) => m.trim().toLowerCase()));
+    for (const m of form.acceptedPayments) {
+      const clean = m.trim();
+      const key = clean.toLowerCase();
+      if (clean && !seen.has(key)) {
+        seen.add(key);
+        merged.push(clean);
+      }
+    }
+    return merged;
+  }, [form.acceptedPayments]);
+
+  const maxAcceptedPayments = 6;
+  const maxDevicesAllowed = currentPlan.maxDevices ?? 2;
 
   const togglePayment = (m: PaymentMethodBF) => {
+    setPaymentFeedback(null);
+    setForm((prev) => {
+      const isActive = prev.acceptedPayments.includes(m);
+      if (isActive) {
+        if (prev.acceptedPayments.length <= 1) {
+          setPaymentFeedback('Conservez au moins un mode de paiement actif.');
+          return prev;
+        }
+        return {
+          ...prev,
+          acceptedPayments: prev.acceptedPayments.filter((x) => x !== m),
+        };
+      }
+      if (prev.acceptedPayments.length >= maxAcceptedPayments) {
+        setPaymentFeedback(
+          `Maximum ${maxAcceptedPayments} modes actifs simultanément pour rester compatible avec la sauvegarde cloud.`,
+        );
+        return prev;
+      }
+      return {
+        ...prev,
+        acceptedPayments: [...prev.acceptedPayments, m],
+      };
+    });
+  };
+
+  const handleAddCustomPayment = () => {
+    const clean = newPaymentLabel.trim().replace(/\s+/g, ' ');
+    if (clean.length < 2 || clean.length > 32) {
+      setPaymentFeedback('Le nom du mode de paiement doit contenir entre 2 et 32 caractères.');
+      return;
+    }
+    const exists = paymentOptions.some((m) => m.trim().toLowerCase() === clean.toLowerCase());
+    if (exists) {
+      setPaymentFeedback(`« ${clean} » existe déjà dans votre liste.`);
+      return;
+    }
+    if (form.acceptedPayments.length >= maxAcceptedPayments) {
+      setPaymentFeedback(
+        `Maximum ${maxAcceptedPayments} modes actifs simultanément. Désactivez-en un avant d’en ajouter un nouveau.`,
+      );
+      return;
+    }
     setForm((prev) => ({
       ...prev,
-      acceptedPayments: prev.acceptedPayments.includes(m)
-        ? prev.acceptedPayments.length > 1
-          ? prev.acceptedPayments.filter((x) => x !== m)
-          : prev.acceptedPayments
-        : [...prev.acceptedPayments, m],
+      acceptedPayments: [...prev.acceptedPayments, clean],
     }));
+    setNewPaymentLabel('');
+    setShowAddPayment(false);
+    setPaymentFeedback(`Mode « ${clean} » ajouté. Cliquez sur « Enregistrer les paramètres » pour valider.`);
+  };
+
+  const handleRemoveCustomPayment = (m: PaymentMethodBF) => {
+    setPaymentFeedback(null);
+    setForm((prev) => {
+      if (prev.acceptedPayments.length <= 1 && prev.acceptedPayments.includes(m)) {
+        setPaymentFeedback('Conservez au moins un mode de paiement actif.');
+        return prev;
+      }
+      return {
+        ...prev,
+        acceptedPayments: prev.acceptedPayments.filter((x) => x !== m),
+      };
+    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -494,7 +577,8 @@ export const BoutiqueSettingsView: React.FC<{
                     </p>
                     <p className="text-[#5A6B7C] leading-relaxed">
                       Boutique enregistrée sur cet appareil (numéro utilisé comme identifiant local,
-                      sans vérification SMS). Sauvegardez régulièrement sur un autre support.
+                      sans vérification SMS). Pour synchroniser plusieurs téléphones de gérants sur
+                      cette même boutique en temps réel, la liaison Google native devra être activée.
                     </p>
                   </>
                 ) : (
@@ -503,10 +587,18 @@ export const BoutiqueSettingsView: React.FC<{
                     <p className="text-[#5A6B7C] leading-relaxed">
                       Vos données sont enregistrées directement sur cet appareil avec votre numéro
                       de téléphone et votre code PIN personnel. Le numéro et le code PIN ne suffisent
-                      pas à récupérer une boutique perdue sans sauvegarde chiffrée (.boutika).
+                      pas à synchroniser ou récupérer une boutique perdue sans sauvegarde chiffrée (.boutika).
                     </p>
                   </>
                 )}
+
+                <div className="rounded-lg border border-[#DCE4ED] bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#475569] leading-relaxed">
+                  <strong className="text-[#0B1F33]">Multi-appareils (plusieurs gérants) :</strong>{' '}
+                  Google Sign-In natif Android peut relier plusieurs téléphones à la même boutique
+                  sans ouvrir de navigateur externe. Ce mode est volontairement en attente dans
+                  cette version APK (en attendant l’activation de la clé Release SHA-1 côté Google).
+                  En attendant, utilisez la sauvegarde chiffrée (.boutika) ou le transfert direct.
+                </div>
 
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button
@@ -703,26 +795,109 @@ export const BoutiqueSettingsView: React.FC<{
           </div>
         </div>
 
-        <div>
-          <label className="block text-xs font-medium text-[#0F2336] mb-1.5">
-            Modes de paiement acceptés en boutique
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {paymentOptions.map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => togglePayment(m)}
-                className={`px-3 py-2 min-h-[38px] text-xs font-semibold rounded-lg border transition-colors ${
-                  form.acceptedPayments.includes(m)
-                    ? 'bg-[#0B1F33] text-white border-[#0B1F33]'
-                    : 'bg-white text-[#5A6B7C] border-[#DCE4ED] hover:bg-[#F1F5F9]'
-                }`}
-              >
-                {m}
-              </button>
-            ))}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="block text-xs font-medium text-[#0F2336]">
+              Modes de paiement acceptés en boutique
+            </label>
+            <span className="text-[11px] text-[#5A6B7C]">
+              {form.acceptedPayments.length}/{maxAcceptedPayments} actifs
+            </span>
           </div>
+          <div className="flex flex-wrap gap-2">
+            {paymentOptions.map((m) => {
+              const isCustom = !defaultPaymentOptions.includes(m);
+              const isActive = form.acceptedPayments.includes(m);
+              return (
+                <div key={m} className="inline-flex items-stretch">
+                  <button
+                    type="button"
+                    onClick={() => togglePayment(m)}
+                    className={`px-3 py-2 min-h-[38px] text-xs font-semibold border transition-colors ${
+                      isCustom ? 'rounded-l-lg border-r-0' : 'rounded-lg'
+                    } ${
+                      isActive
+                        ? 'bg-[#0B1F33] text-white border-[#0B1F33]'
+                        : 'bg-white text-[#5A6B7C] border-[#DCE4ED] hover:bg-[#F1F5F9]'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                  {isCustom && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveCustomPayment(m)}
+                      title={`Supprimer ${m}`}
+                      aria-label={`Supprimer ${m}`}
+                      className={`px-2 min-h-[38px] rounded-r-lg border transition-colors flex items-center justify-center ${
+                        isActive
+                          ? 'bg-[#163452] text-white border-[#0B1F33] hover:bg-[#B83737] hover:border-[#B83737]'
+                          : 'bg-[#F8FAFC] text-[#5A6B7C] border-[#DCE4ED] hover:bg-[#FDF1F1] hover:text-[#B83737]'
+                      }`}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentFeedback(null);
+                setShowAddPayment((v) => !v);
+              }}
+              aria-label="Ajouter un nouveau mode de paiement"
+              title="Ajouter un nouveau mode de paiement"
+              className="inline-flex items-center justify-center gap-1 px-3 py-2 min-h-[38px] text-xs font-semibold rounded-lg border border-dashed border-[#1D5CA4] bg-[#EFF5FB] text-[#1D5CA4] hover:bg-[#E1EEF9] transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Ajouter</span>
+            </button>
+          </div>
+
+          {showAddPayment && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#C6DAEE] bg-[#F8FBFF] p-2.5">
+              <input
+                type="text"
+                value={newPaymentLabel}
+                onChange={(e) => setNewPaymentLabel(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddCustomPayment();
+                  }
+                }}
+                maxLength={32}
+                placeholder="Ex : Wave, Coris Money, Chèque…"
+                className="flex-1 min-w-[180px] px-3 py-2 text-xs rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={handleAddCustomPayment}
+                className="px-3 py-2 min-h-[36px] text-xs font-semibold rounded-lg bg-[#1D5CA4] hover:bg-[#174A85] text-white transition-colors"
+              >
+                Ajouter
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddPayment(false);
+                  setNewPaymentLabel('');
+                }}
+                className="px-2.5 py-2 min-h-[36px] text-xs font-semibold rounded-lg border border-[#DCE4ED] bg-white text-[#5A6B7C] hover:bg-[#F1F5F9] transition-colors"
+              >
+                Annuler
+              </button>
+            </div>
+          )}
+
+          {paymentFeedback && (
+            <p className="text-[11px] font-medium text-[#1D5CA4] leading-relaxed">
+              {paymentFeedback}
+            </p>
+          )}
         </div>
 
         <div className="flex justify-end pt-3 border-t border-[#DCE4ED]">
@@ -750,8 +925,18 @@ export const BoutiqueSettingsView: React.FC<{
           <h2 className="text-base font-display font-bold">Sécurité &amp; Sessions connectées</h2>
         </div>
         <p className="text-xs text-[#5A6B7C] leading-relaxed">
-          Contrôle des appareils autorisés (maximum 2 sessions simultanées). Déconnectez tout appareil inconnu en un clic.
+          Votre formule <strong className="text-[#0F2336]">{currentPlan.name}</strong> autorise{' '}
+          <strong className="text-[#0F2336]">
+            {maxDevicesAllowed} {maxDevicesAllowed > 1 ? 'téléphones' : 'téléphone'}
+          </strong>{' '}
+          sur cette même boutique (sans payer un 2e abonnement). Déconnectez tout appareil inconnu en un clic.
         </p>
+        <div className="rounded-lg border border-[#C6DAEE] bg-[#F8FBFF] px-3 py-2.5 text-[11px] text-[#334155] leading-relaxed">
+          <strong className="text-[#0B1F33]">Comment relier plusieurs gérants ?</strong>{' '}
+          L’enregistrement APK rattache déjà plusieurs téléphones à la même boutique (même numéro
+          propriétaire) pour le suivi de l’abonnement. Pour partager <strong>les ventes, produits et stocks en temps réel</strong> entre
+          les téléphones de vos gérants, il faudra activer la synchronisation Google native (voir carte « Sauvegarde Cloud Google » ci-dessus).
+        </div>
 
         <div className="divide-y divide-[#DCE4ED]">
           {sessions.map((s) => (
@@ -1057,6 +1242,7 @@ export const BoutiqueSettingsView: React.FC<{
           onSyncDigestSchedule={onSyncDigestSchedule}
           onTestDigestNotification={onTestDigestNotification}
           onResetLocalShop={onResetLocalShop}
+          shopLockConfig={shopLockConfig}
           isCloudMode={isCloudMode}
           cloudUserEmail={cloudUserEmail}
           isOnline={isOnline}

@@ -484,33 +484,33 @@ function asBool(value: unknown, fallback = false): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+function sanitizePaymentLabel(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/\s+/g, ' ').trim().slice(0, 32);
+}
+
 function asPaymentMethod(value: unknown): PaymentMethodBF {
-  if (
-    value === 'Orange Money' ||
-    value === 'Moov Money' ||
-    value === 'Carte bancaire' ||
-    value === 'Agrégateur UEMOA' ||
-    value === 'Crédit client'
-  ) {
-    return value;
+  const cleaned = sanitizePaymentLabel(value);
+  if (cleaned.length >= 2) {
+    return cleaned;
   }
   return 'Espèces';
 }
 
 function asPaymentsList(value: unknown): PaymentMethodBF[] {
   if (!Array.isArray(value)) return ['Espèces', 'Orange Money'];
-  const valid: PaymentMethodBF[] = [
-    'Espèces',
-    'Orange Money',
-    'Moov Money',
-    'Carte bancaire',
-    'Agrégateur UEMOA',
-    'Crédit client',
-  ];
-  const out = value.filter(
-    (v): v is PaymentMethodBF => typeof v === 'string' && valid.includes(v as PaymentMethodBF),
-  );
-  return out.length > 0 ? out.slice(0, 6) : ['Espèces', 'Orange Money'];
+  const seen = new Set<string>();
+  const out: PaymentMethodBF[] = [];
+  for (const item of value) {
+    const cleaned = sanitizePaymentLabel(item);
+    if (cleaned.length < 2) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+    if (out.length >= 6) break;
+  }
+  return out.length > 0 ? out : ['Espèces', 'Orange Money'];
 }
 
 function mapDocToBoutique(data: DocumentData): {

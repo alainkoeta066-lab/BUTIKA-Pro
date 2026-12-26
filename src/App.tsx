@@ -931,6 +931,7 @@ export default function App() {
   const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
   const [apkSyncChecking, setApkSyncChecking] = useState(false);
   const ackedApkCommandIdsRef = useRef<Set<string>>(new Set());
+  const clearOwnerPhotoPendingRef = useRef(false);
   const apkSyncPayloadRef = useRef<{
     boutique: BoutiqueProfile;
     subscription: SubscriptionRecord;
@@ -2330,12 +2331,17 @@ export default function App() {
       if (isManualRetry) setApkSyncChecking(true);
       try {
         const snapshot = apkSyncPayloadRef.current;
+        const shouldClearPhoto = clearOwnerPhotoPendingRef.current;
         const result = await syncLocalShopWithServer({
           boutique: snapshot.boutique,
           subscription: snapshot.subscription,
-          ownerPhotoDataUrl: activeOwnerProfile.photoDataUrl ?? '',
+          ownerPhotoDataUrl: activeOwnerProfile.photoDataUrl || undefined,
+          clearOwnerPhoto: shouldClearPhoto,
         });
         if (cancelled || !result.ok) return;
+        if (shouldClearPhoto) {
+          clearOwnerPhotoPendingRef.current = false;
+        }
 
         const { sync } = result;
         if (sync.deviceRevoked) {
@@ -2711,11 +2717,13 @@ export default function App() {
   const handleUpdateProfilePhoto = useCallback(
     (photoDataUrl: string | null) => {
       saveStoredProfilePhoto(activeBoutique.id, photoDataUrl);
+      clearOwnerPhotoPendingRef.current = !photoDataUrl;
       setOwnerProfile((prev) => ({
         ...prev,
         photoDataUrl: photoDataUrl || undefined,
         updatedAt: todayDate(),
       }));
+      setApkSyncRetryNonce((n) => n + 1);
     },
     [activeBoutique.id],
   );
