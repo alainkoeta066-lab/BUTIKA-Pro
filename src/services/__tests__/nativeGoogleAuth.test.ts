@@ -22,7 +22,7 @@ describe('nativeGoogleAuth — pont Google Firebase natif', () => {
 
   it('ne lance pas le sélecteur natif hors d’Android/iOS', async () => {
     await expect(signInWithCapacitorGoogleAuthPlugin()).rejects.toMatchObject({
-      code: 'auth/merchant-google-disabled',
+      code: 'auth/native-google-unavailable',
     });
   });
 
