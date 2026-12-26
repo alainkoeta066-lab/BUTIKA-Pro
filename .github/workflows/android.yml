@@ -68,6 +68,9 @@ jobs:
           NODE
           echo "npm audit exit code: $AUDIT_EXIT (rapport informatif, non bloquant pour le build)"
 
+      - name: Vérifier la cohérence Firebase et des règles Firestore
+        run: node scripts/validate-firebase-config.mjs
+
       - name: Vérifier le typage TypeScript
         run: npm run lint
 
