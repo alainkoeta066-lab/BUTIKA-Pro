@@ -5451,11 +5451,12 @@ export default function App() {
             cloudBoutiqueError={merchantCloud.error ?? null}
             onRetryCloudLookup={handleRetryMerchantCloudLookup}
             cloudAuthBusy={cloudAuthBusy}
+            cloudAuthError={cloudAuthError}
+            onSignInGoogle={handleMerchantGoogleSignIn}
             onBackToPublic={exitToPublicSurface}
             onCompleteOnboarding={handleCompleteOnboarding}
             onLoginExisting={() => enterMerchantSurface('local')}
             existingLocalAccounts={localAccountsSummary}
-            onCreateLocalPhoneAccount={handleCreateLocalPhoneAccount}
             onLoginLocalPhoneAccount={handleLoginLocalPhoneAccount}
             onRestoreLocalAccountFromBackup={handleRestoreLocalAccountFromBackup}
             onDirectShopReceived={handleDirectShopReceived}
