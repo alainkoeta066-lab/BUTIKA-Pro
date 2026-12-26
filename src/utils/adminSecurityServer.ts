@@ -38,7 +38,7 @@ export const DEFAULT_NO_IAM_CAPABILITIES: AdminIamCapabilities = {
   limitations: [
     'Mode sans IAM actif : verifyIdToken(token) vérifie la signature RSA et l’expiration localement sans verifyIdToken(token, true) (vérification de révocation Firebase en temps réel inactive).',
     'Écriture automatique des Custom Claims (platformOwner / role) indisponible sans rôle IAM Firebase Auth Admin.',
-    'Le serveur accède à Firestore via REST avec le Bearer ID Token du propriétaire soumis aux règles firestore.rules (pas d’accès privilège firebase-admin/firestore).',
+    'Le registre APK et le hash du Code Maître utilisent Firebase Admin Firestore lorsque le compte de service Cloud Run est configuré ; les autres opérations admin restent soumises aux contrôles Firebase ID Token et règles Firestore.',
   ],
   requiredIamRolesForFullAdminSdk: [
     'roles/firebaseauth.viewer (vérification révocation temps réel)',
