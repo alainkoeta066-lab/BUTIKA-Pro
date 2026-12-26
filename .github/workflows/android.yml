@@ -1,6 +1,11 @@
 name: Android CI (PR & Checks)
 
 on:
+  push:
+    branches:
+      - 'feat/**'
+      - 'feature/**'
+      - 'fix/**'
   pull_request:
     branches:
       - main
