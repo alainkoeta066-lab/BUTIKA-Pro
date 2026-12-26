@@ -707,8 +707,9 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         userAgentSummary,
         firstSeenAt: nowIso,
         lastSeenAt: nowIso,
-        revoked: false,
-        revokedReason: '',
+        // Un second appareil est visible dans la console mais reste bloqué jusqu'à son autorisation.
+        revoked: true,
+        revokedReason: 'Nouvel appareil en attente d’autorisation par l’administration.',
         tokenHash: hashValue(rawDeviceToken),
       };
       existingShop.devices.push(newDevice);
