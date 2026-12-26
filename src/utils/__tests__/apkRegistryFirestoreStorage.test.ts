@@ -4,16 +4,16 @@ import { createFirestoreApkRegistryStorage } from '../apkRegistryFirestoreStorag
 import type { ApkAuditLogEntry, ApkShopRecord } from '../apkRegistryServer.ts';
 
 type DocValue = Record<string, unknown>;
-type Ref = { collection: string; id: string; path: string };
+type Ref = {
+  collection: string;
+  id: string;
+  path: string;
+  get: () => Promise<ReturnType<typeof snapshot>>;
+};
 
 function createFakeFirestore(): Firestore {
   const docs = new Map<string, DocValue>();
-  const makeRef = (collection: string, id: string): Ref => ({
-    collection,
-    id,
-    path: `${collection}/${id}`,
-  });
-  const snapshot = (ref: Ref) => {
+  const snapshot = (ref: Omit<Ref, 'get'>) => {
     const value = docs.get(ref.path);
     return {
       exists: Boolean(value),
@@ -21,6 +21,10 @@ function createFakeFirestore(): Firestore {
       data: () => value,
       get: (field: string) => value?.[field],
     };
+  };
+  const makeRef = (collection: string, id: string): Ref => {
+    const base = { collection, id, path: `${collection}/${id}` };
+    return { ...base, get: async () => snapshot(base) };
   };
   const collection = (name: string) => ({
     doc: (id: string) => makeRef(name, id),
