@@ -436,6 +436,14 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     return adapterRes;
   };
 
+  const isProductionRuntime = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
+  if (isProductionRuntime && !process.env.ADMIN_SESSION_SECRET?.trim()) {
+    throw new Error('ADMIN_SESSION_SECRET doit être configuré en production pour signer les sessions administrateur.');
+  }
+  if (isProductionRuntime && !process.env.APK_REGISTRY_TOKEN_SECRET?.trim()) {
+    throw new Error('APK_REGISTRY_TOKEN_SECRET doit être configuré en production pour sécuriser les appareils enrôlés.');
+  }
+
   const firebaseCfg = loadFirebaseAppletConfig();
   const firestoreAdapter =
     firebaseCfg && !customOptions?.disableFirestoreRest
@@ -483,7 +491,6 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   });
 
   const registryOverrides = customOptions?.apkRegistryOptions ?? {};
-  const isProductionRuntime = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
   const adminFirestore = isProductionRuntime ? getFirebaseAdminFirestore() : null;
   const registryStorage =
     registryOverrides.storage ??
@@ -507,7 +514,6 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     tokenSecret:
       registryOverrides.tokenSecret ||
       process.env.APK_REGISTRY_TOKEN_SECRET?.trim() ||
-      process.env.ADMIN_SESSION_SECRET?.trim() ||
       undefined,
     authenticateOwnerSession: async (req, res) => {
       const ctx = await adminSecurity.authenticateOwnerSession(req, res);
