@@ -125,7 +125,7 @@ export const AppUpdateModal: React.FC<Props> = ({
         <div className="rounded-xl border border-[#B6DFCA] bg-[#ECF7F1] px-3.5 py-2.5 flex items-start gap-2.5 text-xs leading-relaxed text-[#0F2336]">
           <ShieldCheck className="w-4 h-4 text-[#16794B] shrink-0 mt-0.5" />
           <p>
-            <strong className="text-[#0B1F33]">Aucune perte de données :</strong> vos produits, ventes, clients et votre compte local restent intacts. Vous n&apos;avez pas besoin de vous réinscrire.
+            <strong className="text-[#0B1F33]">Vos données sont préservées :</strong> Android conserve normalement les données de l’application si le package et la signature sont identiques. Par précaution, exportez une sauvegarde avant toute mise à jour.
           </p>
         </div>
 
