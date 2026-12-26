@@ -4,7 +4,7 @@ import { APP_VERSION } from '../utils/appVersion';
 import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 import { buildStableDeviceId, summarizeUserAgent } from '../utils/remoteControl';
 import { safeLoad, safeSave } from '../utils/safeStorage';
-import type { BoutiqueProfile, SubscriptionRecord } from '../types/boutika';
+import type { BoutiqueProfile, BoutiqueRemoteOverride, GlobalRemoteConfig, SubscriptionRecord } from '../types/boutika';
 import { parseStrictAdminJsonResponse } from './adminSecurityApi';
 
 export type ApkShopAccountStatus = 'en_attente' | 'actif' | 'suspendu' | 'bloque';
@@ -97,6 +97,8 @@ export interface ApkRegistryStats {
 
 export interface ApkSyncResponsePayload {
   boutiqueId: string;
+  remoteConfig: GlobalRemoteConfig | null;
+  boutiqueOverride: BoutiqueRemoteOverride | null;
   status: ApkShopAccountStatus;
   statusReason: string;
   statusUpdatedAt: string;
@@ -124,6 +126,10 @@ function isStoredCreds(u: unknown): u is StoredSyncCredentials {
   if (typeof u !== 'object' || u === null || Array.isArray(u)) return false;
   const r = u as Record<string, unknown>;
   return typeof r.tokensByBoutique === 'object' && r.tokensByBoutique !== null;
+}
+
+export function hasStoredApkDeviceToken(boutiqueId: string): boolean {
+  return Boolean(getStoredDeviceToken(boutiqueId));
 }
 
 function getStoredDeviceToken(boutiqueId: string): string | null {
@@ -519,7 +525,7 @@ export async function updateAdminApkShopStatus(params: {
 export async function validateAdminApkSubscription(params: {
   adminSessionToken: string;
   boutiqueId: string;
-  decision: 'approve' | 'reject';
+  decision: 'approve' | 'reject' | 'approve_trial';
   planId?: string;
   durationDays?: number;
   note?: string;
@@ -539,6 +545,30 @@ export async function validateAdminApkSubscription(params: {
   );
   if (!result.ok) return result;
   return { ok: true, shop: result.data.shop };
+}
+
+export async function sendAdminApkCommand(params: {
+  adminSessionToken: string;
+  scope: 'all' | 'boutique';
+  boutiqueId?: string;
+  type: 'announcement' | 'refresh_config';
+  message?: string;
+}): Promise<{ ok: true; queuedCount: number } | { ok: false; error: string; code?: string }> {
+  const result = await adminApkFetch<{ ok: true; queuedCount: number }>(
+    '/api/admin/apk/commands',
+    params.adminSessionToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        scope: params.scope,
+        boutiqueId: params.boutiqueId,
+        type: params.type,
+        message: params.message || '',
+      }),
+    },
+  );
+  if (!result.ok) return result;
+  return { ok: true, queuedCount: Number(result.data.queuedCount) || 0 };
 }
 
 export async function toggleAdminApkDeviceRevocation(params: {

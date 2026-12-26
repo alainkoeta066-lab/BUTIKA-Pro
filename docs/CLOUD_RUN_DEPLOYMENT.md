@@ -1,0 +1,36 @@
+# Déploiement du backend BOUTIKA-Pro sur Cloud Run
+
+Le dépôt ne possédait pas de workflow de déploiement du serveur. Le workflow `.github/workflows/deploy-cloud-run.yml` a été ajouté en mode manuel et exige la confirmation `yes`.
+
+## Variables GitHub Actions à créer
+
+- `GCP_PROJECT_ID` : identifiant du projet Google Cloud.
+- `GCP_WORKLOAD_IDENTITY_PROVIDER` : ressource Workload Identity Provider.
+- `GCP_DEPLOY_SERVICE_ACCOUNT` : compte de service utilisé par GitHub Actions.
+- `CLOUD_RUN_SERVICE` : nom du service Cloud Run.
+- `CLOUD_RUN_REGION` : région Cloud Run.
+- `CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT` : compte de service utilisé par le serveur.
+- `ADMIN_OWNER_EMAIL` : adresse Google du propriétaire de la console.
+- `ADMIN_OWNER_UID` : UID Firebase du propriétaire (recommandé).
+
+## Secrets Google Secret Manager requis
+
+Créer ces secrets dans le projet Google Cloud :
+
+- `ADMIN_SESSION_SECRET`
+- `APK_REGISTRY_TOKEN_SECRET`
+- `GEMINI_API_KEY`
+
+Le compte de service Cloud Run doit avoir accès à Firestore (rôle `roles/datastore.user`) et à ces secrets (`roles/secretmanager.secretAccessor`). Le compte de déploiement GitHub doit pouvoir déployer Cloud Run, lancer Cloud Build et utiliser le compte de service d'exécution.
+
+## Après le premier déploiement
+
+1. Lancer le workflow manuel avec `confirm_deploy=yes`.
+2. Copier l'URL Cloud Run affichée dans les logs.
+3. Créer/modifier la variable GitHub Actions `VITE_API_BASE_URL` avec cette URL.
+4. Relancer le build Android pour intégrer l'adresse du serveur dans l'APK.
+5. Vérifier `/api/health`, l'inscription d'une boutique de test, l'approbation de 48 heures et la réception d'une commande distante.
+
+## Limite de session actuelle
+
+Le gestionnaire de session administrateur conserve la session active en mémoire. Le workflow limite donc le service à une instance Cloud Run. Un redémarrage peut obliger l'administrateur à se reconnecter ; les données des boutiques, elles, sont stockées durablement dans Firestore.

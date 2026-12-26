@@ -1,6 +1,11 @@
 name: Android CI (PR & Checks)
 
 on:
+  push:
+    branches:
+      - 'feat/**'
+      - 'feature/**'
+      - 'fix/**'
   pull_request:
     branches:
       - main
@@ -39,6 +44,18 @@ jobs:
       - name: Exécuter les tests unitaires
         run: npm test
 
+      - name: Vérifier la configuration du serveur central
+        id: api_config
+        env:
+          API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          if [ -z "$API_BASE_URL" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::VITE_API_BASE_URL absent : le build de vérification sera compilé, mais aucun APK téléchargeable ne sera publié."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Construire le bundle web et vérifier les ressources
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
@@ -63,6 +80,7 @@ jobs:
           ls -lh "$APK_PATH"
 
       - name: Publier l'APK Debug comme artefact téléchargeable
+        if: steps.api_config.outputs.configured == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: BOUTIKA-Pro-debug-apk

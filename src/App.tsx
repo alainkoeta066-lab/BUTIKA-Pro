@@ -168,6 +168,7 @@ import {
 } from './services/localMerchantAuth';
 import {
   ackApkCommand,
+  hasStoredApkDeviceToken,
   submitApkSubscriptionRequest,
   syncLocalShopWithServer,
 } from './services/apkRegistryClient';
@@ -544,6 +545,64 @@ function isAdminUrlRequested(): boolean {
     params.get('admin') === '1' ||
     window.location.hash.toLowerCase() === '#/admin'
   );
+}
+
+async function enrollLocalBoutiqueOnline(
+  sourceBoutique: BoutiqueProfile,
+  planId: PlanId,
+): Promise<
+  | { ok: true; boutiqueId: string; boutique: BoutiqueProfile; createdAt: string }
+  | { ok: false; error: string }
+> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      ok: false,
+      error: 'Une connexion Internet est obligatoire pour enregistrer une nouvelle boutique auprès de la console.',
+    };
+  }
+
+  const randomBytes = new Uint8Array(4);
+  const randomSuffix =
+    typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function'
+      ? Array.from(crypto.getRandomValues(randomBytes), (value) =>
+          value.toString(16).padStart(2, '0'),
+        ).join('').toUpperCase()
+      : Math.random().toString(36).slice(2, 10).toUpperCase();
+  const boutiqueId = `BTK-LOC-${Date.now().toString(36).toUpperCase()}${randomSuffix}`;
+  const createdAt = new Date().toISOString();
+  const boutique: BoutiqueProfile = {
+    ...sourceBoutique,
+    id: boutiqueId,
+    accountMode: 'local',
+    createdAt,
+    subdomainSlug:
+      sourceBoutique.subdomainSlug ||
+      sourceBoutique.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) ||
+      'ma-boutique',
+    address: sourceBoutique.address || sourceBoutique.city,
+    openingHours: sourceBoutique.openingHours || '08h00 - 20h00',
+    category: sourceBoutique.category || 'Commerce général',
+  };
+
+  const result = await syncLocalShopWithServer({
+    boutique,
+    subscription: {
+      planId,
+      status: 'En attente de paiement',
+      startDate: createdAt,
+      expirationDate: createdAt,
+      autoRenew: false,
+    },
+  });
+
+  if (!result.ok) {
+    return {
+      ok: false,
+      error: `Inscription centrale impossible : ${result.error} Aucune boutique locale n’a été créée.`,
+    };
+  }
+
+  return { ok: true, boutiqueId, boutique, createdAt };
 }
 
 export default function App() {
@@ -925,12 +984,13 @@ export default function App() {
   } | null>(null);
   const [deviceRevokedReason, setDeviceRevokedReason] = useState<string | null>(null);
   const [apkEnforcement, setApkEnforcement] = useState<{
-    status: 'suspendu' | 'bloque' | 'device_revoked';
+    status: 'en_attente' | 'suspendu' | 'bloque' | 'device_revoked' | 'abonnement_expire';
     reason: string;
   } | null>(null);
   const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
   const [apkSyncChecking, setApkSyncChecking] = useState(false);
   const ackedApkCommandIdsRef = useRef<Set<string>>(new Set());
+  const lastApkRemoteConfigVersionRef = useRef<number | null>(null);
   const clearOwnerPhotoPendingRef = useRef(false);
   const apkSyncPayloadRef = useRef<{
     boutique: BoutiqueProfile;
@@ -2311,6 +2371,22 @@ export default function App() {
     };
   }, [activeBoutique, activeSubscription]);
 
+  // Aucun compte local ancien/restauré ne peut ouvrir la boutique sans enrôlement central préalable.
+  // Une installation déjà autorisée conserve son fonctionnement hors ligne grâce à son jeton local.
+  useEffect(() => {
+    if (!localDbReady || surface !== 'merchant' || isCloudMerchantActive) return;
+    const boutiqueId = activeBoutique.id;
+    if (!boutiqueId || boutiqueId === 'BTK-VIERGE') return;
+    if (!hasStoredApkDeviceToken(boutiqueId)) {
+      setApkEnforcement({
+        status: 'en_attente',
+        reason: isOnline
+          ? 'Cette installation doit être enregistrée auprès du serveur central avant son utilisation.'
+          : 'Connexion Internet obligatoire pour enregistrer cette installation auprès de la console administrateur.',
+      });
+    }
+  }, [localDbReady, surface, isCloudMerchantActive, activeBoutique.id, isOnline]);
+
   // Synchronisation automatique des boutiques APK locales vers le registre serveur central
   // (visibilité temps réel dans la Console Admin, validation d'abonnement, suspension/révocation non destructive).
   useEffect(() => {
@@ -2344,15 +2420,44 @@ export default function App() {
         }
 
         const { sync } = result;
+        if (sync.remoteConfig) {
+          setGlobalRemoteConfig(sync.remoteConfig);
+          setBoutiqueRemoteOverride(sync.boutiqueOverride ?? null);
+          if (
+            sync.remoteConfig.announcementActive &&
+            lastApkRemoteConfigVersionRef.current !== sync.remoteConfig.configVersion
+          ) {
+            setRemoteAnnouncementBanner({
+              title: sync.remoteConfig.announcementTitle || 'Information de BOUTIKA-Pro',
+              message: sync.remoteConfig.announcementMessage || sync.remoteConfig.welcomeMessage,
+              severity: sync.remoteConfig.announcementSeverity || 'info',
+            });
+          }
+          lastApkRemoteConfigVersionRef.current = sync.remoteConfig.configVersion;
+        }
         if (sync.deviceRevoked) {
           setApkEnforcement({
             status: 'device_revoked',
             reason: sync.revokedReason || 'Appareil révoqué par l’administration.',
           });
+        } else if (sync.subscription.status === 'Expiré') {
+          setApkEnforcement({
+            status: 'abonnement_expire',
+            reason: sync.statusReason || 'Votre abonnement est expiré. Contactez l’administration pour le renouveler.',
+          });
         } else if (sync.status === 'suspendu' || sync.status === 'bloque') {
           setApkEnforcement({
             status: sync.status,
             reason: sync.statusReason || 'Boutique suspendue par l’administration.',
+          });
+        } else if (
+          sync.status === 'en_attente' ||
+          !sync.subscription.authoritative ||
+          sync.subscription.status !== 'Actif'
+        ) {
+          setApkEnforcement({
+            status: 'en_attente',
+            reason: sync.statusReason || 'Votre inscription doit être approuvée par l’administrateur avant l’activation de la boutique.',
           });
         } else {
           setApkEnforcement(null);
@@ -2386,6 +2491,15 @@ export default function App() {
 
         for (const cmd of sync.commands) {
           if (ackedApkCommandIdsRef.current.has(cmd.commandId)) continue;
+          if (cmd.type === 'announcement' && cmd.message.trim()) {
+            setRemoteAnnouncementBanner({
+              title: 'Message de l’administration',
+              message: cmd.message,
+              severity: 'info',
+            });
+          }
+          // refresh_config utilise la configuration Firestore jointe à cette réponse de synchronisation.
+          // Les commandes de suspension/révocation/abonnement sont déjà appliquées ci-dessus via l'état serveur.
           ackedApkCommandIdsRef.current.add(cmd.commandId);
           void ackApkCommand({ boutiqueId: sync.boutiqueId, commandId: cmd.commandId }).then(
             (ok) => {
@@ -2874,9 +2988,54 @@ export default function App() {
       planId: PlanId;
       fallbackFromCloud?: boolean;
     }): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return { ok: false, error: 'Une connexion Internet est obligatoire pour inscrire une nouvelle boutique. Aucune inscription locale hors ligne ne sera créée.' };
+      }
+
       const selectedPlan = plans.find((p) => p.id === params.planId) || plans[0];
+      const randomBytes = new Uint8Array(4);
+      const randomSuffix =
+        typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function'
+          ? Array.from(crypto.getRandomValues(randomBytes), (v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()
+          : Math.random().toString(36).slice(2, 10).toUpperCase();
+      const boutiqueId = `BTK-LOC-${Date.now().toString(36).toUpperCase()}${randomSuffix}`;
+      const nowIso = new Date().toISOString();
+      const enrollmentBoutique: BoutiqueProfile = {
+        id: boutiqueId,
+        subdomainSlug: params.boutiqueName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'ma-boutique',
+        name: params.boutiqueName.trim(),
+        logoPreset: params.logoPreset,
+        ownerName: params.ownerName.trim(),
+        phone: `${params.countryDialCode}${params.phoneRaw}`,
+        city: params.city.trim(),
+        address: params.address?.trim() || params.city.trim(),
+        openingHours: params.openingHours?.trim() || '08h00 - 20h00',
+        category: params.category?.trim() || 'Commerce général',
+        acceptedPayments: params.acceptedPayments || ['Espèces', 'Orange Money', 'Moov Money', 'Crédit client'],
+        currency: params.currency || 'F CFA',
+        accountMode: 'local',
+        createdAt: nowIso,
+      };
+      const enrollmentResult = await syncLocalShopWithServer({
+        boutique: enrollmentBoutique,
+        subscription: {
+          planId: params.planId,
+          status: 'En attente de paiement',
+          startDate: nowIso,
+          expirationDate: nowIso,
+          autoRenew: false,
+        },
+      });
+      if (!enrollmentResult.ok) {
+        return {
+          ok: false,
+          error: `Inscription centrale impossible : ${enrollmentResult.error} Aucune boutique n’a été créée sur cet appareil.`,
+        };
+      }
+
       const res = await createLocalPhoneAccount({
         ...params,
+        boutiqueId,
         plan: selectedPlan,
       });
       if (!res.ok) {
@@ -2890,6 +3049,10 @@ export default function App() {
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       applyIsolatedShopToReactState(res.shop, res.account);
+      setApkEnforcement({
+        status: 'en_attente',
+        reason: 'Votre boutique est bien enregistrée. L’administrateur doit approuver votre demande avant l’ouverture des fonctions de gestion.',
+      });
       initPendingPostSignupGoal(res.shop.boutiqueId);
       await refreshLocalAccountsSummary();
       setCloudFallbackNotice(params.fallbackFromCloud ? CLOUD_FALLBACK_TO_LOCAL_MSG : null);
@@ -2901,6 +3064,7 @@ export default function App() {
       plans,
       firebaseUser,
       applyIsolatedShopToReactState,
+      syncLocalShopWithServer,
       refreshLocalAccountsSummary,
       enterMerchantSurface,
     ],
@@ -3434,13 +3598,18 @@ export default function App() {
     const fallbackToLocalCreation = async () => {
       setCloudAuthError(null);
 
-      // Tenter d'abord la création complète Numéro + PIN si l'utilisateur a saisi un PIN valide
       const creds = params.fallbackCredentials;
       if (
         creds &&
         validateLocalAccountPin(creds.pin).valid &&
         creds.pin.trim() === creds.pinConfirm.trim()
       ) {
+        const enrollment = await enrollLocalBoutiqueOnline(params.boutique, plan.id);
+        if (!enrollment.ok) {
+          setCloudAuthError(enrollment.error);
+          return;
+        }
+
         const res = await createLocalPhoneAccount({
           phoneRaw: creds.phoneRaw || params.boutique.phone,
           countryDialCode: creds.countryDialCode || '+226',
@@ -3456,42 +3625,47 @@ export default function App() {
           currency: params.boutique.currency,
           logoPreset: params.boutique.logoPreset,
           planId: plan.id,
+          boutiqueId: enrollment.boutiqueId,
           plan,
         });
-        if (res.ok) {
-          safeRemove(LOCAL_SHOP_STORAGE_KEY);
-          safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
-          applyIsolatedShopToReactState(res.shop, res.account);
-          await refreshLocalAccountsSummary();
-          clearPendingGoogleAuthDraft();
-          setMerchantCloud(emptyMerchantCloudState());
-          setFirebaseUser(null);
-          await signOutCloud().catch(() => {});
-          setCloudFallbackNotice(CLOUD_FALLBACK_TO_LOCAL_MSG);
-          enterMerchantSurface('local', true);
-          setMerchantSection('dashboard');
+        if (!res.ok) {
+          setCloudAuthError(res.error);
           return;
         }
+
+        safeRemove(LOCAL_SHOP_STORAGE_KEY);
+        safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
+        applyIsolatedShopToReactState(res.shop, res.account);
+        setApkEnforcement({
+          status: 'en_attente',
+          reason: 'Votre boutique est enregistrée. L’administrateur doit approuver l’essai gratuit de 48 heures avant l’ouverture de la gestion.',
+        });
+        await refreshLocalAccountsSummary();
+        clearPendingGoogleAuthDraft();
+        setMerchantCloud(emptyMerchantCloudState());
+        setFirebaseUser(null);
+        await signOutCloud().catch(() => {});
+        setCloudFallbackNotice(CLOUD_FALLBACK_TO_LOCAL_MSG);
+        enterMerchantSurface('local', true);
+        setMerchantSection('dashboard');
+        return;
       }
 
-      // Repli immédiat sans PIN (boutique locale opérationnelle directement sur cet appareil)
-      const fallbackSuffix = Math.random().toString(36).toUpperCase().slice(2, 6);
-      const localBoutiqueId = `BTK-LOC-${nowMs.toString(36).toUpperCase().slice(-5)}${fallbackSuffix}`;
-      const localBoutique: BoutiqueProfile = {
-        ...params.boutique,
-        id: localBoutiqueId,
-        accountMode: 'local',
-        createdAt: start,
-        subdomainSlug: params.boutique.subdomainSlug || 'ma-boutique',
-        address: params.boutique.address || params.boutique.city,
-        openingHours: params.boutique.openingHours || '08h00 - 20h00',
-        category: params.boutique.category || 'Commerce général',
-      };
+      // Même sans PIN, l'enregistrement central en ligne reste obligatoire.
+      const enrollment = await enrollLocalBoutiqueOnline(params.boutique, plan.id);
+      if (!enrollment.ok) {
+        setCloudAuthError(enrollment.error);
+        return;
+      }
+
+      const localBoutiqueId = enrollment.boutiqueId;
+      const localBoutique = enrollment.boutique;
+      const start = enrollment.createdAt;
       const localSub: SubscriptionRecord = {
         planId: plan.id,
-        status: 'Actif',
+        status: 'En attente de paiement',
         startDate: start,
-        expirationDate: exp,
+        expirationDate: start,
         autoRenew: false,
       };
       const today = start.slice(0, 10);
@@ -3508,7 +3682,7 @@ export default function App() {
           whatsappPhone: params.boutique.phone,
           secondaryPhone: '',
           email: '',
-          notes: 'Boutique créée en mode local (repli automatique depuis Cloud).',
+          notes: 'Boutique enregistrée localement après enrôlement central en ligne.',
           passwordHash: null,
           passwordSalt: null,
           updatedAt: today,
@@ -3534,7 +3708,7 @@ export default function App() {
                 timestamp: stamp.slice(11, 16),
                 executionMode: 'structured_function',
                 sources: [`Boutique locale ${localBoutique.name}`],
-                text: `Bonjour ${localBoutique.ownerName}. Votre boutique « ${localBoutique.name} » est enregistrée en mode local sur cet appareil (0 produit, 0 vente). Vous pouvez travailler sans Internet et exporter une sauvegarde chiffrée (.boutika) dans les Paramètres.`,
+                text: `Bonjour ${localBoutique.ownerName}. Votre boutique « ${localBoutique.name} » est enregistrée auprès de la console. L'accès sera ouvert après validation de l'administrateur.`,
               },
             ],
           },
@@ -3567,6 +3741,10 @@ export default function App() {
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       applyIsolatedShopToReactState(localShop, null);
+      setApkEnforcement({
+        status: 'en_attente',
+        reason: 'Votre boutique est enregistrée. L’administrateur doit approuver l’essai gratuit de 48 heures avant l’ouverture de la gestion.',
+      });
       initPendingPostSignupGoal(localBoutiqueId);
       await refreshLocalAccountsSummary();
       clearPendingGoogleAuthDraft();
@@ -3578,8 +3756,8 @@ export default function App() {
       setMerchantSection('dashboard');
     };
 
-    // Authentification commerçants 100 % locale : aucune création de boutique Cloud/Google
-    // même si un administrateur plateforme est connecté sur ce navigateur.
+    // Les données de vente restent locales, mais chaque nouvelle boutique doit d'abord
+    // être enrôlée en ligne et approuvée par la console administrateur.
     await fallbackToLocalCreation();
   };
 
@@ -5291,17 +5469,35 @@ export default function App() {
                 <p className="text-xs font-semibold uppercase tracking-wide text-[#FF9E9E]">
                   {apkEnforcement.status === 'device_revoked'
                     ? 'Appareil révoqué'
-                    : apkEnforcement.status === 'bloque'
-                      ? 'Boutique bloquée'
-                      : 'Boutique suspendue'}
+                    : apkEnforcement.status === 'abonnement_expire'
+                      ? 'Abonnement expiré'
+                      : apkEnforcement.status === 'en_attente'
+                        ? 'Inscription en attente'
+                        : apkEnforcement.status === 'bloque'
+                          ? 'Boutique bloquée'
+                          : 'Boutique suspendue'}
                 </p>
                 <h1 className="text-xl font-display font-bold text-white">
-                  Accès temporairement restreint
+                  {apkEnforcement.status === 'en_attente'
+                    ? 'Validation de votre boutique requise'
+                    : apkEnforcement.status === 'abonnement_expire'
+                      ? 'Renouvellement de l’abonnement requis'
+                      : 'Accès temporairement restreint'}
                 </h1>
                 <p className="text-sm text-[#D5E1EC]">
                   Boutique : <strong className="text-white">{activeBoutique.name}</strong> (
                   {activeBoutique.id})
                 </p>
+                {apkEnforcement.status === 'en_attente' && (
+                  <p className="text-xs text-[#F3C87D]">
+                    Les ventes et le stock seront accessibles dès que l’administration aura autorisé cette boutique. La vérification doit être faite en ligne.
+                  </p>
+                )}
+                {apkEnforcement.status === 'abonnement_expire' && (
+                  <p className="text-xs text-[#F3C87D]">
+                    Les données locales restent intactes. L’accès sera rétabli après validation du renouvellement par l’administration.
+                  </p>
+                )}
               </div>
 
               <div className="rounded-xl border border-[#7B2B2B] bg-[#4A1818] p-3.5 text-sm text-[#FAD4D4]">

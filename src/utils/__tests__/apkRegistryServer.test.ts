@@ -150,18 +150,22 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
         appVersion: '1.1.4',
         userAgentSummary: 'Android 9 WebView 101',
         subscriptionPlanId: 'essentiel',
-        subscriptionStatus: 'En attente de paiement',
+        // Une APK ne doit jamais pouvoir s'auto-activer en envoyant "Actif".
+        subscriptionStatus: 'Actif',
       }),
     });
     expect(reg1Res.status).toBe(201);
     const reg1Json = (await reg1Res.json()) as {
       ok: boolean;
       deviceToken: string;
-      sync: { boutiqueId: string; status: string };
+      sync: { boutiqueId: string; status: string; subscription: { status: string; authoritative: boolean } };
     };
     expect(reg1Json.ok).toBe(true);
     expect(reg1Json.deviceToken.length).toBeGreaterThanOrEqual(20);
     expect(reg1Json.sync.boutiqueId).toBe('BTK-TEST-1');
+    expect(reg1Json.sync.status).toBe('en_attente');
+    expect(reg1Json.sync.subscription.status).toBe('En attente de paiement');
+    expect(reg1Json.sync.subscription.authoritative).toBe(true);
 
     const persistedRaw = fs.readFileSync(apkRegistryFile, 'utf8');
     expect(persistedRaw).not.toContain(reg1Json.deviceToken);
@@ -243,6 +247,17 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     });
     expect([401, 403]).toContain(merchantRes.status);
 
+    // Donne à la boutique 1 un abonnement valide pour tester la suspension puis la réactivation.
+    const initialTrial = await fetch(
+      `${baseUrl}/api/admin/apk/shops/BTK-TEST-1/subscription`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ decision: 'approve_trial', note: 'Essai initial du scénario de test' }),
+      },
+    );
+    expect(initialTrial.status).toBe(200);
+
     // 6 & 7. Suspension sans motif -> 400 ; suspension avec motif -> 200 + audit + commande
     const suspendNoReason = await fetch(`${baseUrl}/api/admin/apk/shops/BTK-TEST-1/status`, {
       method: 'POST',
@@ -289,6 +304,58 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     });
     const hb2Json = (await hb2StillOk.json()) as { sync: { status: string } };
     expect(hb2Json.sync.status).toBe('en_attente');
+
+    const noticeRes = await fetch(`${baseUrl}/api/admin/apk/commands`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ scope: 'all', type: 'announcement', message: 'Avis important.' }),
+    });
+    expect(noticeRes.status).toBe(200);
+    const noticeJson = (await noticeRes.json()) as { queuedCount: number };
+    expect(noticeJson.queuedCount).toBe(2);
+
+    const noticeHeartbeat = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${reg1Json.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-001' }),
+    });
+    const noticeSync = (await noticeHeartbeat.json()) as {
+      sync: { commands: Array<{ type: string; message: string }> };
+    };
+    expect(noticeSync.sync.commands.some((cmd) => cmd.type === 'announcement' && cmd.message === 'Avis important.')).toBe(true);
+
+    // Une nouvelle boutique ne reçoit l'essai qu'après validation explicite de l'admin.
+    const trialApproval = await fetch(
+      `${baseUrl}/api/admin/apk/shops/BTK-TEST-2/subscription`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ decision: 'approve_trial', note: 'Essai de bienvenue approuvé' }),
+      },
+    );
+    expect(trialApproval.status).toBe(200);
+    const trialApprovalJson = (await trialApproval.json()) as {
+      shop: { status: string; subscriptionStatus: string; subscriptionStartDate: string; subscriptionExpirationDate: string };
+    };
+    expect(trialApprovalJson.shop.status).toBe('actif');
+    expect(trialApprovalJson.shop.subscriptionStatus).toBe('Actif');
+    expect(
+      Date.parse(trialApprovalJson.shop.subscriptionExpirationDate) -
+      Date.parse(trialApprovalJson.shop.subscriptionStartDate),
+    ).toBe(48 * 60 * 60 * 1000);
+
+    const duplicateTrialApproval = await fetch(
+      `${baseUrl}/api/admin/apk/shops/BTK-TEST-2/subscription`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ decision: 'approve_trial' }),
+      },
+    );
+    expect(duplicateTrialApproval.status).toBe(409);
 
     // 8. Accusé de réception de commande -> ne revient plus au heartbeat suivant
     const suspendCmd = hb1Json.sync.commands.find((c) => c.type === 'suspend_shop')!;
@@ -395,6 +462,63 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     expect(hb1SubJson.sync.subscription.status).toBe('Actif');
     expect(Date.parse(hb1SubJson.sync.subscription.expirationDate)).toBeGreaterThan(Date.now());
 
+    // Un nouvel appareil d'une boutique existante apparaît dans la console, mais attend l'autorisation.
+    const secondDeviceRes = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-TEST-1',
+        deviceId: 'DEV-ANDROID-003',
+        shopName: 'Alimentation Watinoma',
+        ownerPhone: '+22670112233',
+        platform: 'android',
+        appVersion: '1.1.5',
+      }),
+    });
+    expect(secondDeviceRes.status).toBe(201);
+    const secondDeviceJson = (await secondDeviceRes.json()) as {
+      deviceToken: string;
+      sync: { deviceRevoked: boolean; revokedReason: string };
+    };
+    expect(secondDeviceJson.sync.deviceRevoked).toBe(true);
+    expect(secondDeviceJson.sync.revokedReason).toContain('attente');
+
+    const pendingDeviceHeartbeat = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${secondDeviceJson.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-003' }),
+    });
+    const pendingDeviceSync = (await pendingDeviceHeartbeat.json()) as {
+      sync: { deviceRevoked: boolean };
+    };
+    expect(pendingDeviceSync.sync.deviceRevoked).toBe(true);
+
+    const approveDeviceRes = await fetch(
+      `${baseUrl}/api/admin/apk/shops/BTK-TEST-1/devices/DEV-ANDROID-003/revoke`,
+      {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ revoked: false }),
+      },
+    );
+    expect(approveDeviceRes.status).toBe(200);
+
+    const approvedDeviceHeartbeat = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${secondDeviceJson.deviceToken}`,
+      },
+      body: JSON.stringify({ boutiqueId: 'BTK-TEST-1', deviceId: 'DEV-ANDROID-003' }),
+    });
+    const approvedDeviceSync = (await approvedDeviceHeartbeat.json()) as {
+      sync: { deviceRevoked: boolean };
+    };
+    expect(approvedDeviceSync.sync.deviceRevoked).toBe(false);
+
     // 11. Révocation d'appareil + audit logs + JSON 404 strict sur route inconnue
     const revokeRes = await fetch(
       `${baseUrl}/api/admin/apk/shops/BTK-TEST-1/devices/DEV-ANDROID-001/revoke`,
@@ -432,6 +556,7 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     expect(actions).toContain('shop_status_changed');
     expect(actions).toContain('payment_request_submitted');
     expect(actions).toContain('subscription_approved');
+    expect(actions).toContain('trial_approved');
     expect(actions).toContain('device_revoked');
 
     const unknownRes = await fetch(`${baseUrl}/api/admin/apk/unknown-route`, {
