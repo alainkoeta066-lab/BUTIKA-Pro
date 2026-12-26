@@ -157,6 +157,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
   const [phoneOtpRequested, setPhoneOtpRequested] = useState(false);
+  const [phoneOtpAutoVerified, setPhoneOtpAutoVerified] = useState(false);
   const [phoneOtpCode, setPhoneOtpCode] = useState('');
   const [phonePin, setPhonePin] = useState('');
   const [phonePinConfirm, setPhonePinConfirm] = useState('');
@@ -264,9 +265,14 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     setPhoneAuthBusy(true);
     setAuthError(null);
     try {
-      await requestMerchantPhoneOtp(checked.e164, 'boutika-phone-recaptcha');
+      const result = await requestMerchantPhoneOtp(checked.e164, 'boutika-phone-recaptcha');
       setPhoneOtpRequested(true);
-      setAuthSuccess('Code SMS envoyé. Saisissez-le pour vérifier votre numéro.');
+      setPhoneOtpAutoVerified(result === 'auto-verified');
+      setAuthSuccess(
+        result === 'auto-verified'
+          ? 'Votre numéro vient d’être vérifié automatiquement par Firebase. Définissez maintenant votre PIN.'
+          : 'Code SMS envoyé. Saisissez-le pour vérifier votre numéro.',
+      );
     } catch (err) {
       setAuthError(formatMerchantPhoneAuthError(err));
     } finally {
@@ -275,6 +281,10 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   };
 
   const handleConfirmPhoneOtp = async () => {
+    if (!phoneOtpAutoVerified && phoneOtpCode.length !== 6) {
+      setAuthError('Saisissez le code de vérification reçu par SMS.');
+      return;
+    }
     if (phonePin !== phonePinConfirm) {
       setAuthError('Les deux codes PIN ne correspondent pas.');
       return;
@@ -832,11 +842,11 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                         <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={12} value={phonePinConfirm}
                           onChange={(e) => setPhonePinConfirm(e.target.value.replace(/\D/g, '').slice(0, 12))}
                           placeholder="Répétez le PIN" className="w-full px-3 py-2.5 min-h-[44px] rounded-xl border border-[#D4DFE9] bg-white font-mono tracking-widest" />
-                        <button type="button" onClick={() => void handleConfirmPhoneOtp()} disabled={phoneAuthBusy || phoneOtpCode.length !== 6 || phonePin.length < 6 || phonePin !== phonePinConfirm}
+                        <button type="button" onClick={() => void handleConfirmPhoneOtp()} disabled={phoneAuthBusy || (!phoneOtpAutoVerified && phoneOtpCode.length !== 6) || phonePin.length < 6 || phonePin !== phonePinConfirm}
                           className="w-full min-h-[46px] rounded-xl bg-[#0B1F33] text-white text-xs font-semibold disabled:opacity-50">
                           {phoneAuthBusy ? 'Vérification…' : 'Vérifier le SMS et sécuriser mon compte'}
                         </button>
-                        <button type="button" onClick={() => { resetMerchantPhoneAuthFlow(); setPhoneOtpRequested(false); setPhoneOtpCode(''); }}
+                        <button type="button" onClick={() => { resetMerchantPhoneAuthFlow(); setPhoneOtpRequested(false); setPhoneOtpAutoVerified(false); setPhoneOtpCode(''); }}
                           className="w-full text-[11px] text-[#1D5CA4] underline">Changer de numéro / renvoyer un code</button>
                       </div>
                     )}
