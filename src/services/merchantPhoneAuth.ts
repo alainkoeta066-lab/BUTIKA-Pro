@@ -13,6 +13,7 @@ import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 let webConfirmation: ConfirmationResult | null = null;
 let webVerifier: RecaptchaVerifier | null = null;
 let nativeVerificationId: string | null = null;
+let nativePhoneAutoVerified = false;
 
 const NATIVE_PHONE_CODE_TIMEOUT_MS = 90_000;
 
@@ -77,7 +78,7 @@ async function postPhonePin(path: string, body: Record<string, unknown>, idToken
 /**
  * Envoie un OTP via Firebase Authentication. Le code SMS n'est jamais transmis au serveur BOUTIKA.
  */
-export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContainerId: string): Promise<void> {
+export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContainerId: string): Promise<'code-sent' | 'auto-verified'> {
   requireAuth();
   if (!/^\+[1-9]\d{7,14}$/.test(phoneE164)) {
     throw new Error('Le numéro doit être au format international (+226…).');
@@ -91,15 +92,16 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
       );
     }
     nativeVerificationId = null;
+    nativePhoneAutoVerified = false;
     const handles: Array<{ remove: () => Promise<void> }> = [];
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     try {
-      nativeVerificationId = await new Promise<string>((resolve, reject) => {
+      const result = await new Promise<{ status: 'code-sent' | 'auto-verified'; verificationId?: string }>((resolve, reject) => {
         void (async () => {
           const codeHandle = await FirebaseAuthentication.addListener(
             'phoneCodeSent',
             (event) => {
-              if (event.verificationId) resolve(event.verificationId);
+              if (event.verificationId) resolve({ status: 'code-sent', verificationId: event.verificationId });
               else reject(new Error('Firebase a envoyé un événement SMS sans identifiant de vérification.'));
             },
           );
@@ -111,6 +113,11 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
             })),
           );
           handles.push(failureHandle);
+          const completedHandle = await FirebaseAuthentication.addListener(
+            'phoneVerificationCompleted',
+            () => resolve({ status: 'auto-verified' }),
+          );
+          handles.push(completedHandle);
           timeoutId = setTimeout(
             () => reject(Object.assign(new Error('Firebase n’a pas confirmé l’envoi du SMS dans le délai prévu.'), { code: 'auth/phone-code-timeout' })),
             NATIVE_PHONE_CODE_TIMEOUT_MS,
@@ -118,11 +125,13 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
           await FirebaseAuthentication.signInWithPhoneNumber({ phoneNumber: phoneE164, timeout: 60 });
         })().catch(reject);
       });
+      nativePhoneAutoVerified = result.status === 'auto-verified';
+      nativeVerificationId = result.verificationId ?? null;
+      return result.status;
     } finally {
       if (timeoutId) clearTimeout(timeoutId);
       await Promise.all(handles.map((handle) => handle.remove().catch(() => undefined)));
     }
-    return;
   }
 
   const container = typeof document !== 'undefined'
@@ -142,6 +151,7 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
   webVerifier = new RecaptchaVerifier(requireAuth(), container, { size: 'invisible' });
   await webVerifier.render();
   webConfirmation = await signInWithPhoneNumber(requireAuth(), phoneE164, webVerifier);
+  return 'code-sent';
 }
 
 export async function confirmMerchantPhoneOtpAndSetPin(params: {
@@ -151,22 +161,28 @@ export async function confirmMerchantPhoneOtpAndSetPin(params: {
   if (!/^\d{6,12}$/.test(params.pin)) {
     throw new Error('Le PIN doit contenir de 6 à 12 chiffres.');
   }
-  if (!/^\d{6}$/.test(params.verificationCode)) {
-    throw new Error('Le code SMS doit contenir 6 chiffres.');
-  }
 
   let idToken = '';
   if (Capacitor.isNativePlatform()) {
-    if (!nativeVerificationId) throw new Error('Demandez d’abord un code SMS.');
-    await FirebaseAuthentication.confirmVerificationCode({
-      verificationId: nativeVerificationId,
-      verificationCode: params.verificationCode,
-    });
+    if (!nativePhoneAutoVerified) {
+      if (!nativeVerificationId) throw new Error('Demandez d’abord un code SMS.');
+      if (!/^\d{6}$/.test(params.verificationCode)) {
+        throw new Error('Le code SMS doit contenir 6 chiffres.');
+      }
+      await FirebaseAuthentication.confirmVerificationCode({
+        verificationId: nativeVerificationId,
+        verificationCode: params.verificationCode,
+      });
+    }
     const tokenResult = await FirebaseAuthentication.getIdToken();
     idToken = tokenResult.token;
     nativeVerificationId = null;
+    nativePhoneAutoVerified = false;
   } else {
     if (!webConfirmation) throw new Error('Demandez d’abord un code SMS.');
+    if (!/^\d{6}$/.test(params.verificationCode)) {
+      throw new Error('Le code SMS doit contenir 6 chiffres.');
+    }
     const result = await webConfirmation.confirm(params.verificationCode);
     idToken = await result.user.getIdToken();
     webConfirmation = null;
@@ -194,6 +210,7 @@ export async function loginMerchantWithPhonePin(phoneE164: string, pin: string):
 
 export function resetMerchantPhoneAuthFlow(): void {
   nativeVerificationId = null;
+  nativePhoneAutoVerified = false;
   webConfirmation = null;
   webVerifier?.clear();
   webVerifier = null;
