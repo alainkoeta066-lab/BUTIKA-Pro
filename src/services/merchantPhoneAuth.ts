@@ -27,7 +27,8 @@ export function formatMerchantPhoneAuthError(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
   if (code.includes('native-plugin-missing')) return 'La fonction SMS native est absente de cet APK. Une nouvelle compilation Android avec le plugin Firebase Authentication est nécessaire.';
   if (code.includes('operation-not-allowed')) return 'La connexion par téléphone n’est pas activée dans Firebase Authentication. Activez le fournisseur Téléphone dans le projet BOUTIKA.';
-  if (code.includes('captcha-check-failed') || code.includes('missing-client-identifier')) return 'La vérification anti-robot Firebase a échoué. Vérifiez le domaine autorisé et la configuration reCAPTCHA du projet.';
+  if (code.includes('captcha-check-failed') || code.includes('missing-client-identifier') || code.includes('recaptcha-container-missing')) return 'La vérification anti-robot Firebase a échoué. Vérifiez le domaine autorisé et la configuration reCAPTCHA du projet.';
+  if (code.includes('phone-code-timeout')) return 'Firebase n’a pas confirmé l’envoi du SMS. Vérifiez Internet, le fournisseur Téléphone et l’autorisation du Burkina Faso (+226), puis réessayez.';
   if (code.includes('invalid-phone-number')) return 'Le numéro de téléphone est invalide. Utilisez le format international, par exemple +22670112233.';
   if (code.includes('too-many-requests') || code.includes('quota-exceeded')) return 'Firebase a temporairement limité les demandes SMS. Attendez avant de réessayer ou utilisez un numéro de test configuré dans Firebase.';
   if (code.includes('app-not-authorized') || code.includes('unauthorized-domain')) return 'Cette application ou ce domaine n’est pas autorisé par Firebase. Vérifiez le package Android, les empreintes SHA et les domaines autorisés.';
