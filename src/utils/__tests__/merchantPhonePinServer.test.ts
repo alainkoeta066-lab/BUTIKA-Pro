@@ -27,7 +27,8 @@ function makeStore(): MerchantPhonePinStore & {
     async consumeAttempt(key, nowMs) {
       const old = attempts.get(key) ?? { failedAttempts: 0, lockedUntilMs: 0 };
       if (old.lockedUntilMs > nowMs) return { ...old, allowed: false };
-      const failedAttempts = old.failedAttempts + 1;
+      const priorFailures = old.lockedUntilMs > 0 && old.lockedUntilMs <= nowMs ? 0 : old.failedAttempts;
+      const failedAttempts = priorFailures + 1;
       const lockedUntilMs = failedAttempts >= MERCHANT_PHONE_PIN_MAX_ATTEMPTS ? nowMs + MERCHANT_PHONE_PIN_LOCKOUT_MS : 0;
       const next = { failedAttempts, lockedUntilMs };
       attempts.set(key, next);
