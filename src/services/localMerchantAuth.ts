@@ -169,6 +169,8 @@ export async function verifyStoredPinHash(
 }
 
 export interface CreateLocalPhoneAccountInput {
+  /** Identifiant préalloué après enregistrement central en ligne. */
+  boutiqueId?: string;
   phoneRaw: string;
   countryDialCode?: string;
   pin: string;
@@ -241,7 +243,7 @@ export async function createLocalPhoneAccount(
   const nowIso = new Date(nowMs).toISOString();
   const randomSuffix = generateCryptoSaltHex(3).toUpperCase();
   const slug = slugifyBoutique(cleanBoutiqueName);
-  const boutiqueId = `BTK-LOC-${nowMs.toString(36).toUpperCase().slice(-5)}${randomSuffix.slice(0, 3)}`;
+  const boutiqueId = input.boutiqueId?.trim() || `BTK-LOC-${nowMs.toString(36).toUpperCase().slice(-5)}${randomSuffix.slice(0, 3)}`;
   const accountId = `ACC-LOC-${nowMs.toString(36).toUpperCase().slice(-5)}${randomSuffix.slice(3, 6)}`;
 
   const pinSalt = generateCryptoSaltHex(16);
