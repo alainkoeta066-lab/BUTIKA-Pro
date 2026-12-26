@@ -984,7 +984,7 @@ export default function App() {
   } | null>(null);
   const [deviceRevokedReason, setDeviceRevokedReason] = useState<string | null>(null);
   const [apkEnforcement, setApkEnforcement] = useState<{
-    status: 'en_attente' | 'suspendu' | 'bloque' | 'device_revoked';
+    status: 'en_attente' | 'suspendu' | 'bloque' | 'device_revoked' | 'abonnement_expire';
     reason: string;
   } | null>(null);
   const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
@@ -2439,6 +2439,11 @@ export default function App() {
           setApkEnforcement({
             status: 'device_revoked',
             reason: sync.revokedReason || 'Appareil révoqué par l’administration.',
+          });
+        } else if (sync.subscription.status === 'Expiré') {
+          setApkEnforcement({
+            status: 'abonnement_expire',
+            reason: sync.statusReason || 'Votre abonnement est expiré. Contactez l’administration pour le renouveler.',
           });
         } else if (sync.status === 'suspendu' || sync.status === 'bloque') {
           setApkEnforcement({
@@ -5464,16 +5469,20 @@ export default function App() {
                 <p className="text-xs font-semibold uppercase tracking-wide text-[#FF9E9E]">
                   {apkEnforcement.status === 'device_revoked'
                     ? 'Appareil révoqué'
-                    : apkEnforcement.status === 'en_attente'
-                      ? 'Inscription en attente'
-                      : apkEnforcement.status === 'bloque'
-                        ? 'Boutique bloquée'
-                        : 'Boutique suspendue'}
+                    : apkEnforcement.status === 'abonnement_expire'
+                      ? 'Abonnement expiré'
+                      : apkEnforcement.status === 'en_attente'
+                        ? 'Inscription en attente'
+                        : apkEnforcement.status === 'bloque'
+                          ? 'Boutique bloquée'
+                          : 'Boutique suspendue'}
                 </p>
                 <h1 className="text-xl font-display font-bold text-white">
                   {apkEnforcement.status === 'en_attente'
                     ? 'Validation de votre boutique requise'
-                    : 'Accès temporairement restreint'}
+                    : apkEnforcement.status === 'abonnement_expire'
+                      ? 'Renouvellement de l’abonnement requis'
+                      : 'Accès temporairement restreint'}
                 </h1>
                 <p className="text-sm text-[#D5E1EC]">
                   Boutique : <strong className="text-white">{activeBoutique.name}</strong> (
@@ -5482,6 +5491,11 @@ export default function App() {
                 {apkEnforcement.status === 'en_attente' && (
                   <p className="text-xs text-[#F3C87D]">
                     Les ventes et le stock seront accessibles dès que l’administration aura autorisé cette boutique. La vérification doit être faite en ligne.
+                  </p>
+                )}
+                {apkEnforcement.status === 'abonnement_expire' && (
+                  <p className="text-xs text-[#F3C87D]">
+                    Les données locales restent intactes. L’accès sera rétabli après validation du renouvellement par l’administration.
                   </p>
                 )}
               </div>
