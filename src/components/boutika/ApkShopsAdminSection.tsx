@@ -126,8 +126,8 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
   const [subPlanId, setSubPlanId] = useState('essentiel');
   const [subDays, setSubDays] = useState(30);
 
-  const loadShops = useCallback(async () => {
-    setLoading(true);
+  const loadShops = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     const res = await fetchAdminApkShops(adminSessionToken, {
       search: search.trim() || undefined,
@@ -138,19 +138,23 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
         onSessionInvalidated?.(res.error);
       }
       setError(res.error);
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
     setShops(res.shops);
     setStats(res.stats);
     setAuditLogs(res.auditLogs);
     onPendingCountChange?.(res.stats.pendingPaymentsCount + res.stats.pending);
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, [adminSessionToken, onPendingCountChange, onSessionInvalidated, search, statusFilter]);
 
   useEffect(() => {
     void loadShops();
-  }, [loadShops]);
+    const refreshId = window.setInterval(() => {
+      if (!busy) void loadShops(true);
+    }, 30_000);
+    return () => window.clearInterval(refreshId);
+  }, [loadShops, busy]);
 
   const selectedShop = useMemo(
     () => shops.find((s) => s.boutiqueId === selectedShopId) ?? null,
