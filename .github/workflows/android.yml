@@ -100,7 +100,7 @@ jobs:
         run: npx cap sync android
 
       - name: Préparer et valider Firebase Android avant compilation APK
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)
+        if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
         env:
           API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
           ANDROID_GOOGLE_SERVICES_JSON_B64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_B64 }}
@@ -121,14 +121,14 @@ jobs:
           node scripts/check-android-firebase-config.mjs
 
       - name: Compiler l'APK Debug avec Gradle
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)) && steps.api_config.outputs.configured == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true && steps.api_config.outputs.configured == 'true'
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
       - name: Vérifier la présence de l'APK Debug
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)) && steps.api_config.outputs.configured == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true && steps.api_config.outputs.configured == 'true'
         shell: bash
         run: |
           APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
@@ -136,7 +136,7 @@ jobs:
           ls -lh "$APK_PATH"
 
       - name: Publier l'APK Debug comme artefact téléchargeable
-        if: (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true)) && steps.api_config.outputs.configured == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true && steps.api_config.outputs.configured == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: BOUTIKA-Pro-debug-apk
