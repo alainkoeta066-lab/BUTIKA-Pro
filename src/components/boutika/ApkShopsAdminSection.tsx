@@ -641,7 +641,11 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                   <div className="min-w-0">
                     <div className="text-white font-semibold truncate">
                       {d.platform.toUpperCase()} · v{d.appVersion}
-                      {d.revoked && <span className="text-[#FF9E9E] ml-2">Révoqué</span>}
+                      {d.revoked && (
+                        <span className="text-[#FF9E9E] ml-2">
+                          {d.revokedReason.toLowerCase().includes('attente') ? 'En attente d’autorisation' : 'Révoqué'}
+                        </span>
+                      )}
                     </div>
                     <div className="text-[#8CA6BF] font-mono truncate">{d.deviceId}</div>
                   </div>
