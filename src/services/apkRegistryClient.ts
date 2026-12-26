@@ -547,6 +547,30 @@ export async function validateAdminApkSubscription(params: {
   return { ok: true, shop: result.data.shop };
 }
 
+export async function sendAdminApkCommand(params: {
+  adminSessionToken: string;
+  scope: 'all' | 'boutique';
+  boutiqueId?: string;
+  type: 'announcement' | 'refresh_config';
+  message?: string;
+}): Promise<{ ok: true; queuedCount: number } | { ok: false; error: string; code?: string }> {
+  const result = await adminApkFetch<{ ok: true; queuedCount: number }>(
+    '/api/admin/apk/commands',
+    params.adminSessionToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        scope: params.scope,
+        boutiqueId: params.boutiqueId,
+        type: params.type,
+        message: params.message || '',
+      }),
+    },
+  );
+  if (!result.ok) return result;
+  return { ok: true, queuedCount: Number(result.data.queuedCount) || 0 };
+}
+
 export async function toggleAdminApkDeviceRevocation(params: {
   adminSessionToken: string;
   boutiqueId: string;
