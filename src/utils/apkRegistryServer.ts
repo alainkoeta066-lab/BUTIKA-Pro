@@ -759,22 +759,15 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       shop.ownerPhotoDataUrl = body.ownerPhotoDataUrl;
     }
 
-    // Ne met à jour le miroir d'abonnement depuis l'APK QUE si l'admin n'a pas encore imposé un état autoritaire
+    // L'APK peut indiquer le forfait demandé, mais ne peut jamais activer ni prolonger
+    // un essai ou un abonnement. Ces dates et statuts sont exclusivement gérés par l'Admin.
     if (!shop.subscriptionAuthoritative) {
       const planRaw = cleanText(body.subscriptionPlanId, 40).toLowerCase();
       if (SAFE_PLAN_RE.test(planRaw)) shop.subscriptionPlanId = planRaw;
-      const subStatusRaw = cleanText(body.subscriptionStatus, 40);
-      if (ALLOWED_SUB_STATUSES.has(subStatusRaw)) {
-        shop.subscriptionStatus = subStatusRaw as ApkShopRecord['subscriptionStatus'];
-      }
-      if (typeof body.subscriptionStartDate === 'string') {
-        shop.subscriptionStartDate = cleanIso(body.subscriptionStartDate, shop.subscriptionStartDate);
-      }
-      if (typeof body.subscriptionExpirationDate === 'string') {
-        shop.subscriptionExpirationDate = cleanIso(
-          body.subscriptionExpirationDate,
-          shop.subscriptionExpirationDate,
-        );
+      shop.subscriptionStatus = 'En attente de paiement';
+      if (shop.statusUpdatedBy === 'system') {
+        shop.status = 'en_attente';
+        shop.statusReason = 'En attente de validation par l’administrateur.';
       }
     }
 
