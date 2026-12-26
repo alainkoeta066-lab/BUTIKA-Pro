@@ -2715,6 +2715,7 @@ export async function approveCloudAdminPayment(params: {
       batch.update(doc(db, 'boutiques', tx.boutiqueId), {
         planId: resolvedPlan.id,
         subscriptionStatus: 'Actif',
+        accessStatus: resolvedPlan.id === 'decouverte' ? 'ESSAI_ACTIF' : 'ABONNEMENT_ACTIF',
         subscriptionStartDate: activationIso.slice(0, 32),
         subscriptionExpirationDate: finalExpiration.slice(0, 32),
         updatedAt: serverTimestamp(),
