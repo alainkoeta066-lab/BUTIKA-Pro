@@ -9,18 +9,18 @@ import {
   signOutNativeGoogle,
 } from '../nativeGoogleAuth';
 
-describe('nativeGoogleAuth — appels natifs Google strictement neutralisés', () => {
-  it('désactive tout pont natif Capacitor GoogleAuth', () => {
+describe('nativeGoogleAuth — pont Google Firebase natif', () => {
+  it('n’active le pont natif que dans un runtime Capacitor', () => {
     expect(hasCapacitorGoogleAuthBridge()).toBe(false);
   });
 
-  it('signInWithNativeGoogle rejette immédiatement sans ouvrir de sélecteur natif', async () => {
+  it('refuse le parcours natif dans un environnement de test Web', async () => {
     await expect(signInWithNativeGoogle()).rejects.toMatchObject({
-      code: 'auth/merchant-google-disabled',
+      code: 'auth/native-google-unavailable',
     });
   });
 
-  it('signInWithCapacitorGoogleAuthPlugin rejette immédiatement sans ouvrir de sélecteur natif', async () => {
+  it('ne lance pas le sélecteur natif hors d’Android/iOS', async () => {
     await expect(signInWithCapacitorGoogleAuthPlugin()).rejects.toMatchObject({
       code: 'auth/merchant-google-disabled',
     });
@@ -30,8 +30,8 @@ describe('nativeGoogleAuth — appels natifs Google strictement neutralisés', (
     await expect(signOutNativeGoogle()).resolves.toBeUndefined();
   });
 
-  it('les messages d’information recommandent le mode local téléphone + PIN et la sauvegarde chiffrée', () => {
-    expect(GOOGLE_CLOUD_UNAVAILABLE_NON_BLOCKING_MSG.toLowerCase()).toContain('code pin');
+  it('les messages expliquent les exigences de connexion et de sauvegarde', () => {
+    expect(GOOGLE_CLOUD_UNAVAILABLE_NON_BLOCKING_MSG.toLowerCase()).toContain('internet');
     expect(CLOUD_FALLBACK_TO_LOCAL_MSG.toLowerCase()).toContain('.boutika');
     expect(LOCAL_MODE_BACKUP_REMINDER.toLowerCase()).toContain('sauvegarde');
   });
