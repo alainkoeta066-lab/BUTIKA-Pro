@@ -14,6 +14,30 @@ let webConfirmation: ConfirmationResult | null = null;
 let webVerifier: RecaptchaVerifier | null = null;
 let nativeVerificationId: string | null = null;
 
+const NATIVE_PHONE_CODE_TIMEOUT_MS = 90_000;
+
+function firebaseErrorCode(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'code' in error
+    ? String((error as { code?: unknown }).code ?? '')
+    : '';
+}
+
+export function formatMerchantPhoneAuthError(error: unknown): string {
+  const code = firebaseErrorCode(error).toLowerCase();
+  const message = error instanceof Error ? error.message : '';
+  if (code.includes('native-plugin-missing')) return 'La fonction SMS native est absente de cet APK. Une nouvelle compilation Android avec le plugin Firebase Authentication est nécessaire.';
+  if (code.includes('operation-not-allowed')) return 'La connexion par téléphone n’est pas activée dans Firebase Authentication. Activez le fournisseur Téléphone dans le projet BOUTIKA.';
+  if (code.includes('captcha-check-failed') || code.includes('missing-client-identifier')) return 'La vérification anti-robot Firebase a échoué. Vérifiez le domaine autorisé et la configuration reCAPTCHA du projet.';
+  if (code.includes('invalid-phone-number')) return 'Le numéro de téléphone est invalide. Utilisez le format international, par exemple +22670112233.';
+  if (code.includes('too-many-requests') || code.includes('quota-exceeded')) return 'Firebase a temporairement limité les demandes SMS. Attendez avant de réessayer ou utilisez un numéro de test configuré dans Firebase.';
+  if (code.includes('app-not-authorized') || code.includes('unauthorized-domain')) return 'Cette application ou ce domaine n’est pas autorisé par Firebase. Vérifiez le package Android, les empreintes SHA et les domaines autorisés.';
+  if (code.includes('network-request-failed')) return 'Connexion Internet indisponible ou instable. Vérifiez le réseau puis réessayez.';
+  if (code.includes('invalid-verification-code')) return 'Le code SMS est incorrect ou expiré. Demandez un nouveau code.';
+  if (code.includes('session-expired')) return 'Le code SMS a expiré. Demandez un nouveau code.';
+  if (code.includes('phone-number-already-exists')) return 'Ce numéro est déjà associé à un compte. Utilisez la connexion ou contactez l’administration.';
+  return message || 'La vérification du numéro a échoué. Vérifiez la configuration Firebase et réessayez.';
+}
+
 interface PhonePinApiResponse {
   ok?: boolean;
   customToken?: string;
@@ -30,6 +54,9 @@ function requireAuth() {
 
 async function postPhonePin(path: string, body: Record<string, unknown>, idToken?: string): Promise<PhonePinApiResponse> {
   const baseUrl = resolveApiBaseUrl();
+  if (!baseUrl) {
+    throw new Error('Le serveur central BOUTIKA n’est pas configuré dans cette version. Vérifiez VITE_API_BASE_URL avant de valider le compte.');
+  }
   const response = await fetch(`${baseUrl}${path}`, {
     method: 'POST',
     headers: {
@@ -56,30 +83,63 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
   }
 
   if (Capacitor.isNativePlatform()) {
+    if (!Capacitor.isPluginAvailable('FirebaseAuthentication')) {
+      throw Object.assign(
+        new Error('Le module Firebase Authentication natif est absent de cet APK.'),
+        { code: 'auth/native-plugin-missing' },
+      );
+    }
     nativeVerificationId = null;
     const handles: Array<{ remove: () => Promise<void> }> = [];
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
     try {
-      const sent = new Promise<string>((resolve, reject) => {
+      nativeVerificationId = await new Promise<string>((resolve, reject) => {
         void (async () => {
-          const codeHandle = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => resolve(event.verificationId));
+          const codeHandle = await FirebaseAuthentication.addListener(
+            'phoneCodeSent',
+            (event) => {
+              if (event.verificationId) resolve(event.verificationId);
+              else reject(new Error('Firebase a envoyé un événement SMS sans identifiant de vérification.'));
+            },
+          );
           handles.push(codeHandle);
-          const failureHandle = await FirebaseAuthentication.addListener('phoneVerificationFailed', (event) => reject(new Error(event.message || 'Échec de l’envoi du SMS.')));
+          const failureHandle = await FirebaseAuthentication.addListener(
+            'phoneVerificationFailed',
+            (event) => reject(Object.assign(new Error(event.message || 'Échec de l’envoi du SMS.'), {
+              code: event.code || 'auth/phone-verification-failed',
+            })),
+          );
           handles.push(failureHandle);
+          timeoutId = setTimeout(
+            () => reject(Object.assign(new Error('Firebase n’a pas confirmé l’envoi du SMS dans le délai prévu.'), { code: 'auth/phone-code-timeout' })),
+            NATIVE_PHONE_CODE_TIMEOUT_MS,
+          );
           await FirebaseAuthentication.signInWithPhoneNumber({ phoneNumber: phoneE164, timeout: 60 });
         })().catch(reject);
       });
-      nativeVerificationId = await sent;
     } finally {
+      if (timeoutId) clearTimeout(timeoutId);
       await Promise.all(handles.map((handle) => handle.remove().catch(() => undefined)));
     }
     return;
   }
 
+  const container = typeof document !== 'undefined'
+    ? document.getElementById(recaptchaContainerId)
+    : null;
+  if (!container) {
+    throw Object.assign(
+      new Error('Le composant de vérification reCAPTCHA est absent de la page d’inscription.'),
+      { code: 'auth/recaptcha-container-missing' },
+    );
+  }
   if (webVerifier) {
     webVerifier.clear();
     webVerifier = null;
   }
-  webVerifier = new RecaptchaVerifier(requireAuth(), recaptchaContainerId, { size: 'invisible' });
+  webConfirmation = null;
+  webVerifier = new RecaptchaVerifier(requireAuth(), container, { size: 'invisible' });
+  await webVerifier.render();
   webConfirmation = await signInWithPhoneNumber(requireAuth(), phoneE164, webVerifier);
 }
 
