@@ -17,7 +17,6 @@ Le dépôt ne possédait pas de workflow de déploiement du serveur. Le workflow
 
 Créer ces secrets dans le projet Google Cloud :
 
-- `ADMIN_MASTER_PASSCODE`
 - `ADMIN_SESSION_SECRET`
 - `APK_REGISTRY_TOKEN_SECRET`
 - `GEMINI_API_KEY`
