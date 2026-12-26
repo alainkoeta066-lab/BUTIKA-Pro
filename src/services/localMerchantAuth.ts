@@ -371,9 +371,18 @@ export async function createLocalPhoneAccount(
   };
 
   if (input.beforePersist) {
-    const registration = await input.beforePersist(shop);
-    if (!registration.ok) {
-      return { ok: false, error: registration.error || 'La boutique n’a pas été confirmée par le serveur central.' };
+    try {
+      const registration = await input.beforePersist(shop);
+      if (!registration.ok) {
+        return { ok: false, error: registration.error || 'La boutique n’a pas été confirmée par le serveur central.' };
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error
+          ? error.message
+          : 'Impossible de confirmer la boutique auprès du serveur central.',
+      };
     }
   }
 
