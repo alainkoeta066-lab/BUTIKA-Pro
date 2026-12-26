@@ -16,6 +16,12 @@ let nativeVerificationId: string | null = null;
 let nativePhoneAutoVerified = false;
 let nativePhoneAutoVerificationHandle: { remove: () => Promise<void> } | null = null;
 
+async function clearNativePhoneAutoVerificationListener(): Promise<void> {
+  const handle = nativePhoneAutoVerificationHandle;
+  nativePhoneAutoVerificationHandle = null;
+  if (handle) await handle.remove().catch(() => undefined);
+}
+
 const NATIVE_PHONE_CODE_TIMEOUT_MS = 90_000;
 
 function firebaseErrorCode(error: unknown): string {
@@ -94,8 +100,7 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
     }
     nativeVerificationId = null;
     nativePhoneAutoVerified = false;
-    await nativePhoneAutoVerificationHandle?.remove().catch(() => undefined);
-    nativePhoneAutoVerificationHandle = null;
+    await clearNativePhoneAutoVerificationListener();
     const handles: Array<{ remove: () => Promise<void> }> = [];
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     try {
@@ -133,8 +138,7 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
       nativePhoneAutoVerified = result.status === 'auto-verified';
       nativeVerificationId = result.verificationId ?? null;
       if (result.status === 'auto-verified') {
-        await nativePhoneAutoVerificationHandle?.remove().catch(() => undefined);
-        nativePhoneAutoVerificationHandle = null;
+        await clearNativePhoneAutoVerificationListener();
       }
       return result.status;
     } finally {
@@ -187,8 +191,7 @@ export async function confirmMerchantPhoneOtpAndSetPin(params: {
     idToken = tokenResult.token;
     nativeVerificationId = null;
     nativePhoneAutoVerified = false;
-    await nativePhoneAutoVerificationHandle?.remove().catch(() => undefined);
-    nativePhoneAutoVerificationHandle = null;
+    await clearNativePhoneAutoVerificationListener();
   } else {
     if (!webConfirmation) throw new Error('Demandez d’abord un code SMS.');
     if (!/^\d{6}$/.test(params.verificationCode)) {
@@ -222,8 +225,7 @@ export async function loginMerchantWithPhonePin(phoneE164: string, pin: string):
 export function resetMerchantPhoneAuthFlow(): void {
   nativeVerificationId = null;
   nativePhoneAutoVerified = false;
-  void nativePhoneAutoVerificationHandle?.remove().catch(() => undefined);
-  nativePhoneAutoVerificationHandle = null;
+  void clearNativePhoneAutoVerificationListener();
   webConfirmation = null;
   webVerifier?.clear();
   webVerifier = null;
