@@ -985,6 +985,12 @@ export function subscribeMerchantCloudData(
     expenses: [],
     memories: [],
   };
+  if (!isFirestoreServiceAvailable()) {
+    current.loading = false;
+    current.error = 'Synchronisation Cloud indisponible : Firestore n’est pas initialisé. Les données locales restent accessibles.';
+    onUpdate({ ...current });
+    return () => {};
+  }
   const RECOVERY_DELAYS_MS = [800, 1800, 3200];
   let subUnsubs: Unsubscribe[] = [];
   let unsubBoutique: Unsubscribe | null = null;
@@ -1322,6 +1328,12 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
     plans: null,
     platformSettings: null,
   };
+  if (!isFirestoreServiceAvailable()) {
+    current.loading = false;
+    current.error = 'Console Cloud indisponible : Firestore n’est pas initialisé.';
+    onUpdate({ ...current });
+    return () => {};
+  }
   const RECOVERY_DELAYS_MS = [800, 1800, 3200];
   const errorsBySource: Record<string, string> = {};
   let activeUnsubs: Unsubscribe[] = [];
