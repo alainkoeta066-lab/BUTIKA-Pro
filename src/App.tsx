@@ -2364,7 +2364,7 @@ export default function App() {
         const { sync } = result;
         if (sync.remoteConfig) {
           setGlobalRemoteConfig(sync.remoteConfig);
-          setBoutiqueRemoteOverride(sync.boutiqueOverride);
+          setBoutiqueRemoteOverride(sync.boutiqueOverride ?? null);
           if (
             sync.remoteConfig.announcementActive &&
             lastApkRemoteConfigVersionRef.current !== sync.remoteConfig.configVersion
