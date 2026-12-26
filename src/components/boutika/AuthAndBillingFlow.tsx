@@ -76,6 +76,8 @@ interface Props {
   cloudBoutiqueError?: string | null;
   onRetryCloudLookup?: () => void;
   cloudAuthBusy?: boolean;
+  cloudAuthError?: string | null;
+  onSignInGoogle?: () => Promise<boolean>;
   onBackToPublic: () => void;
   onCompleteOnboarding: (params: {
     planId: PlanId;
@@ -141,6 +143,10 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   initialPlanId,
   plans,
   initialBoutique,
+  cloudUserEmail,
+  cloudAuthBusy = false,
+  cloudAuthError,
+  onSignInGoogle,
   onBackToPublic,
   onCompleteOnboarding,
   existingLocalAccounts = [],
@@ -161,6 +167,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   const [pin, setPin] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
   const [showPin, setShowPin] = useState(false);
+  const [googleSignInBusy, setGoogleSignInBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
 
@@ -239,6 +246,17 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     };
   }, [viewMode, onListLegacyShops]);
 
+  const handleGoogleSignIn = async () => {
+    if (!onSignInGoogle || googleSignInBusy || cloudAuthBusy) return;
+    setGoogleSignInBusy(true);
+    clearFeedback();
+    try {
+      const ok = await onSignInGoogle();
+      if (ok) setAuthSuccess('Compte Google vérifié. Vous pouvez maintenant enregistrer votre boutique en ligne.');
+    } finally {
+      setGoogleSignInBusy(false);
+    }
+  };
   const clearFeedback = () => {
     setAuthError(null);
     setAuthSuccess(null);
@@ -297,13 +315,8 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       setAuthError(phoneCheck.error);
       return;
     }
-    const pinCheck = validateLocalAccountPin(pin);
-    if (!pinCheck.valid) {
-      setAuthError(pinCheck.reason || 'Code PIN invalide.');
-      return;
-    }
-    if (pin.trim() !== pinConfirm.trim()) {
-      setAuthError('Les deux saisies du code PIN ne correspondent pas.');
+    if (!cloudUserEmail) {
+      setAuthError('Connectez-vous d’abord avec Google. La création autonome hors ligne est désactivée pour les nouvelles boutiques.');
       return;
     }
     if (!ownerName.trim()) {
@@ -319,35 +332,10 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       return;
     }
 
-    await runWithMinDelay('local-register', async () => {
-      if (onCreateLocalPhoneAccount) {
-        const res = await onCreateLocalPhoneAccount({
-          phoneRaw,
-          countryDialCode,
-          pin,
-          pinConfirm,
-          ownerName: ownerName.trim(),
-          boutiqueName: boutiqueName.trim(),
-          city: city.trim(),
-          address: address.trim() || undefined,
-          category: category.trim() || undefined,
-          acceptedPayments: ['Espèces', 'Orange Money', 'Moov Money', 'Crédit client'],
-          currency: 'F CFA',
-          logoPreset,
-          planId: selectedPlanId,
-        });
-        if (!res.ok) {
-          setAuthError(res.error);
-          return;
-        }
-        setPin('');
-        setPinConfirm('');
-        return;
-      }
-
+    await runWithMinDelay('cloud-register', async () => {
       const newBoutique: BoutiqueProfile = {
         ...initialBoutique,
-        id: `BTK-${Date.now().toString(36).toUpperCase()}`,
+        id: `BTK-PENDING-${Date.now().toString(36).toUpperCase()}`,
         name: boutiqueName.trim(),
         ownerName: ownerName.trim(),
         phone: phoneCheck.display,
@@ -356,19 +344,13 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
         category: category.trim(),
         currency: 'F CFA',
         logoPreset,
-        accountMode: 'local',
-        createdAt: new Date().toISOString().slice(0, 10),
+        accountMode: 'cloud',
+        createdAt: new Date().toISOString(),
       };
       await onCompleteOnboarding({
         planId: selectedPlanId,
         provider: 'Orange Money',
         boutique: newBoutique,
-        fallbackCredentials: {
-          phoneRaw,
-          countryDialCode,
-          pin,
-          pinConfirm,
-        },
       });
     });
   };
