@@ -96,6 +96,7 @@ import {
   formatAuthErrorFr,
   subscribeAdminCloudData,
   subscribeMerchantCloudData,
+  subscribePublicPaymentConfig,
 } from '../boutikaCloud';
 
 describe('Récupération Firestore — Target ID already exists', () => {
