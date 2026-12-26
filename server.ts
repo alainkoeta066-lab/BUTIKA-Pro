@@ -147,6 +147,12 @@ export async function verifyFirebaseIdTokenWithSafeFallback(
     role: typeof claims.role === 'string' ? claims.role : undefined,
     platformOwner: claims.platformOwner === true,
     boutiqueId: typeof claims.boutiqueId === 'string' ? claims.boutiqueId : undefined,
+    phoneNumber: typeof claims.phone_number === 'string' ? claims.phone_number : undefined,
+    signInProvider:
+      typeof claims.firebase === 'object' && claims.firebase !== null &&
+      'sign_in_provider' in claims.firebase && typeof claims.firebase.sign_in_provider === 'string'
+        ? claims.firebase.sign_in_provider
+        : undefined,
   };
 }
 
@@ -196,7 +202,7 @@ function createApiCorsMiddleware(allowedOrigins: Set<string>) {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Admin-Session, X-Admin-Surface',
+      'Content-Type, Authorization, X-Firebase-ID-Token, X-Admin-Session, X-Admin-Surface',
     );
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -532,6 +538,20 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       const ctx = await adminSecurity.authenticateOwnerSession(req, res);
       if (!ctx) return null;
       return { user: ctx.user, session: ctx.sessionPayload };
+    },
+    authenticateMerchant: async (req, res) => {
+      const raw = req.headers['x-firebase-id-token'] ?? req.headers['X-Firebase-ID-Token'];
+      const token = Array.isArray(raw) ? raw[0] : raw;
+      if (typeof token !== 'string' || !token.trim()) {
+        res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', error: 'Authentification Firebase requise pour cette opération.' });
+        return null;
+      }
+      try {
+        return await verifyIdToken(token.trim());
+      } catch {
+        res.status(401).json({ ok: false, code: 'INVALID_FIREBASE_TOKEN', error: 'Session Firebase invalide ou expirée. Reconnectez-vous.' });
+        return null;
+      }
     },
   });
 
