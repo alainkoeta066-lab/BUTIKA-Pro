@@ -169,11 +169,12 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
 
   const openSubscriptionDialog = (shop: ApkShopAdminView, decision: 'approve' | 'reject') => {
     setActionReason('');
-    setSubPlanId(shop.pendingPaymentRequest?.planId || shop.subscriptionPlanId || plans[0]?.id || 'essentiel');
-    const matchedPlan = plans.find(
-      (p) => p.id === (shop.pendingPaymentRequest?.planId || shop.subscriptionPlanId),
-    );
-    setSubDays(matchedPlan?.durationDays || 30);
+    const requestedPlanId = shop.pendingPaymentRequest?.planId ||
+      (shop.status === 'en_attente' ? 'decouverte' : shop.subscriptionPlanId) ||
+      plans[0]?.id || 'essentiel';
+    setSubPlanId(requestedPlanId);
+    const matchedPlan = plans.find((p) => p.id === requestedPlanId);
+    setSubDays(shop.pendingPaymentRequest ? (matchedPlan?.durationDays || 30) : 2);
     setPendingAction({ kind: 'subscription', shop, decision });
   };
 
@@ -643,6 +644,14 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
               Boutique : <strong className="text-white">{pendingAction.shop.shopName}</strong> (
               {pendingAction.shop.boutiqueId})
             </p>
+
+            {pendingAction.kind === 'subscription' &&
+              pendingAction.decision === 'approve' &&
+              !pendingAction.shop.pendingPaymentRequest && (
+                <p className="rounded-lg border border-[#2E7658] bg-[#123F32] px-3 py-2 text-xs leading-relaxed text-[#D1FAE5]">
+                  Nouvelle boutique : la validation active par défaut un essai gratuit de 48 heures, calculé à partir de l’heure du serveur. Tous les appareils de cette boutique partageront la même échéance.
+                </p>
+              )}
 
             {pendingAction.kind === 'subscription' && pendingAction.decision === 'approve' && (
               <div className="grid grid-cols-2 gap-3">
