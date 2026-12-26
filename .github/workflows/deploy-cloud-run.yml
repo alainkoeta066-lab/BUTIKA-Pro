@@ -98,8 +98,8 @@ jobs:
             --memory 1Gi \
             --cpu 1 \
             --timeout 300 \
-            --set-env-vars "${ENV_VARS}" \
-            --set-secrets "ADMIN_MASTER_PASSCODE=ADMIN_MASTER_PASSCODE:latest,ADMIN_SESSION_SECRET=ADMIN_SESSION_SECRET:latest,APK_REGISTRY_TOKEN_SECRET=APK_REGISTRY_TOKEN_SECRET:latest,GEMINI_API_KEY=GEMINI_API_KEY:latest"
+            --update-env-vars "${ENV_VARS}" \
+            --update-secrets "ADMIN_SESSION_SECRET=ADMIN_SESSION_SECRET:latest,APK_REGISTRY_TOKEN_SECRET=APK_REGISTRY_TOKEN_SECRET:latest,GEMINI_API_KEY=GEMINI_API_KEY:latest"
 
           SERVICE_URL="$(gcloud run services describe "${CLOUD_RUN_SERVICE}" --project "${GCP_PROJECT_ID}" --region "${CLOUD_RUN_REGION}" --format='value(status.url)')"
           echo "Cloud Run service URL: ${SERVICE_URL}"
