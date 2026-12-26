@@ -168,6 +168,17 @@ describe('Firestore APK registry storage', () => {
     expect(await storage.load()).toEqual(record);
   });
 
+  it('stores and reloads the salted master-passcode record in Firestore', async () => {
+    const storage = createFirestoreAdminPasscodeStorage(createFakeFirestore());
+    const record = {
+      salt: '0123456789abcdef0123456789abcdef',
+      hash: 'b'.repeat(128),
+      updatedAt: '2026-12-26T10:00:00.000Z',
+    };
+    await storage.save(record);
+    expect(await storage.load()).toEqual(record);
+  });
+
   it('reads global and per-shop remote configuration and normalizes Firestore timestamps', async () => {
     const db = createFakeFirestore();
     const storage = createFirestoreApkRegistryStorage(db);
