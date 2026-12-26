@@ -155,7 +155,6 @@ const MerchantShell = lazyWithRetry(() =>
     default: m.MerchantShell,
   })),
 );
-import { CLOUD_FALLBACK_TO_LOCAL_MSG } from './services/nativeGoogleAuth';
 import {
   listLegacyUnattachedShops,
   listLocalAccountsSummary,
@@ -164,7 +163,6 @@ import {
   registerOrAttachLocalAccountForRestoredShop,
   restoreActiveLocalSessionState,
   signOutLocalAccountSession,
-  validateLocalAccountPin,
   verifyActiveLocalAccountPin,
 } from './services/localMerchantAuth';
 import {
