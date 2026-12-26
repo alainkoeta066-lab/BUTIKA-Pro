@@ -11,7 +11,7 @@ import { AuthAndBillingFlow } from './components/boutika/AuthAndBillingFlow';
 import { ShopLockScreen } from './components/boutika/ShopLockScreen';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { App as CapacitorApp } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { auth, testConnection } from './firebase';
@@ -251,6 +251,13 @@ import {
   INITIAL_AI_PLATFORM_SETTINGS,
   INITIAL_PLANS,
 } from './data/boutikaSeed';
+interface BoutikaApkInstallerPlugin {
+  downloadApk(options: { url: string }): Promise<{ downloaded: boolean; bytes: number }>;
+  installApk(): Promise<{ needsPermission: boolean; launched?: boolean }>;
+}
+
+const nativeApkInstaller = registerPlugin<BoutikaApkInstallerPlugin>('BoutikaApkInstaller');
+
 const SYNCED_PLANS_STORAGE_KEY = 'boutika-synced-plans-v1';
 import {
   AdminIamCapabilities,
@@ -1006,6 +1013,20 @@ export default function App() {
       updateTimersRef.current = [];
 
       const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
+      if (Capacitor.getPlatform() === 'android' && safeUrl) {
+        void (async () => {
+          try {
+            await nativeApkInstaller.downloadApk({ url: safeUrl });
+            const installResult = await nativeApkInstaller.installApk();
+            if (installResult.needsPermission) {
+              window.alert('Autorisez BOUTIKA-GESTION à installer les applications dans les paramètres Android, puis revenez dans l’application pour continuer.');
+            }
+          } catch (error) {
+            window.alert(error instanceof Error ? error.message : 'Échec du téléchargement ou de l’installation de la mise à jour.');
+          }
+        })();
+        return;
+      }
       const targetVersion = (release.latestAppVersion || APP_VERSION).trim();
       const record: DismissedUpdateRecord = {
         version: targetVersion,
@@ -1131,6 +1152,18 @@ export default function App() {
     },
     [firebaseUser, merchantCloud.boutique, triggerHiddenApkDownload],
   );
+  const handleStartNativeApkUpdate = useCallback(async (release: AppReleaseInfo) => {
+    const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
+    if (!safeUrl) throw new Error('Aucun lien HTTPS valide vers le fichier APK.');
+    await nativeApkInstaller.downloadApk({ url: safeUrl });
+    return nativeApkInstaller.installApk();
+  }, []);
+
+  const handleContinueNativeApkInstall = useCallback(
+    () => nativeApkInstaller.installApk(),
+    [],
+  );
+
   const [reminderPrefs, setReminderPrefs] = useState<SubscriptionReminderPrefs>(
     () =>
       safeLoad(SUBSCRIPTION_REMINDER_PREFS_KEY, isSubscriptionReminderPrefs) ?? {
@@ -5838,6 +5871,9 @@ export default function App() {
             <AppUpdateModal
               release={effectiveRelease}
               onStartPublicAutoUpdate={handleStartPublicAutoUpdate}
+              nativeUpdateMode={Capacitor.getPlatform() === 'android'}
+              onStartNativeUpdate={handleStartNativeApkUpdate}
+              onInstallNativeUpdate={handleContinueNativeApkInstall}
               onAcknowledge={handleAcknowledgeUpdate}
               onClose={() => {
                 const saved = safeLoad(DISMISSED_UPDATE_STORAGE_KEY, isDismissedUpdateRecord);
