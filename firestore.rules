@@ -22,8 +22,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Google accounts require a verified email. Phone + PIN accounts may access
+    // protected merchant data only after the trusted server has verified OTP + PIN
+    // and issued the non-client-writable custom claim pinVerified=true.
     function isVerifiedSignedIn() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true
+        || request.auth.token.pinVerified == true
+      );
     }
 
     function isValidId(id) {
