@@ -13,7 +13,7 @@ export const GOOGLE_CLOUD_UNAVAILABLE_NON_BLOCKING_MSG =
   'La connexion Google nécessite une connexion Internet et un compte Google valide.';
 
 export const CLOUD_FALLBACK_TO_LOCAL_MSG =
-  'La connexion au serveur est nécessaire pour ouvrir votre boutique. Réessayez lorsque Internet sera disponible.';
+  'La connexion au serveur est nécessaire pour ouvrir votre boutique. Réessayez lorsque Internet sera disponible. Conservez vos sauvegardes chiffrées (.boutika) dans un endroit sûr.';
 
 export const LOCAL_MODE_BACKUP_REMINDER =
   'Les opérations hors ligne sont disponibles après validation initiale de la boutique par le serveur. Conservez aussi une sauvegarde chiffrée (.boutika) dans un endroit sûr.';
