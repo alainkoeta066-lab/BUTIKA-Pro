@@ -90,7 +90,8 @@ export function createBlankShopState(input: BlankShopInput): BlankShopState {
   const cleanPhone = input.phone.trim() || '+226 70 00 00 00';
   const cleanCity = input.city.trim() || 'Ouahigouya';
   const slug = slugifyBoutique(cleanName);
-  const boutiqueId = `btk-${slug}-${input.today.replace(/-/g, '')}`;
+  const uniqueSuffix = Math.random().toString(36).slice(2, 8).toUpperCase();
+  const boutiqueId = `btk-${slug}-${input.today.replace(/-/g, '')}-${uniqueSuffix}`;
 
   const boutique: BoutiqueProfile = {
     id: boutiqueId,
