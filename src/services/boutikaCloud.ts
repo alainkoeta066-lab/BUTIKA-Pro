@@ -46,6 +46,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {
   auth,
   db,
+  isFirestoreServiceAvailable,
   handleFirestoreError,
   OperationType,
   SUPER_ADMIN_EMAIL,
@@ -984,6 +985,12 @@ export function subscribeMerchantCloudData(
     expenses: [],
     memories: [],
   };
+  if (!isFirestoreServiceAvailable()) {
+    current.loading = false;
+    current.error = 'Synchronisation Cloud indisponible : Firestore n’est pas initialisé. Les données locales restent accessibles.';
+    onUpdate({ ...current });
+    return () => {};
+  }
   const RECOVERY_DELAYS_MS = [800, 1800, 3200];
   let subUnsubs: Unsubscribe[] = [];
   let unsubBoutique: Unsubscribe | null = null;
@@ -1321,6 +1328,12 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
     plans: null,
     platformSettings: null,
   };
+  if (!isFirestoreServiceAvailable()) {
+    current.loading = false;
+    current.error = 'Console Cloud indisponible : Firestore n’est pas initialisé.';
+    onUpdate({ ...current });
+    return () => {};
+  }
   const RECOVERY_DELAYS_MS = [800, 1800, 3200];
   const errorsBySource: Record<string, string> = {};
   let activeUnsubs: Unsubscribe[] = [];
@@ -1852,6 +1865,10 @@ export async function markCloudBoutiqueExpired(boutiqueId: string): Promise<void
 export function subscribeAppRelease(
   onUpdate: (release: AppReleaseInfo | null) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    onUpdate(null);
+    return () => {};
+  }
   return onSnapshot(
     doc(db, 'appReleases', 'latest'),
     (snap) => {
@@ -1887,6 +1904,10 @@ export function subscribePublicPlatformConfig(
     paymentOperators?: PublicPaymentConfig | null;
   }) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    onUpdate({ plans: null, platformSettings: null, release: null, paymentOperators: null });
+    return () => {};
+  }
   let publicLoaded = false;
 
   const unsubPublic = onSnapshot(
@@ -3124,6 +3145,11 @@ export function subscribeAdminSupportThreads(
   onUpdate: (threads: SupportThreadSummary[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    onUpdate([]);
+    onError?.(new Error('Firestore indisponible.'));
+    return () => {};
+  }
   return onSnapshot(
     query(collection(db, 'supportThreads'), orderBy('updatedAt', 'desc'), limit(120)),
     (snap) => {
@@ -3141,7 +3167,7 @@ export function subscribeMerchantSupportThread(
   onUpdate: (thread: SupportThreadSummary | null) => void,
 ): Unsubscribe {
   const cleanId = boutiqueId.trim();
-  if (!cleanId) {
+  if (!cleanId || !isFirestoreServiceAvailable()) {
     onUpdate(null);
     return () => {};
   }
@@ -3168,8 +3194,9 @@ export function subscribeBoutiqueSupportMessages(params: {
   onError?: (err: unknown) => void;
 }): Unsubscribe {
   const cleanBoutiqueId = params.boutiqueId.trim();
-  if (!cleanBoutiqueId) {
+  if (!cleanBoutiqueId || !isFirestoreServiceAvailable()) {
     params.onUpdate([]);
+    if (!isFirestoreServiceAvailable()) params.onError?.(new Error('Firestore indisponible.'));
     return () => {};
   }
 
@@ -3397,6 +3424,10 @@ function parsePaymentSettingsDoc(raw: DocumentData): PaymentSettingsRecord {
 export function subscribePublicPaymentConfig(
   onUpdate: (config: PublicPaymentConfig | null) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    onUpdate(null);
+    return () => {};
+  }
   return onSnapshot(
     doc(db, 'paymentSettings', 'public'),
     (snap) => {
@@ -3426,6 +3457,12 @@ export function subscribeAdminPaymentSettings(params: {
   onHistory: (entries: PaymentSettingsHistoryEntry[]) => void;
   onError?: (err: unknown) => void;
 }): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    params.onSettings(createEmptyPaymentSettings());
+    params.onHistory([]);
+    params.onError?.(new Error('Firestore indisponible.'));
+    return () => {};
+  }
   const unsubCurrent = onSnapshot(
     doc(db, 'paymentSettings', 'current'),
     (snap) => {
