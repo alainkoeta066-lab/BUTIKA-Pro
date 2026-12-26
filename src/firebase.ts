@@ -131,9 +131,12 @@ function canUseWebStorage(kind: 'localStorage' | 'sessionStorage'): boolean {
 }
 
 function createFirestoreInstance(): Firestore {
+  if (!isValidFirebaseApp(app)) {
+    firestoreInitError = firestoreInitError || 'Application Firebase non initialisée.';
+    return {} as Firestore;
+  }
+
   const databaseId = firebaseConfig.firestoreDatabaseId;
-  const hasIdb = canUseIndexedDb();
-  const hasBc = canUseBroadcastChannel();
   const isBrowser =
     typeof window !== 'undefined' && typeof document !== 'undefined';
   const transportSettings = isBrowser
@@ -142,6 +145,44 @@ function createFirestoreInstance(): Firestore {
         experimentalLongPollingOptions: { timeoutSeconds: 20 },
       }
     : {};
+
+  // Android 9 / anciennes WebView : ne pas activer le cache persistant multi-onglet.
+  // Les données métier hors-ligne sont conservées par la base locale IndexedDB de l'application.
+  // Une seule tentative d'initialisation évite de réinitialiser le même service après un échec
+  // de LocalCache (ce qui peut laisser le provider Firestore dans un état partiel).
+  let isNativeAndroid = false;
+  try {
+    isNativeAndroid =
+      typeof Capacitor?.isNativePlatform === 'function' &&
+      Capacitor.isNativePlatform() &&
+      Capacitor.getPlatform() === 'android';
+  } catch {
+    isNativeAndroid = false;
+  }
+
+  if (isNativeAndroid) {
+    try {
+      return initializeFirestore(app, { ...transportSettings }, databaseId);
+    } catch (initError) {
+      try {
+        // Récupère une instance déjà créée si le SDK a initialisé le provider avant l'erreur.
+        return getFirestore(app, databaseId);
+      } catch (fallbackError) {
+        firestoreInitError = [
+          initError instanceof Error ? initError.message : String(initError),
+          fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
+        ].join(' | ');
+        console.warn(
+          '[firebase] Firestore indisponible sur Android; les fonctions Cloud resteront désactivées :',
+          firestoreInitError,
+        );
+        return {} as Firestore;
+      }
+    }
+  }
+
+  const hasIdb = canUseIndexedDb();
+  const hasBc = canUseBroadcastChannel();
 
   if (hasIdb && hasBc) {
     try {
@@ -156,7 +197,7 @@ function createFirestoreInstance(): Firestore {
         databaseId,
       );
     } catch {
-      // Poursuit vers la persistance mono-onglet (WebView Android ancienne sans BroadcastChannel)
+      // Repli mono-onglet pour les navigateurs qui ne prennent pas en charge plusieurs onglets.
     }
   }
 
@@ -171,33 +212,25 @@ function createFirestoreInstance(): Firestore {
         databaseId,
       );
     } catch {
-      // Poursuit vers le cache mémoire
+      // Repli vers le cache mémoire.
     }
   }
 
   try {
-    return initializeFirestore(
-      app,
-      {
-        ...transportSettings,
-      },
-      databaseId,
-    );
+    return initializeFirestore(app, { ...transportSettings }, databaseId);
   } catch {
     try {
       return getFirestore(app, databaseId);
     } catch {
       try {
         return getFirestore(app);
-      } catch (fallbackErr) {
+      } catch (fallbackError) {
         firestoreInitError =
-          fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
-        if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-          console.warn(
-            '[firebase] Service Firestore indisponible dans cet environnement, bascule en mode dégradé :',
-            firestoreInitError,
-          );
-        }
+          fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
+        console.warn(
+          '[firebase] Firestore indisponible; les fonctions Cloud resteront désactivées :',
+          firestoreInitError,
+        );
         return {} as Firestore;
       }
     }
