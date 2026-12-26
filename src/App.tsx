@@ -3517,14 +3517,15 @@ export default function App() {
     const exp = plan.id === 'decouverte' ? clampTrialExpirationDate(start, rawExp) : rawExp;
 
     // Toute nouvelle boutique doit être liée à une identité Firebase authentifiée.
-    if (!firebaseUser) {
-      setCloudAuthError('Connectez-vous avec Google avant de créer votre boutique. La création locale autonome est désactivée.');
+    const authenticatedUser = auth?.currentUser ?? firebaseUser;
+    if (!authenticatedUser) {
+      setCloudAuthError('Connectez-vous avec Google ou vérifiez votre numéro par SMS avant de créer votre boutique. La création locale autonome est désactivée.');
       return;
     }
 
     try {
       const boutiqueId = await createCloudBoutique({
-        user: firebaseUser,
+        user: authenticatedUser,
         boutiqueInput: {
           name: params.boutique.name,
           logoPreset: params.boutique.logoPreset,
@@ -3545,7 +3546,7 @@ export default function App() {
       const cloudBoutique: BoutiqueProfile = {
         ...params.boutique,
         id: boutiqueId,
-        accountMode: 'google',
+        accountMode: params.boutique.accountMode ?? (authenticatedUser.emailVerified ? 'google' : 'phone'),
         createdAt: params.boutique.createdAt || start,
       };
       const registryResult = await syncLocalShopWithServer({
@@ -5186,6 +5187,10 @@ export default function App() {
             cloudAuthBusy={cloudAuthBusy}
             cloudAuthError={cloudAuthError}
             onSignInGoogle={handleMerchantGoogleSignIn}
+            onLoginCloudPhone={() => {
+              setMerchantCloud((current) => ({ ...current, loading: true, error: null }));
+              enterMerchantSurface('cloud');
+            }}
             onBackToPublic={exitToPublicSurface}
             onCompleteOnboarding={handleCompleteOnboarding}
             onLoginExisting={() => enterMerchantSurface('local')}
