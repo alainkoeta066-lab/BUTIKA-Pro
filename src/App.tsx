@@ -259,6 +259,19 @@ interface BoutikaApkInstallerPlugin {
 
 const nativeApkInstaller = registerPlugin<BoutikaApkInstallerPlugin>('BoutikaApkInstaller');
 
+const APK_ENFORCEMENT_CACHE_PREFIX = 'boutika-apk-enforcement-v1:';
+interface CachedApkEnforcement {
+  boutiqueId: string;
+  status: 'en_attente' | 'suspendu' | 'bloque' | 'device_revoked';
+  reason: string;
+}
+function isCachedApkEnforcement(value: unknown): value is CachedApkEnforcement {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return typeof record.boutiqueId === 'string' &&
+    ['en_attente', 'suspendu', 'bloque', 'device_revoked'].includes(String(record.status)) &&
+    typeof record.reason === 'string';
+}
 const SYNCED_PLANS_STORAGE_KEY = 'boutika-synced-plans-v1';
 import {
   AdminIamCapabilities,
@@ -932,10 +945,29 @@ export default function App() {
     severity: RemoteAnnouncementSeverity;
   } | null>(null);
   const [deviceRevokedReason, setDeviceRevokedReason] = useState<string | null>(null);
-  const [apkEnforcement, setApkEnforcement] = useState<{
-    status: 'en_attente' | 'suspendu' | 'bloque' | 'device_revoked';
-    reason: string;
-  } | null>(null);
+  const [apkEnforcement, setApkEnforcement] = useState<CachedApkEnforcement | null>(() => {
+    const initialBoutiqueId = initialLocalShop?.boutique?.id;
+    return initialBoutiqueId
+      ? safeLoad(`${APK_ENFORCEMENT_CACHE_PREFIX}${initialBoutiqueId}`, isCachedApkEnforcement)
+      : null;
+  });
+
+  useEffect(() => {
+    const key = `${APK_ENFORCEMENT_CACHE_PREFIX}${boutique.id}`;
+    const cached = safeLoad(key, isCachedApkEnforcement);
+    setApkEnforcement((current) =>
+      current?.boutiqueId === boutique.id ? current : (cached?.boutiqueId === boutique.id ? cached : null),
+    );
+  }, [boutique.id]);
+
+  useEffect(() => {
+    const key = `${APK_ENFORCEMENT_CACHE_PREFIX}${boutique.id}`;
+    if (apkEnforcement?.boutiqueId === boutique.id) {
+      safeSave(key, apkEnforcement);
+    } else if (!apkEnforcement) {
+      safeRemove(key);
+    }
+  }, [boutique.id, apkEnforcement]);
   const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
   const [apkSyncChecking, setApkSyncChecking] = useState(false);
   const [apkSyncError, setApkSyncError] = useState<string | null>(null);
@@ -2395,11 +2427,13 @@ export default function App() {
         const { sync } = result;
         if (sync.deviceRevoked) {
           setApkEnforcement({
+            boutiqueId,
             status: 'device_revoked',
             reason: sync.revokedReason || 'Appareil révoqué par l’administration.',
           });
         } else if (sync.status === 'en_attente' || sync.status === 'suspendu' || sync.status === 'bloque') {
           setApkEnforcement({
+            boutiqueId,
             status: sync.status,
             reason: sync.statusReason || (sync.status === 'en_attente'
               ? 'Boutique en attente de validation par l’administration.'
@@ -2815,7 +2849,7 @@ export default function App() {
         return;
       }
       setApkEnforcement(registration.sync.status === 'en_attente'
-        ? { status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
+        ? { boutiqueId: blank.boutique.id, status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
         : null);
       setApkSyncError(null);
       setCloudAuthError(null);
@@ -2949,7 +2983,7 @@ export default function App() {
           });
           if (registration.ok) {
             setApkEnforcement(registration.sync.status === 'en_attente'
-              ? { status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
+              ? { boutiqueId: shop.boutique.id, status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
               : null);
             setApkSyncError(null);
           }
@@ -3543,7 +3577,7 @@ export default function App() {
             });
             if (registration.ok) {
               setApkEnforcement(registration.sync.status === 'en_attente'
-                ? { status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
+                ? { boutiqueId: localBoutiqueId, status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
                 : null);
               setApkSyncError(null);
             }
