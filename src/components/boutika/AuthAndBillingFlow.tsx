@@ -316,11 +316,6 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
       setAuthError('Veuillez saisir votre code PIN personnel.');
       return;
     }
-    if (!onLoginLocalPhoneAccount) {
-      setAuthError('Service de connexion locale indisponible.');
-      return;
-    }
-
     await runWithMinDelay('local-login', async () => {
       try {
         await loginMerchantWithPhonePin(phoneCheck.e164, pin);
