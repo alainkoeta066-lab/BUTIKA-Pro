@@ -157,7 +157,6 @@ const MerchantShell = lazyWithRetry(() =>
 );
 import { CLOUD_FALLBACK_TO_LOCAL_MSG } from './services/nativeGoogleAuth';
 import {
-  createLocalPhoneAccount,
   listLegacyUnattachedShops,
   listLocalAccountsSummary,
   loginLocalPhoneAccount,
@@ -2971,106 +2970,6 @@ export default function App() {
     setDigestReadyBanner(null);
     return res;
   }, []);
-
-  const handleCreateLocalPhoneAccount = useCallback(
-    async (params: {
-      phoneRaw: string;
-      countryDialCode: string;
-      pin: string;
-      pinConfirm: string;
-      ownerName: string;
-      boutiqueName: string;
-      city: string;
-      address?: string;
-      openingHours?: string;
-      category?: string;
-      acceptedPayments?: PaymentMethodBF[];
-      currency?: string;
-      logoPreset: BoutiqueProfile['logoPreset'];
-      planId: PlanId;
-      fallbackFromCloud?: boolean;
-    }): Promise<{ ok: true } | { ok: false; error: string }> => {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        return { ok: false, error: 'Une connexion Internet est obligatoire pour inscrire une nouvelle boutique. Aucune inscription locale hors ligne ne sera créée.' };
-      }
-
-      const selectedPlan = plans.find((p) => p.id === params.planId) || plans[0];
-      const randomBytes = new Uint8Array(4);
-      const randomSuffix =
-        typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function'
-          ? Array.from(crypto.getRandomValues(randomBytes), (v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()
-          : Math.random().toString(36).slice(2, 10).toUpperCase();
-      const boutiqueId = `BTK-LOC-${Date.now().toString(36).toUpperCase()}${randomSuffix}`;
-      const nowIso = new Date().toISOString();
-      const enrollmentBoutique: BoutiqueProfile = {
-        id: boutiqueId,
-        subdomainSlug: params.boutiqueName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48) || 'ma-boutique',
-        name: params.boutiqueName.trim(),
-        logoPreset: params.logoPreset,
-        ownerName: params.ownerName.trim(),
-        phone: `${params.countryDialCode}${params.phoneRaw}`,
-        city: params.city.trim(),
-        address: params.address?.trim() || params.city.trim(),
-        openingHours: params.openingHours?.trim() || '08h00 - 20h00',
-        category: params.category?.trim() || 'Commerce général',
-        acceptedPayments: params.acceptedPayments || ['Espèces', 'Orange Money', 'Moov Money', 'Crédit client'],
-        currency: params.currency || 'F CFA',
-        accountMode: 'local',
-        createdAt: nowIso,
-      };
-      const enrollmentResult = await syncLocalShopWithServer({
-        boutique: enrollmentBoutique,
-        subscription: {
-          planId: params.planId,
-          status: 'En attente de paiement',
-          startDate: nowIso,
-          expirationDate: nowIso,
-          autoRenew: false,
-        },
-      });
-      if (!enrollmentResult.ok) {
-        return {
-          ok: false,
-          error: `Inscription centrale impossible : ${enrollmentResult.error} Aucune boutique n’a été créée sur cet appareil.`,
-        };
-      }
-
-      const res = await createLocalPhoneAccount({
-        ...params,
-        boutiqueId,
-        plan: selectedPlan,
-      });
-      if (!res.ok) {
-        return { ok: false, error: res.error };
-      }
-      if (firebaseUser) {
-        setMerchantCloud(emptyMerchantCloudState());
-        setFirebaseUser(null);
-        await signOutCloud().catch(() => {});
-      }
-      safeRemove(LOCAL_SHOP_STORAGE_KEY);
-      safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
-      applyIsolatedShopToReactState(res.shop, res.account);
-      setApkEnforcement({
-        status: 'en_attente',
-        reason: 'Votre boutique est bien enregistrée. L’administrateur doit approuver votre demande avant l’ouverture des fonctions de gestion.',
-      });
-      initPendingPostSignupGoal(res.shop.boutiqueId);
-      await refreshLocalAccountsSummary();
-      setCloudFallbackNotice(params.fallbackFromCloud ? CLOUD_FALLBACK_TO_LOCAL_MSG : null);
-      enterMerchantSurface('local', true);
-      setMerchantSection('dashboard');
-      return { ok: true };
-    },
-    [
-      plans,
-      firebaseUser,
-      applyIsolatedShopToReactState,
-      syncLocalShopWithServer,
-      refreshLocalAccountsSummary,
-      enterMerchantSurface,
-    ],
-  );
 
   const handleLoginLocalPhoneAccount = useCallback(
     async (params: {
