@@ -672,12 +672,14 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       createdAt,
       firstSeenAt: nowIso,
       lastSeenAt: nowIso,
-      status: subStatus === 'Actif' ? 'actif' : 'en_attente',
+      // L’APK ne peut jamais s’accorder lui-même un abonnement ou un accès actif.
+      // Seule une action Admin autoritaire peut activer la boutique ou son essai.
+      status: 'en_attente',
       statusReason: '',
       statusUpdatedAt: nowIso,
       statusUpdatedBy: 'system',
       subscriptionPlanId: planId,
-      subscriptionStatus: subStatus,
+      subscriptionStatus: 'En attente de paiement',
       subscriptionStartDate: subStart,
       subscriptionExpirationDate: subExp,
       subscriptionAuthoritative: false,
