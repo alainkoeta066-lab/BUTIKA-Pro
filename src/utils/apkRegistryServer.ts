@@ -681,8 +681,10 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       statusUpdatedBy: 'system',
       subscriptionPlanId: planId,
       subscriptionStatus: 'En attente de paiement',
-      subscriptionStartDate: subStart,
-      subscriptionExpirationDate: subExp,
+      // Les dates de période commencent côté serveur lors de l'approbation Admin,
+      // jamais à partir d'horodatages fournis par le téléphone.
+      subscriptionStartDate: nowIso,
+      subscriptionExpirationDate: nowIso,
       subscriptionAuthoritative: false,
       adminActivationRequired: true,
       pendingPaymentRequest: null,
