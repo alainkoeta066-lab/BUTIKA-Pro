@@ -326,7 +326,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
         category: category.trim(),
         currency: 'F CFA',
         logoPreset,
-        accountMode: 'cloud',
+        accountMode: 'firebase',
         createdAt: new Date().toISOString(),
       };
       await onCompleteOnboarding({
