@@ -72,6 +72,22 @@ jobs:
       - name: Synchroniser Capacitor Android
         run: npx cap sync android
 
+      - name: Préparer et valider Firebase Android avant compilation APK
+        if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
+        env:
+          API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$API_BASE_URL" ]; then
+            echo "::error::VITE_API_BASE_URL doit pointer vers le serveur Cloud Run avant la compilation APK."
+            exit 1
+          fi
+          if [ ! -s android/app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 --decode > android/app/google-services.json
+          fi
+          node scripts/check-android-firebase-config.mjs
+
       - name: Compiler l'APK Debug avec Gradle
         if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
         working-directory: android
