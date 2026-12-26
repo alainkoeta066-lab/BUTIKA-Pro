@@ -57,20 +57,20 @@ export async function requestMerchantPhoneOtp(phoneE164: string, recaptchaContai
 
   if (Capacitor.isNativePlatform()) {
     nativeVerificationId = null;
-    let codeHandle: { remove: () => Promise<void> } | null = null;
-    let failureHandle: { remove: () => Promise<void> } | null = null;
+    const handles: Array<{ remove: () => Promise<void> }> = [];
     try {
       const sent = new Promise<string>((resolve, reject) => {
         void (async () => {
-          codeHandle = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => resolve(event.verificationId));
-          failureHandle = await FirebaseAuthentication.addListener('phoneVerificationFailed', (event) => reject(new Error(event.message || 'Échec de l’envoi du SMS.')));
+          const codeHandle = await FirebaseAuthentication.addListener('phoneCodeSent', (event) => resolve(event.verificationId));
+          handles.push(codeHandle);
+          const failureHandle = await FirebaseAuthentication.addListener('phoneVerificationFailed', (event) => reject(new Error(event.message || 'Échec de l’envoi du SMS.')));
+          handles.push(failureHandle);
           await FirebaseAuthentication.signInWithPhoneNumber({ phoneNumber: phoneE164, timeout: 60 });
         })().catch(reject);
       });
       nativeVerificationId = await sent;
     } finally {
-      await codeHandle?.remove().catch(() => undefined);
-      await failureHandle?.remove().catch(() => undefined);
+      await Promise.all(handles.map((handle) => handle.remove().catch(() => undefined)));
     }
     return;
   }
