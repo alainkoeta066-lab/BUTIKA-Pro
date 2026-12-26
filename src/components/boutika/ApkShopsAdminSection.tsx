@@ -126,8 +126,8 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
   const [subPlanId, setSubPlanId] = useState('essentiel');
   const [subDays, setSubDays] = useState(30);
 
-  const loadShops = useCallback(async () => {
-    setLoading(true);
+  const loadShops = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     const res = await fetchAdminApkShops(adminSessionToken, {
       search: search.trim() || undefined,
@@ -138,19 +138,23 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
         onSessionInvalidated?.(res.error);
       }
       setError(res.error);
-      setLoading(false);
+      if (!silent) setLoading(false);
       return;
     }
     setShops(res.shops);
     setStats(res.stats);
     setAuditLogs(res.auditLogs);
     onPendingCountChange?.(res.stats.pendingPaymentsCount + res.stats.pending);
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, [adminSessionToken, onPendingCountChange, onSessionInvalidated, search, statusFilter]);
 
   useEffect(() => {
     void loadShops();
-  }, [loadShops]);
+    const refreshId = window.setInterval(() => {
+      if (!busy) void loadShops(true);
+    }, 30_000);
+    return () => window.clearInterval(refreshId);
+  }, [loadShops, busy]);
 
   const selectedShop = useMemo(
     () => shops.find((s) => s.boutiqueId === selectedShopId) ?? null,
@@ -165,11 +169,13 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
 
   const openSubscriptionDialog = (shop: ApkShopAdminView, decision: 'approve' | 'reject') => {
     setActionReason('');
-    setSubPlanId(shop.pendingPaymentRequest?.planId || shop.subscriptionPlanId || plans[0]?.id || 'essentiel');
-    const matchedPlan = plans.find(
-      (p) => p.id === (shop.pendingPaymentRequest?.planId || shop.subscriptionPlanId),
-    );
-    setSubDays(matchedPlan?.durationDays || 30);
+    const isNewPendingShop = shop.status === 'en_attente' && !shop.pendingPaymentRequest;
+    const requestedPlanId = shop.pendingPaymentRequest?.planId ||
+      (isNewPendingShop ? 'decouverte' : shop.subscriptionPlanId) ||
+      plans[0]?.id || 'essentiel';
+    setSubPlanId(requestedPlanId);
+    const matchedPlan = plans.find((p) => p.id === requestedPlanId);
+    setSubDays(isNewPendingShop ? 2 : (matchedPlan?.durationDays || 30));
     setPendingAction({ kind: 'subscription', shop, decision });
   };
 
@@ -639,6 +645,15 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
               Boutique : <strong className="text-white">{pendingAction.shop.shopName}</strong> (
               {pendingAction.shop.boutiqueId})
             </p>
+
+            {pendingAction.kind === 'subscription' &&
+              pendingAction.decision === 'approve' &&
+              !pendingAction.shop.pendingPaymentRequest &&
+              pendingAction.shop.status === 'en_attente' && (
+                <p className="rounded-lg border border-[#2E7658] bg-[#123F32] px-3 py-2 text-xs leading-relaxed text-[#D1FAE5]">
+                  Nouvelle boutique : la validation active par défaut un essai gratuit de 48 heures, calculé à partir de l’heure du serveur. Tous les appareils de cette boutique partageront la même échéance.
+                </p>
+              )}
 
             {pendingAction.kind === 'subscription' && pendingAction.decision === 'approve' && (
               <div className="grid grid-cols-2 gap-3">

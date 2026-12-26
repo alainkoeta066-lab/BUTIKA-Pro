@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Download, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { APP_VERSION, type AppReleaseInfo, sanitizeUpdateUrl } from '../../utils/appVersion';
 
 interface Props {
   release: AppReleaseInfo;
   onStartPublicAutoUpdate: (release: AppReleaseInfo) => void;
+  nativeUpdateMode?: boolean;
+  onStartNativeUpdate?: (release: AppReleaseInfo) => Promise<{ needsPermission: boolean }>;
+  onInstallNativeUpdate?: () => Promise<{ needsPermission: boolean }>;
   onAcknowledge: (action: 'started' | 'dismissed', persistOnly?: boolean) => void;
   onClose: () => void;
 }
@@ -12,14 +15,54 @@ interface Props {
 export const AppUpdateModal: React.FC<Props> = ({
   release,
   onStartPublicAutoUpdate,
+  nativeUpdateMode = false,
+  onStartNativeUpdate,
+  onInstallNativeUpdate,
   onAcknowledge,
   onClose,
 }) => {
   const hasPublicApk = sanitizeUpdateUrl(release.apkDownloadUrl) !== null;
+  const [nativeStatus, setNativeStatus] = useState<'idle' | 'downloading' | 'permission' | 'installing' | 'error'>('idle');
+  const [nativeError, setNativeError] = useState('');
 
-  const handleStartUpdate = () => {
-    onAcknowledge('started', false);
-    onStartPublicAutoUpdate(release);
+  const handleStartUpdate = async () => {
+    if (!nativeUpdateMode || !onStartNativeUpdate) {
+      onAcknowledge('started', false);
+      onStartPublicAutoUpdate(release);
+      return;
+    }
+    setNativeStatus('downloading');
+    setNativeError('');
+    try {
+      const result = await onStartNativeUpdate(release);
+      onAcknowledge('started', true);
+      if (result.needsPermission) {
+        setNativeStatus('permission');
+      } else {
+        setNativeStatus('installing');
+        onAcknowledge('started', false);
+      }
+    } catch (error) {
+      setNativeStatus('error');
+      setNativeError(error instanceof Error ? error.message : 'Échec de la mise à jour.');
+    }
+  };
+
+  const handleContinueInstall = async () => {
+    if (!onInstallNativeUpdate) return;
+    setNativeStatus('installing');
+    setNativeError('');
+    try {
+      const result = await onInstallNativeUpdate();
+      if (result.needsPermission) {
+        setNativeStatus('permission');
+        return;
+      }
+      onAcknowledge('started', false);
+    } catch (error) {
+      setNativeStatus('error');
+      setNativeError(error instanceof Error ? error.message : 'Impossible de lancer l’installation Android.');
+    }
   };
 
   const handleDismiss = () => {
@@ -62,18 +105,27 @@ export const AppUpdateModal: React.FC<Props> = ({
         </div>
 
         <p className="text-xs leading-relaxed text-[#0F2336]">
-          Une nouvelle version (<strong className="font-mono">v{release.latestAppVersion}</strong>) est prête pour votre appareil (version installée :{' '}
-          <strong className="font-mono">v{APP_VERSION}</strong>). En cliquant ci-dessous, vous serez ramené sur la page publique de{' '}
-          <strong>BOUTIKA-GESTION</strong> pour lancer le{' '}
-          {hasPublicApk
-            ? 'téléchargement automatique de la mise à jour.'
-            : 'téléchargement et l’installation automatique.'}
+          Une nouvelle version (<strong className="font-mono">v{release.latestAppVersion}</strong>) est disponible (version installée :{' '}
+          <strong className="font-mono">v{APP_VERSION}</strong>). {nativeUpdateMode
+            ? 'Le fichier sera téléchargé dans l’application, puis Android vous demandera de confirmer l’installation.'
+            : `Le téléchargement ${hasPublicApk ? 'de l’APK' : 'de la mise à jour'} sera lancé depuis le site public.`}
         </p>
+        {nativeStatus === 'permission' && (
+          <div className="rounded-xl border border-[#C1D7EE] bg-[#EDF4FC] px-3.5 py-2.5 text-xs leading-relaxed text-[#0F2336]">
+            Autorisez BOUTIKA-GESTION à installer cette mise à jour dans les paramètres Android. Revenez ensuite ici et appuyez sur « Continuer l’installation ».
+          </div>
+        )}
+        {nativeStatus === 'error' && (
+          <div role="alert" className="rounded-xl border border-[#E7B6B6] bg-[#FFF1F1] px-3.5 py-2.5 text-xs leading-relaxed text-[#7A2424]">{nativeError}</div>
+        )}
+        {nativeStatus === 'installing' && (
+          <p className="text-xs text-[#16794B]">L’installateur Android a été lancé. Suivez la confirmation affichée par le système.</p>
+        )}
 
         <div className="rounded-xl border border-[#B6DFCA] bg-[#ECF7F1] px-3.5 py-2.5 flex items-start gap-2.5 text-xs leading-relaxed text-[#0F2336]">
           <ShieldCheck className="w-4 h-4 text-[#16794B] shrink-0 mt-0.5" />
           <p>
-            <strong className="text-[#0B1F33]">Aucune perte de données :</strong> vos produits, ventes, clients et votre compte local restent intacts. Vous n&apos;avez pas besoin de vous réinscrire.
+            <strong className="text-[#0B1F33]">Vos données sont préservées :</strong> Android conserve normalement les données de l’application si le package et la signature sont identiques. Par précaution, exportez une sauvegarde avant toute mise à jour.
           </p>
         </div>
 
@@ -87,11 +139,12 @@ export const AppUpdateModal: React.FC<Props> = ({
         <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
           <button
             type="button"
-            onClick={handleStartUpdate}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[46px] text-sm font-semibold rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-white transition-colors"
+            onClick={nativeStatus === 'permission' ? handleContinueInstall : handleStartUpdate}
+            disabled={nativeStatus === 'downloading' || nativeStatus === 'installing'}
+            className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[46px] text-sm font-semibold rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-white transition-colors disabled:opacity-60"
           >
             <Download className="w-4 h-4 shrink-0" />
-            <span>Mettre à jour maintenant</span>
+            <span>{nativeStatus === 'downloading' ? 'Téléchargement sécurisé…' : nativeStatus === 'permission' ? 'Continuer l’installation' : nativeStatus === 'installing' ? 'Installation en cours…' : nativeStatus === 'error' ? 'Réessayer' : 'Mettre à jour maintenant'}</span>
           </button>
           <button
             type="button"

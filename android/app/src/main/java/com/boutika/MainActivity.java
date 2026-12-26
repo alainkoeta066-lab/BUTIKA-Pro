@@ -34,6 +34,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(BoutikaDirectTransferPlugin.class);
+        registerPlugin(BoutikaApkInstallerPlugin.class);
         super.onCreate(savedInstanceState);
         hardenWebViewForAllAndroidDevices();
     }

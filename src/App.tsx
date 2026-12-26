@@ -11,7 +11,7 @@ import { AuthAndBillingFlow } from './components/boutika/AuthAndBillingFlow';
 import { ShopLockScreen } from './components/boutika/ShopLockScreen';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { App as CapacitorApp } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { auth, testConnection } from './firebase';
@@ -194,6 +194,7 @@ import {
   isDismissedUpdateRecord,
   PUBLIC_UPDATE_DONE_SESSION_KEY,
   sanitizeUpdateUrl,
+  isDirectApkUrl,
   shouldShowUpdateAlert,
 } from './utils/appVersion';
 import {
@@ -251,6 +252,26 @@ import {
   INITIAL_AI_PLATFORM_SETTINGS,
   INITIAL_PLANS,
 } from './data/boutikaSeed';
+interface BoutikaApkInstallerPlugin {
+  downloadApk(options: { url: string }): Promise<{ downloaded: boolean; bytes: number }>;
+  installApk(): Promise<{ needsPermission: boolean; launched?: boolean }>;
+}
+
+const nativeApkInstaller = registerPlugin<BoutikaApkInstallerPlugin>('BoutikaApkInstaller');
+
+const APK_ENFORCEMENT_CACHE_PREFIX = 'boutika-apk-enforcement-v1:';
+interface CachedApkEnforcement {
+  boutiqueId: string;
+  status: 'en_attente' | 'suspendu' | 'bloque' | 'device_revoked';
+  reason: string;
+}
+function isCachedApkEnforcement(value: unknown): value is CachedApkEnforcement {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const record = value as Record<string, unknown>;
+  return typeof record.boutiqueId === 'string' &&
+    ['en_attente', 'suspendu', 'bloque', 'device_revoked'].includes(String(record.status)) &&
+    typeof record.reason === 'string';
+}
 const SYNCED_PLANS_STORAGE_KEY = 'boutika-synced-plans-v1';
 import {
   AdminIamCapabilities,
@@ -924,12 +945,32 @@ export default function App() {
     severity: RemoteAnnouncementSeverity;
   } | null>(null);
   const [deviceRevokedReason, setDeviceRevokedReason] = useState<string | null>(null);
-  const [apkEnforcement, setApkEnforcement] = useState<{
-    status: 'suspendu' | 'bloque' | 'device_revoked';
-    reason: string;
-  } | null>(null);
+  const [apkEnforcement, setApkEnforcement] = useState<CachedApkEnforcement | null>(() => {
+    const initialBoutiqueId = initialLocalShop?.boutique?.id;
+    return initialBoutiqueId
+      ? safeLoad(`${APK_ENFORCEMENT_CACHE_PREFIX}${initialBoutiqueId}`, isCachedApkEnforcement)
+      : null;
+  });
+
+  useEffect(() => {
+    const key = `${APK_ENFORCEMENT_CACHE_PREFIX}${boutique.id}`;
+    const cached = safeLoad(key, isCachedApkEnforcement);
+    setApkEnforcement((current) =>
+      current?.boutiqueId === boutique.id ? current : (cached?.boutiqueId === boutique.id ? cached : null),
+    );
+  }, [boutique.id]);
+
+  useEffect(() => {
+    const key = `${APK_ENFORCEMENT_CACHE_PREFIX}${boutique.id}`;
+    if (apkEnforcement?.boutiqueId === boutique.id) {
+      safeSave(key, apkEnforcement);
+    } else if (!apkEnforcement) {
+      safeRemove(key);
+    }
+  }, [boutique.id, apkEnforcement]);
   const [apkSyncRetryNonce, setApkSyncRetryNonce] = useState(0);
   const [apkSyncChecking, setApkSyncChecking] = useState(false);
+  const [apkSyncError, setApkSyncError] = useState<string | null>(null);
   const ackedApkCommandIdsRef = useRef<Set<string>>(new Set());
   const clearOwnerPhotoPendingRef = useRef(false);
   const apkSyncPayloadRef = useRef<{
@@ -1005,6 +1046,24 @@ export default function App() {
       updateTimersRef.current = [];
 
       const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
+      if (Capacitor.getPlatform() === 'android') {
+        if (!safeUrl || !isDirectApkUrl(safeUrl) || !safeUrl.startsWith('https://')) {
+          window.alert('Aucun lien HTTPS direct vers le fichier APK n’est configuré. Contactez l’administrateur pour publier un lien APK valide.');
+          return;
+        }
+        void (async () => {
+          try {
+            await nativeApkInstaller.downloadApk({ url: safeUrl });
+            const installResult = await nativeApkInstaller.installApk();
+            if (installResult.needsPermission) {
+              window.alert('Autorisez BOUTIKA-GESTION à installer les applications dans les paramètres Android, puis revenez dans l’application pour continuer.');
+            }
+          } catch (error) {
+            window.alert(error instanceof Error ? error.message : 'Échec du téléchargement ou de l’installation de la mise à jour.');
+          }
+        })();
+        return;
+      }
       const targetVersion = (release.latestAppVersion || APP_VERSION).trim();
       const record: DismissedUpdateRecord = {
         version: targetVersion,
@@ -1130,6 +1189,20 @@ export default function App() {
     },
     [firebaseUser, merchantCloud.boutique, triggerHiddenApkDownload],
   );
+  const handleStartNativeApkUpdate = useCallback(async (release: AppReleaseInfo) => {
+    const safeUrl = sanitizeUpdateUrl(release.apkDownloadUrl);
+    if (!safeUrl || !isDirectApkUrl(safeUrl) || !safeUrl.startsWith('https://')) {
+      throw new Error('Aucun lien HTTPS direct valide vers le fichier APK.');
+    }
+    await nativeApkInstaller.downloadApk({ url: safeUrl });
+    return nativeApkInstaller.installApk();
+  }, []);
+
+  const handleContinueNativeApkInstall = useCallback(
+    () => nativeApkInstaller.installApk(),
+    [],
+  );
+
   const [reminderPrefs, setReminderPrefs] = useState<SubscriptionReminderPrefs>(
     () =>
       safeLoad(SUBSCRIPTION_REMINDER_PREFS_KEY, isSubscriptionReminderPrefs) ?? {
@@ -1882,7 +1955,10 @@ export default function App() {
     };
   }, []);
 
-  const currentToday = todayKey(new Date(nowTickMs));
+  // Utilise l’horloge du serveur central pour calculer les échéances d’essai et d’abonnement,
+  // y compris après redémarrage ou lorsque l’appareil est temporairement hors ligne.
+  const effectiveNowMs = nowTickMs + serverClockOffsetMs;
+  const currentToday = todayKey(new Date(effectiveNowMs));
   const currentPlan = useMemo(
     () => plans.find((p) => p.id === activeSubscription.planId) || plans[1],
     [plans, activeSubscription.planId],
@@ -1893,10 +1969,10 @@ export default function App() {
         subscription: activeSubscription,
         sales: activeSales,
         today: currentToday,
-        nowMs: nowTickMs,
+        nowMs: effectiveNowMs,
         maxFreeDailySales: currentPlan.maxDailySales,
       }),
-    [activeSubscription, activeSales, currentToday, nowTickMs, currentPlan.maxDailySales],
+    [activeSubscription, activeSales, currentToday, effectiveNowMs, currentPlan.maxDailySales],
   );
 
   // Bascule automatiquement le statut d'abonnement sur « Expiré » dès l'heure exacte dépassée
@@ -2315,14 +2391,17 @@ export default function App() {
   // (visibilité temps réel dans la Console Admin, validation d'abonnement, suspension/révocation non destructive).
   useEffect(() => {
     if (!localDbReady || isCloudMerchantActive || surface !== 'merchant') {
+      setApkSyncError(null);
       return;
     }
     const boutiqueId = activeBoutique.id;
     if (!boutiqueId || boutiqueId === 'BTK-VIERGE') {
       setApkEnforcement(null);
+      setApkSyncError(null);
       return;
     }
     if (!isOnline) {
+      setApkSyncError('Connexion Internet indisponible : la synchronisation avec la Console Admin reprendra automatiquement dès le retour du réseau.');
       return;
     }
 
@@ -2338,7 +2417,12 @@ export default function App() {
           ownerPhotoDataUrl: activeOwnerProfile.photoDataUrl || undefined,
           clearOwnerPhoto: shouldClearPhoto,
         });
-        if (cancelled || !result.ok) return;
+        if (cancelled) return;
+        if (!result.ok) {
+          setApkSyncError(result.error || 'Échec de synchronisation avec le serveur central.');
+          return;
+        }
+        setApkSyncError(null);
         if (shouldClearPhoto) {
           clearOwnerPhotoPendingRef.current = false;
         }
@@ -2346,13 +2430,17 @@ export default function App() {
         const { sync } = result;
         if (sync.deviceRevoked) {
           setApkEnforcement({
+            boutiqueId,
             status: 'device_revoked',
             reason: sync.revokedReason || 'Appareil révoqué par l’administration.',
           });
-        } else if (sync.status === 'suspendu' || sync.status === 'bloque') {
+        } else if (sync.status === 'en_attente' || sync.status === 'suspendu' || sync.status === 'bloque') {
           setApkEnforcement({
+            boutiqueId,
             status: sync.status,
-            reason: sync.statusReason || 'Boutique suspendue par l’administration.',
+            reason: sync.statusReason || (sync.status === 'en_attente'
+              ? 'Boutique en attente de validation par l’administration.'
+              : 'Boutique suspendue par l’administration.'),
           });
         } else {
           setApkEnforcement(null);
@@ -2752,9 +2840,22 @@ export default function App() {
   };
 
   const handleStartBlankShop = useCallback(
-    (input: Omit<BlankShopInput, 'today'>) => {
+    async (input: Omit<BlankShopInput, 'today'>) => {
       const today = todayDate();
       const blank = createBlankShopState({ ...input, today });
+      const registration = await syncLocalShopWithServer({
+        boutique: blank.boutique,
+        subscription: blank.subscription,
+      });
+      if (!registration.ok) {
+        setCloudAuthError(`Création impossible : le serveur central n’a pas confirmé cette nouvelle boutique. ${registration.error}`);
+        return;
+      }
+      setApkEnforcement(registration.sync.status === 'en_attente'
+        ? { boutiqueId: blank.boutique.id, status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
+        : null);
+      setApkSyncError(null);
+      setCloudAuthError(null);
       const stamp = nowTimestamp();
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
@@ -2878,6 +2979,21 @@ export default function App() {
       const res = await createLocalPhoneAccount({
         ...params,
         plan: selectedPlan,
+        beforePersist: async (shop) => {
+          const registration = await syncLocalShopWithServer({
+            boutique: shop.boutique,
+            subscription: shop.subscription,
+          });
+          if (registration.ok) {
+            setApkEnforcement(registration.sync.status === 'en_attente'
+              ? { boutiqueId: shop.boutique.id, status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
+              : null);
+            setApkSyncError(null);
+          }
+          return registration.ok
+            ? { ok: true as const }
+            : { ok: false as const, error: `Création refusée : le serveur central n’a pas confirmé la boutique. ${registration.error}` };
+        },
       });
       if (!res.ok) {
         return { ok: false, error: res.error };
@@ -3457,6 +3573,21 @@ export default function App() {
           logoPreset: params.boutique.logoPreset,
           planId: plan.id,
           plan,
+          beforePersist: async (shop) => {
+            const registration = await syncLocalShopWithServer({
+              boutique: shop.boutique,
+              subscription: shop.subscription,
+            });
+            if (registration.ok) {
+              setApkEnforcement(registration.sync.status === 'en_attente'
+                ? { boutiqueId: localBoutiqueId, status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
+                : null);
+              setApkSyncError(null);
+            }
+            return registration.ok
+              ? { ok: true as const }
+              : { ok: false as const, error: `Création refusée : le serveur central n’a pas confirmé la boutique. ${registration.error}` };
+          },
         });
         if (res.ok) {
           safeRemove(LOCAL_SHOP_STORAGE_KEY);
@@ -3472,9 +3603,11 @@ export default function App() {
           setMerchantSection('dashboard');
           return;
         }
+        setCloudAuthError(res.error);
+        return;
       }
 
-      // Repli immédiat sans PIN (boutique locale opérationnelle directement sur cet appareil)
+      // Repli sans compte PIN : l’enregistrement central reste obligatoire (boutique locale opérationnelle directement sur cet appareil)
       const fallbackSuffix = Math.random().toString(36).toUpperCase().slice(2, 6);
       const localBoutiqueId = `BTK-LOC-${nowMs.toString(36).toUpperCase().slice(-5)}${fallbackSuffix}`;
       const localBoutique: BoutiqueProfile = {
@@ -3558,7 +3691,16 @@ export default function App() {
         updatedAt: start,
       };
 
-      await saveIsolatedShop(localShop).catch(() => {});
+      const registration = await syncLocalShopWithServer({
+        boutique: localShop.boutique,
+        subscription: localShop.subscription,
+      });
+      if (!registration.ok) {
+        setCloudAuthError(`Création impossible : le serveur central n’a pas confirmé cette nouvelle boutique. ${registration.error}`);
+        return;
+      }
+      setCloudAuthError(null);
+      await saveIsolatedShop(localShop);
       await setActiveLocalSession({
         activeAccountId: 'LOCAL-DEVICE',
         activeBoutiqueId: localBoutiqueId,
@@ -5291,9 +5433,11 @@ export default function App() {
                 <p className="text-xs font-semibold uppercase tracking-wide text-[#FF9E9E]">
                   {apkEnforcement.status === 'device_revoked'
                     ? 'Appareil révoqué'
-                    : apkEnforcement.status === 'bloque'
-                      ? 'Boutique bloquée'
-                      : 'Boutique suspendue'}
+                    : apkEnforcement.status === 'en_attente'
+                      ? 'Boutique en attente de validation'
+                      : apkEnforcement.status === 'bloque'
+                        ? 'Boutique bloquée'
+                        : 'Boutique suspendue'}
                 </p>
                 <h1 className="text-xl font-display font-bold text-white">
                   Accès temporairement restreint
@@ -5343,6 +5487,31 @@ export default function App() {
                   {localAccount ? 'Se déconnecter' : 'Retour à l’accueil'}
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+      {surface === 'merchant' &&
+        !isCloudMerchantActive &&
+        !apkEnforcement &&
+        apkSyncError &&
+        !isShopLockActive(shopLock) &&
+        authReady &&
+        localDbReady && (
+          <div className="mx-auto w-full max-w-5xl px-4 pt-3">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-[#9A6B24] bg-[#FFF7E8] px-4 py-3 text-[#6B4514]">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">Synchronisation Console Admin en attente</p>
+                <p className="text-xs mt-1 break-words">{apkSyncError}</p>
+              </div>
+              <button
+                type="button"
+                disabled={apkSyncChecking || !isOnline}
+                onClick={() => setApkSyncRetryNonce((n) => n + 1)}
+                className="min-h-[40px] shrink-0 rounded-lg bg-[#8A5A16] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+              >
+                {apkSyncChecking ? 'Vérification...' : 'Réessayer'}
+              </button>
             </div>
           </div>
         )}
@@ -5766,6 +5935,9 @@ export default function App() {
             <AppUpdateModal
               release={effectiveRelease}
               onStartPublicAutoUpdate={handleStartPublicAutoUpdate}
+              nativeUpdateMode={Capacitor.getPlatform() === 'android'}
+              onStartNativeUpdate={handleStartNativeApkUpdate}
+              onInstallNativeUpdate={handleContinueNativeApkInstall}
               onAcknowledge={handleAcknowledgeUpdate}
               onClose={() => {
                 const saved = safeLoad(DISMISSED_UPDATE_STORAGE_KEY, isDismissedUpdateRecord);

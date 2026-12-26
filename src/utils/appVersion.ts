@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.1.4';
+export const APP_VERSION = '1.1.5';
 export const MAX_UPDATE_URL_LENGTH = 1500;
 
 export interface AppReleaseInfo {

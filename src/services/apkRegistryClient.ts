@@ -126,17 +126,25 @@ function isStoredCreds(u: unknown): u is StoredSyncCredentials {
   return typeof r.tokensByBoutique === 'object' && r.tokensByBoutique !== null;
 }
 
+// Secours en mémoire : évite de perdre la synchronisation pendant la session si
+// le stockage local est momentanément indisponible. La persistance reste obligatoire
+// pour retrouver l'appareil après fermeture/redémarrage de l'application.
+const volatileDeviceTokens = new Map<string, string>();
+
 function getStoredDeviceToken(boutiqueId: string): string | null {
+  const volatile = volatileDeviceTokens.get(boutiqueId);
+  if (volatile && volatile.length >= 20) return volatile;
   const creds = safeLoad<StoredSyncCredentials>(SYNC_CREDS_KEY, isStoredCreds);
   const token = creds?.tokensByBoutique?.[boutiqueId];
   return typeof token === 'string' && token.length >= 20 ? token : null;
 }
 
-function saveStoredDeviceToken(boutiqueId: string, token: string): void {
+function saveStoredDeviceToken(boutiqueId: string, token: string): boolean {
+  volatileDeviceTokens.set(boutiqueId, token);
   const existing = safeLoad<StoredSyncCredentials>(SYNC_CREDS_KEY, isStoredCreds) ?? {
     tokensByBoutique: {},
   };
-  safeSave(SYNC_CREDS_KEY, {
+  return safeSave(SYNC_CREDS_KEY, {
     tokensByBoutique: {
       ...existing.tokensByBoutique,
       [boutiqueId]: token,
@@ -260,21 +268,34 @@ export async function syncLocalShopWithServer(params: {
         },
         body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        const json = (await res.json()) as { ok?: boolean; sync?: ApkSyncResponsePayload };
-        if (json.ok && json.sync) {
-          return { ok: true, state: 'synced', sync: json.sync };
+      const heartbeatJson = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        sync?: ApkSyncResponsePayload;
+        error?: string;
+        code?: string;
+      } | null;
+      if (res.ok && heartbeatJson?.ok && heartbeatJson.sync) {
+        const volatileToken = volatileDeviceTokens.get(boutique.id);
+        if (volatileToken && !saveStoredDeviceToken(boutique.id, volatileToken)) {
+          return {
+            ok: false,
+            state: 'error',
+            error: 'Le serveur répond, mais le jeton de cet appareil reste uniquement en mémoire. Libérez le stockage de l’application avant de la fermer.',
+          };
         }
+        return { ok: true, state: 'synced', sync: heartbeatJson.sync };
       }
-      // Si la boutique a été réinitialisée côté serveur (404), on retente un enregistrement propre.
+      // Un 404 signifie que le registre central ne connaît plus cette boutique :
+      // on peut alors tenter une nouvelle inscription. Les 401/403 ne sont jamais
+      // contournés par une réinscription silencieuse.
       if (res.status !== 404) {
-        const text = await res.json().catch(() => null);
         return {
           ok: false,
           state: 'error',
-          error:
-            (text && typeof text.error === 'string' && text.error) ||
-            `Erreur serveur HTTP ${res.status}`,
+          error: heartbeatJson?.error ||
+            (heartbeatJson?.code === 'DEVICE_TOKEN_INVALID'
+              ? 'Jeton de cet appareil refusé par le serveur. Une réassociation sécurisée est nécessaire.'
+              : `Erreur serveur HTTP ${res.status}`),
         };
       }
     }
@@ -301,8 +322,20 @@ export async function syncLocalShopWithServer(params: {
         error: regJson?.error || `Échec d’enregistrement serveur (HTTP ${regRes.status}).`,
       };
     }
-    if (typeof regJson.deviceToken === 'string' && regJson.deviceToken.length >= 20) {
-      saveStoredDeviceToken(boutique.id, regJson.deviceToken);
+    if (typeof regJson.deviceToken !== 'string' || regJson.deviceToken.length < 20) {
+      return {
+        ok: false,
+        state: 'error',
+        error: 'Le serveur a confirmé la boutique sans fournir de jeton d’appareil valide.',
+      };
+    }
+    const tokenPersisted = saveStoredDeviceToken(boutique.id, regJson.deviceToken);
+    if (!tokenPersisted) {
+      return {
+        ok: false,
+        state: 'error',
+        error: 'Boutique reçue par le serveur, mais le jeton de synchronisation ne peut pas être conservé sur ce téléphone. Vérifiez le stockage de l’application avant de la fermer.',
+      };
     }
     return { ok: true, state: 'synced', sync: regJson.sync };
   } catch (err) {

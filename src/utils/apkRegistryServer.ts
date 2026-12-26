@@ -67,6 +67,7 @@ export interface ApkShopRecord {
   subscriptionStartDate: string;
   subscriptionExpirationDate: string;
   subscriptionAuthoritative: boolean;
+  adminActivationRequired?: boolean;
   pendingPaymentRequest: ApkPendingPaymentRequest | null;
   devices: ApkDeviceRecord[];
   commands: ApkPendingCommand[];
@@ -168,12 +169,6 @@ const ALLOWED_STATUSES: ReadonlySet<ApkShopAccountStatus> = new Set([
   'actif',
   'suspendu',
   'bloque',
-]);
-const ALLOWED_SUB_STATUSES = new Set([
-  'Actif',
-  'Expiré',
-  'En attente de paiement',
-  'Suspendu',
 ]);
 const ALLOWED_PLATFORMS = new Set(['android', 'ios', 'web', 'unknown']);
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
@@ -540,13 +535,6 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const createdAt = cleanIso(body.createdAt, nowIso);
     const planIdRaw = cleanText(body.subscriptionPlanId, 40).toLowerCase();
     const planId = SAFE_PLAN_RE.test(planIdRaw) ? planIdRaw : 'decouverte';
-    const subStatusRaw = cleanText(body.subscriptionStatus, 40);
-    const subStatus = (
-      ALLOWED_SUB_STATUSES.has(subStatusRaw) ? subStatusRaw : 'En attente de paiement'
-    ) as ApkShopRecord['subscriptionStatus'];
-    const subStart = cleanIso(body.subscriptionStartDate, nowIso);
-    const subExp = cleanIso(body.subscriptionExpirationDate, nowIso);
-
     const existingShop = state.shops[boutiqueId];
     const providedToken = readBearerToken(req.headers);
 
@@ -672,15 +660,20 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       createdAt,
       firstSeenAt: nowIso,
       lastSeenAt: nowIso,
-      status: subStatus === 'Actif' ? 'actif' : 'en_attente',
-      statusReason: '',
+      // L’APK ne peut jamais s’accorder lui-même un abonnement ou un accès actif.
+      // Seule une action Admin autoritaire peut activer la boutique ou son essai.
+      status: 'en_attente',
+      statusReason: 'En attente de validation par l’administrateur.',
       statusUpdatedAt: nowIso,
       statusUpdatedBy: 'system',
       subscriptionPlanId: planId,
-      subscriptionStatus: subStatus,
-      subscriptionStartDate: subStart,
-      subscriptionExpirationDate: subExp,
+      subscriptionStatus: 'En attente de paiement',
+      // Les dates de période commencent côté serveur lors de l'approbation Admin,
+      // jamais à partir d'horodatages fournis par le téléphone.
+      subscriptionStartDate: nowIso,
+      subscriptionExpirationDate: nowIso,
       subscriptionAuthoritative: false,
+      adminActivationRequired: true,
       pendingPaymentRequest: null,
       devices: [newDevice],
       commands: [],
@@ -757,22 +750,17 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       shop.ownerPhotoDataUrl = body.ownerPhotoDataUrl;
     }
 
-    // Ne met à jour le miroir d'abonnement depuis l'APK QUE si l'admin n'a pas encore imposé un état autoritaire
+    // L'APK peut indiquer le forfait demandé, mais ne peut jamais activer ni prolonger
+    // un essai ou un abonnement. Ces dates et statuts sont exclusivement gérés par l'Admin.
     if (!shop.subscriptionAuthoritative) {
       const planRaw = cleanText(body.subscriptionPlanId, 40).toLowerCase();
       if (SAFE_PLAN_RE.test(planRaw)) shop.subscriptionPlanId = planRaw;
-      const subStatusRaw = cleanText(body.subscriptionStatus, 40);
-      if (ALLOWED_SUB_STATUSES.has(subStatusRaw)) {
-        shop.subscriptionStatus = subStatusRaw as ApkShopRecord['subscriptionStatus'];
-      }
-      if (typeof body.subscriptionStartDate === 'string') {
-        shop.subscriptionStartDate = cleanIso(body.subscriptionStartDate, shop.subscriptionStartDate);
-      }
-      if (typeof body.subscriptionExpirationDate === 'string') {
-        shop.subscriptionExpirationDate = cleanIso(
-          body.subscriptionExpirationDate,
-          shop.subscriptionExpirationDate,
-        );
+      if (shop.adminActivationRequired) {
+        shop.subscriptionStatus = 'En attente de paiement';
+        if (shop.statusUpdatedBy === 'system') {
+          shop.status = 'en_attente';
+          shop.statusReason = 'En attente de validation par l’administrateur.';
+        }
       }
     }
 
@@ -999,6 +987,14 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       });
       return;
     }
+    if (nextStatus === 'actif' && shop.adminActivationRequired && !shop.subscriptionAuthoritative) {
+      res.status(409).json({
+        ok: false,
+        code: 'SUBSCRIPTION_APPROVAL_REQUIRED',
+        error: 'Cette nouvelle boutique doit recevoir un essai de 48 heures ou un abonnement depuis « Valider / Activer abonnement » avant son activation.',
+      });
+      return;
+    }
 
     const actorLabel = maskEmailForAudit(authCtx.user.email);
     const prevStatus = shop.status;
@@ -1126,6 +1122,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     shop.subscriptionStartDate = nowIso;
     shop.subscriptionExpirationDate = nextExpIso;
     shop.subscriptionAuthoritative = true;
+    shop.adminActivationRequired = false;
     shop.pendingPaymentRequest = null;
     if (shop.status === 'en_attente' || shop.status === 'suspendu') {
       shop.status = 'actif';
