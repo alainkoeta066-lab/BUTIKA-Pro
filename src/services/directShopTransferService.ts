@@ -595,7 +595,7 @@ export interface DetectedShopHandshakeInfo {
   phone: string;
   appVersion: string;
   formatVersion: number;
-  originalAccountMode: 'local' | 'google';
+  originalAccountMode: AccountMode;
   counts: ShopTransferCounts;
   snapshotBytes: number;
   sasCode: string;
