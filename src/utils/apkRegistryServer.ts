@@ -170,12 +170,6 @@ const ALLOWED_STATUSES: ReadonlySet<ApkShopAccountStatus> = new Set([
   'suspendu',
   'bloque',
 ]);
-const ALLOWED_SUB_STATUSES = new Set([
-  'Actif',
-  'Expiré',
-  'En attente de paiement',
-  'Suspendu',
-]);
 const ALLOWED_PLATFORMS = new Set(['android', 'ios', 'web', 'unknown']);
 const DEFAULT_STALE_AFTER_MS = 15 * 60 * 1000;
 const MAX_AUDIT_DEFAULT = 500;
