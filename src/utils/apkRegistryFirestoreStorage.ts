@@ -12,6 +12,18 @@ import type { BoutiqueRemoteOverride, GlobalRemoteConfig } from '../types/boutik
  * Shop writes use a revision check inside a transaction so concurrent Cloud Run instances
  * cannot silently overwrite each other's device/command changes.
  */
+function timestampToIso(value: unknown): string {
+  if (typeof value === 'string' && Number.isFinite(Date.parse(value))) return value;
+  if (value && typeof value === 'object' && 'toDate' in value) {
+    const toDate = (value as { toDate?: () => Date }).toDate;
+    if (typeof toDate === 'function') {
+      const date = toDate();
+      if (date instanceof Date && Number.isFinite(date.getTime())) return date.toISOString();
+    }
+  }
+  return new Date(0).toISOString();
+}
+
 export function createFirestoreApkRegistryStorage(db: Firestore): ApkRegistryStorage {
   const shops = db.collection('apkRegistryShops');
   const auditLogs = db.collection('apkRegistryAuditLogs');
@@ -65,12 +77,24 @@ export function createFirestoreApkRegistryStorage(db: Firestore): ApkRegistrySto
 
     async loadGlobalRemoteConfig(): Promise<GlobalRemoteConfig | null> {
       const snap = await db.collection('remoteConfig').doc('global').get();
-      return snap.exists ? (snap.data() as GlobalRemoteConfig) : null;
+      if (!snap.exists) return null;
+      const data = snap.data() as Record<string, unknown>;
+      return {
+        ...data,
+        id: 'global',
+        updatedAt: timestampToIso(data.updatedAt),
+      } as GlobalRemoteConfig;
     },
 
     async loadBoutiqueRemoteOverride(boutiqueId: string): Promise<BoutiqueRemoteOverride | null> {
       const snap = await db.collection('boutiqueOverrides').doc(boutiqueId).get();
-      return snap.exists ? (snap.data() as BoutiqueRemoteOverride) : null;
+      if (!snap.exists) return null;
+      const data = snap.data() as Record<string, unknown>;
+      return {
+        ...data,
+        boutiqueId: typeof data.boutiqueId === 'string' ? data.boutiqueId : boutiqueId,
+        updatedAt: timestampToIso(data.updatedAt),
+      } as BoutiqueRemoteOverride;
     },
   };
 }
