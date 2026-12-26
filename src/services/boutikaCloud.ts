@@ -53,6 +53,7 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
 import { isNativeApp, isWebView } from '../utils/platformRuntime';
+import { signInWithNativeGoogle } from './nativeGoogleAuth';
 import {
   collectAuthEnvironmentSnapshot,
   recordAuthDiagnosticEvent,
@@ -246,20 +247,50 @@ export function canUseSameOriginAuthRedirect(): boolean {
 }
 
 /**
- * Désactivé pour les commerçants : aucun appel Google OAuth ni getRedirectResult au démarrage.
+ * Connexion Google commerçant : Google natif sur Android/iOS, popup Firebase sur navigateur.
+ * L'inscription et l'activation de la boutique restent soumises à la validation centrale.
  */
 export async function consumeGoogleRedirectResult(
   _onError?: (err: unknown) => void,
 ): Promise<User | null> {
+  // Le parcours Web utilise une popup ; le parcours natif n'utilise pas de redirection.
   return null;
 }
 
-/**
- * Désactivé pour les commerçants : les boutiques utilisent exclusivement
- * l'authentification locale Numéro de téléphone + Code PIN personnel.
- */
-export async function signInWithGoogleCloud(_emailHint?: string): Promise<User> {
-  throw createMerchantGoogleDisabledError();
+export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
+  if (activeGoogleSignInPromise) return activeGoogleSignInPromise;
+  if (!auth) {
+    throw Object.assign(
+      new Error('Le service Firebase Auth est indisponible. Vérifiez la configuration du projet.'),
+      { code: 'auth/service-unavailable' },
+    );
+  }
+
+  const run = (async () => {
+    if (isNativeApp()) {
+      const result = await signInWithNativeGoogle();
+      return result.user;
+    }
+
+    const cleanHint = typeof emailHint === 'string' ? emailHint.trim() : '';
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters(
+      cleanHint && cleanHint.includes('@')
+        ? { prompt: 'select_account', login_hint: cleanHint }
+        : { prompt: 'select_account' },
+    );
+    const popup = browserPopupRedirectResolver
+      ? await signInWithPopup(auth, provider, browserPopupRedirectResolver)
+      : await signInWithPopup(auth, provider);
+    return popup.user;
+  })();
+
+  activeGoogleSignInPromise = run;
+  try {
+    return await run;
+  } finally {
+    if (activeGoogleSignInPromise === run) activeGoogleSignInPromise = null;
+  }
 }
 
 /**
