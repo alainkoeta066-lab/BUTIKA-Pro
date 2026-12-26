@@ -46,6 +46,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {
   auth,
   db,
+  isFirestoreServiceAvailable,
   handleFirestoreError,
   OperationType,
   SUPER_ADMIN_EMAIL,
@@ -1852,6 +1853,10 @@ export async function markCloudBoutiqueExpired(boutiqueId: string): Promise<void
 export function subscribeAppRelease(
   onUpdate: (release: AppReleaseInfo | null) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    console.warn('[firebase] Listener de version ignoré : Firestore indisponible.');
+    return () => {};
+  }
   return onSnapshot(
     doc(db, 'appReleases', 'latest'),
     (snap) => {
@@ -1887,6 +1892,10 @@ export function subscribePublicPlatformConfig(
     paymentOperators?: PublicPaymentConfig | null;
   }) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    console.warn('[firebase] Configuration publique indisponible : démarrage en mode local.');
+    return () => {};
+  }
   let publicLoaded = false;
 
   const unsubPublic = onSnapshot(
@@ -3397,6 +3406,10 @@ function parsePaymentSettingsDoc(raw: DocumentData): PaymentSettingsRecord {
 export function subscribePublicPaymentConfig(
   onUpdate: (config: PublicPaymentConfig | null) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    console.warn('[firebase] Paramètres publics de paiement ignorés : Firestore indisponible.');
+    return () => {};
+  }
   return onSnapshot(
     doc(db, 'paymentSettings', 'public'),
     (snap) => {
