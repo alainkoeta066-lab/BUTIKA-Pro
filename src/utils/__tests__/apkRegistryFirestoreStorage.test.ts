@@ -54,6 +54,7 @@ function createFakeFirestore(): Firestore {
 
   const db = {
     collection,
+    __seed: (path: string, value: DocValue) => docs.set(path, value),
     runTransaction: async (callback: (tx: {
       get: (ref: Ref) => Promise<ReturnType<typeof snapshot>>;
       set: (ref: Ref, value: DocValue) => void;
@@ -144,26 +145,22 @@ describe('Firestore APK registry storage', () => {
     const storage = createFirestoreApkRegistryStorage(db);
     const globalRef = db.collection('remoteConfig').doc('global');
     const overrideRef = db.collection('boutiqueOverrides').doc('BTK-TEST-STORE');
-    const mutableDb = db as unknown as {
-      collection: (name: string) => {
-        doc: (id: string) => Ref;
-      };
-      __seed?: (path: string, value: DocValue) => void;
-    };
     const globalPath = globalRef.path;
     const overridePath = overrideRef.path;
-    // Seed through a minimal internal helper exposed only by the test fake.
-    const seed = (db as unknown as { __seed?: (path: string, value: DocValue) => void }).__seed;
-    if (seed) {
-      seed(globalPath, { configVersion: 7, updatedAt: { toDate: () => new Date('2026-12-26T10:00:00.000Z') } });
-      seed(overridePath, { enabled: true, updatedAt: { toDate: () => new Date('2026-12-26T11:00:00.000Z') } });
-    }
+    const seed = (db as unknown as { __seed: (path: string, value: DocValue) => void }).__seed;
+    seed(globalPath, {
+      configVersion: 7,
+      updatedAt: { toDate: () => new Date('2026-12-26T10:00:00.000Z') },
+    });
+    seed(overridePath, {
+      enabled: true,
+      updatedAt: { toDate: () => new Date('2026-12-26T11:00:00.000Z') },
+    });
     const global = await storage.loadGlobalRemoteConfig();
     const override = await storage.loadBoutiqueRemoteOverride('BTK-TEST-STORE');
     expect(global?.updatedAt).toBe('2026-12-26T10:00:00.000Z');
     expect(global?.configVersion).toBe(7);
     expect(override?.updatedAt).toBe('2026-12-26T11:00:00.000Z');
     expect(override?.boutiqueId).toBe('BTK-TEST-STORE');
-    void mutableDb;
   });
 });
