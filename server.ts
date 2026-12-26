@@ -821,11 +821,21 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   });
 
   app.post('/api/auth/phone-pin/enroll', async (req: Request, res: Response) => {
-    await merchantPhonePinHandlers.enroll({ headers: req.headers, body: req.body }, res);
+    try {
+      await merchantPhonePinHandlers.enroll({ headers: req.headers, body: req.body }, res);
+    } catch (err) {
+      console.error('[phone-pin] Enrollment indisponible:', err instanceof Error ? err.name : 'unknown');
+      if (!res.headersSent) res.status(503).json({ ok: false, code: 'PHONE_PIN_UNAVAILABLE', error: 'Service de vérification momentanément indisponible.' });
+    }
   });
 
   app.post('/api/auth/phone-pin/login', async (req: Request, res: Response) => {
-    await merchantPhonePinHandlers.login({ headers: req.headers, body: req.body }, res);
+    try {
+      await merchantPhonePinHandlers.login({ headers: req.headers, body: req.body }, res);
+    } catch (err) {
+      console.error('[phone-pin] Connexion indisponible:', err instanceof Error ? err.name : 'unknown');
+      if (!res.headersSent) res.status(503).json({ ok: false, code: 'PHONE_PIN_UNAVAILABLE', error: 'Service de vérification momentanément indisponible.' });
+    }
   });
 
   app.get('/api/billing/server-time', (_req: Request, res: Response) => {
