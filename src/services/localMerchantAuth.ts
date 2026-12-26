@@ -184,6 +184,7 @@ export interface CreateLocalPhoneAccountInput {
   currency?: string;
   planId: PlanId;
   plan?: SubscriptionPlan;
+  beforePersist?: (shop: PersistedIsolatedShop) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 export type CreateLocalAccountResult =
@@ -368,6 +369,13 @@ export async function createLocalPhoneAccount(
     lastBackupAt: null,
     updatedAt: nowIso,
   };
+
+  if (input.beforePersist) {
+    const registration = await input.beforePersist(shop);
+    if (!registration.ok) {
+      return { ok: false, error: registration.error || 'La boutique n’a pas été confirmée par le serveur central.' };
+    }
+  }
 
   await driver.putAccount(account);
   await saveIsolatedShop(shop, driver);
