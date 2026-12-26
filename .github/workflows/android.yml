@@ -12,10 +12,16 @@ on:
       - 'feature/**'
       - 'fix/**'
   workflow_dispatch:
+    inputs:
+      build_android_apk:
+        description: 'Compiler un APK Debug uniquement après validation des configurations Firebase et Android'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   android-ci:
-    name: Vérifier Web, Tests & Compilation Android
+    name: Vérifier Web, Tests & Android à la demande
     runs-on: ubuntu-latest
 
     steps:
@@ -51,7 +57,7 @@ jobs:
         run: |
           if [ -z "$API_BASE_URL" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::VITE_API_BASE_URL absent : le build de vérification sera compilé, mais aucun APK téléchargeable ne sera publié."
+            echo "::warning::VITE_API_BASE_URL absent : les contrôles Web continueront, mais aucune compilation APK automatique ne sera lancée."
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
@@ -67,12 +73,14 @@ jobs:
         run: npx cap sync android
 
       - name: Compiler l'APK Debug avec Gradle
+        if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
       - name: Vérifier la présence de l'APK Debug
+        if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true
         shell: bash
         run: |
           APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
@@ -80,7 +88,7 @@ jobs:
           ls -lh "$APK_PATH"
 
       - name: Publier l'APK Debug comme artefact téléchargeable
-        if: steps.api_config.outputs.configured == 'true'
+        if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true && steps.api_config.outputs.configured == 'true'
         uses: actions/upload-artifact@v6
         with:
           name: BOUTIKA-Pro-debug-apk
