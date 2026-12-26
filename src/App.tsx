@@ -3537,8 +3537,8 @@ export default function App() {
       return;
     }
     if (authenticatedUser.phoneNumber) {
-      const verifiedPhone = authenticatedUser.phoneNumber.replace(/\\D/g, '');
-      const submittedPhone = params.boutique.phone.replace(/\\D/g, '');
+      const verifiedPhone = authenticatedUser.phoneNumber.replace(/\D/g, '');
+      const submittedPhone = params.boutique.phone.replace(/\D/g, '');
       if (!verifiedPhone || verifiedPhone !== submittedPhone) {
         setCloudAuthError('Le numéro de la boutique doit être identique au numéro vérifié par SMS.');
         return;
