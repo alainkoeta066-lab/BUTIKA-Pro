@@ -2814,6 +2814,10 @@ export default function App() {
         setCloudAuthError(`Création impossible : le serveur central n’a pas confirmé cette nouvelle boutique. ${registration.error}`);
         return;
       }
+      setApkEnforcement(registration.sync.status === 'en_attente'
+        ? { status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
+        : null);
+      setApkSyncError(null);
       setCloudAuthError(null);
       const stamp = nowTimestamp();
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
@@ -2943,6 +2947,12 @@ export default function App() {
             boutique: shop.boutique,
             subscription: shop.subscription,
           });
+          if (registration.ok) {
+            setApkEnforcement(registration.sync.status === 'en_attente'
+              ? { status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
+              : null);
+            setApkSyncError(null);
+          }
           return registration.ok
             ? { ok: true as const }
             : { ok: false as const, error: `Création refusée : le serveur central n’a pas confirmé la boutique. ${registration.error}` };
@@ -3531,6 +3541,12 @@ export default function App() {
               boutique: shop.boutique,
               subscription: shop.subscription,
             });
+            if (registration.ok) {
+              setApkEnforcement(registration.sync.status === 'en_attente'
+                ? { status: 'en_attente', reason: registration.sync.statusReason || 'Boutique en attente de validation par l’administration.' }
+                : null);
+              setApkSyncError(null);
+            }
             return registration.ok
               ? { ok: true as const }
               : { ok: false as const, error: `Création refusée : le serveur central n’a pas confirmé la boutique. ${registration.error}` };
