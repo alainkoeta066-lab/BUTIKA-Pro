@@ -304,9 +304,9 @@ export async function signInAdminOwnerWithGoogle(emailHint?: string): Promise<Us
   if (isNativeApp() || isWebView()) {
     const err = Object.assign(
       new Error(
-        'La Console Admin propriétaire nécessite un navigateur Web standard (Chrome / Firefox / Edge).',
+        'La Console Admin propriétaire est réservée au navigateur Web (Chrome / Firefox / Edge) et ne se connecte pas depuis l’APK commerçant. Pour utiliser votre boutique sur Android, revenez à « Connexion à ma boutique » et utilisez le bouton Google commerçant.',
       ),
-      { code: 'auth/capacitor-native-oauth-unsupported' },
+      { code: 'auth/admin-console-web-only' },
     );
     throw err;
   }
@@ -404,8 +404,14 @@ export function formatAuthErrorFr(error: unknown): string {
   if (code.includes('native-sync-failed')) {
     return 'Connexion Google Android réussie mais la synchronisation de session Firebase a échoué. Vérifiez votre connexion internet puis réessayez.';
   }
+  if (code.includes('native-plugin-missing')) {
+    return 'Le module Firebase Authentication natif est absent de cet APK. Une nouvelle compilation Android avec le plugin Capacitor synchronisé est nécessaire. La connexion Google commerçant reste disponible dans Chrome/PWA.';
+  }
+  if (code.includes('admin-console-web-only')) {
+    return rawMessage || 'La Console Admin doit être ouverte dans un navigateur Web standard.';
+  }
   if (code.includes('capacitor-native-oauth-unsupported')) {
-    return 'Sauvegarde Cloud Google disponible dans la version Chrome/PWA (plugin Google natif non installé dans cet APK Android). Votre boutique fonctionne 100% hors-ligne sur cet appareil.';
+    return 'La Console Admin est réservée au navigateur Web. Pour la boutique, utilisez le parcours commerçant dans l’application.';
   }
   if (code.includes('redirect-operation-pending')) {
     return 'Une redirection de connexion Google est déjà en cours. Patientez quelques secondes puis réessayez.';
