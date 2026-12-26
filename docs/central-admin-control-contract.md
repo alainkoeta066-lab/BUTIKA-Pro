@@ -105,3 +105,35 @@ La Console Admin peut publier une version, un numéro de build, une URL HTTPS v�
 - Android exige la confirmation utilisateur pour l'installation normale d'une mise à jour APK.
 - Les empreintes SHA-1/SHA-256 dépendent du certificat réellement utilisé pour signer l'APK ; elles doivent être récupérées et configurées dans Firebase avant de certifier Google Sign-In natif.
 - Les clés, paramètres Firebase et secrets de production doivent être configurés dans l'environnement de déploiement, jamais devinés ni committés dans Git.
+
+
+## 11. Deux méthodes d'authentification obligatoires et visibles
+
+Sur **Android, tablette et navigateur**, l'écran d'accès doit présenter les deux choix, sans cacher l'un selon la plateforme :
+
+### Méthode A — Compte Google
+- Bouton « Continuer avec Google » disponible pour les commerçants.
+- Authentification par Firebase Authentication, avec le flux natif Android pris en charge sur APK et un flux navigateur compatible avec le domaine réellement utilisé.
+- Après authentification, l'application récupère un Firebase ID token récent et l'envoie au serveur pour l'enrôlement ou la récupération de la boutique.
+- Un retour OAuth incomplet, un domaine non autorisé, une empreinte Android manquante ou une erreur réseau doit afficher une erreur explicite et permettre de réessayer ; il ne doit jamais créer silencieusement un compte local de remplacement.
+
+### Méthode B — Téléphone + PIN personnel, sans compte Google
+- Afficher un parcours « Continuer avec mon téléphone et mon PIN » pour les commerçants qui n'utilisent pas Google.
+- À la première inscription, le numéro doit être vérifié par un code OTP SMS Firebase (ou par un mécanisme serveur équivalent dont la preuve de possession du numéro est vérifiable). Le PIN seul ne prouve jamais la propriété du numéro.
+- Le commerçant définit ensuite son PIN. Le PIN n'est jamais enregistré en clair : le serveur conserve uniquement un hash adaptatif avec sel unique (Argon2id ou scrypt), applique une limitation des tentatives, un délai/verrouillage progressif et une procédure de récupération sûre.
+- Pour les connexions ultérieures par téléphone + PIN, le serveur vérifie le couple contre le compte déjà enrôlé, applique les protections anti-bruteforce, puis émet une session Firebase/jeton personnalisé de courte durée uniquement après vérification complète. L'UID Firebase est celui du compte déjà lié au numéro vérifié ; le client ne peut pas choisir cet UID.
+- Toute récupération ou réinitialisation du PIN exige une nouvelle preuve de possession du numéro (OTP) ou une procédure d'assistance administrateur avec audit.
+- Le téléphone + PIN est une véritable méthode d'accès alternative à Google, mais **pas un mode local** : Internet, Firebase, le serveur central, le contrôle de boutique et l'approbation Admin restent obligatoires.
+
+### Règles communes aux deux méthodes
+- Les deux choix aboutissent à une identité Firebase vérifiée et à un UID stable. Si le commerçant associe Google et téléphone au même compte, les identifiants doivent être liés explicitement après réauthentification ; ne jamais fusionner deux UID sur la seule base d'une adresse e-mail ou d'un numéro fourni par le client.
+- Une authentification réussie ne signifie pas que la boutique est activée : elle reste en attente jusqu'à la validation Admin et, le cas échéant, la validation du paiement ou de l'essai.
+- Aucun fallback vers localStorage, IndexedDB, un compte local, une boutique provisoire utilisable ou un accès hors ligne ne doit être déclenché si Firebase, le SMS, OAuth ou l'API échoue.
+- Le cache local peut conserver les données d'une boutique déjà autorisée pour le fonctionnement hors ligne prévu, mais ne peut créer une identité, enrôler un appareil, renouveler une session serveur ou autoriser une boutique.
+
+### Critères d'acceptation supplémentaires
+- Les deux options sont visibles sur Android, tablette et navigateur, avec les mêmes règles de validation.
+- Un commerçant sans compte Google peut s'inscrire et se reconnecter avec téléphone + PIN après vérification initiale du numéro.
+- Un téléphone non vérifié, un PIN erroné, un PIN bloqué, un jeton Firebase expiré ou absent, ou une API indisponible ne crée aucun compte local et ne donne aucun accès métier.
+- Les deux méthodes produisent le même type d'enregistrement central : UID Firebase vérifié, boutique, appareils, méthode(s) d'authentification liées, état d'approbation et journal d'audit.
+- Tests obligatoires : OTP valide/invalide/expiré, PIN correct/incorrect, limitation et verrouillage, récupération PIN, liaison Google-téléphone, UID différent, token expiré, double inscription, absence de réseau et absence de configuration Firebase.
