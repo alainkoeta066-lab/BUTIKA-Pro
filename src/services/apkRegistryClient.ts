@@ -275,6 +275,14 @@ export async function syncLocalShopWithServer(params: {
         code?: string;
       } | null;
       if (res.ok && heartbeatJson?.ok && heartbeatJson.sync) {
+        const volatileToken = volatileDeviceTokens.get(boutique.id);
+        if (volatileToken && !saveStoredDeviceToken(boutique.id, volatileToken)) {
+          return {
+            ok: false,
+            state: 'error',
+            error: 'Le serveur répond, mais le jeton de cet appareil reste uniquement en mémoire. Libérez le stockage de l’application avant de la fermer.',
+          };
+        }
         return { ok: true, state: 'synced', sync: heartbeatJson.sync };
       }
       // Un 404 signifie que le registre central ne connaît plus cette boutique :
