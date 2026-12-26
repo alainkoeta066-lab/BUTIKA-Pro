@@ -483,14 +483,13 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   });
 
   const registryOverrides = customOptions?.apkRegistryOptions ?? {};
-  const adminFirestore = getFirebaseAdminFirestore();
+  const isProductionRuntime = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
+  const adminFirestore = isProductionRuntime ? getFirebaseAdminFirestore() : null;
   const registryStorage =
     registryOverrides.storage ??
     (!registryOverrides.stateFilePath && adminFirestore
       ? createFirestoreApkRegistryStorage(adminFirestore)
       : undefined);
-
-  const isProductionRuntime = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
   if (isProductionRuntime && !registryStorage) {
     throw new Error(
       'Démarrage refusé : le registre APK doit utiliser Firestore en production. Vérifiez firebase-applet-config.json et les identifiants du compte de service.',
