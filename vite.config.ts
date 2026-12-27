@@ -279,8 +279,13 @@ function patchCssForOlderAndroidWebView(css: string): string {
     });
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
   const safeApiBaseUrl = sanitizeViteApiBaseUrl(process.env.VITE_API_BASE_URL);
+  if (command === 'build' && (!safeApiBaseUrl || !safeApiBaseUrl.startsWith('https://'))) {
+    throw new Error(
+      'Build BOUTIKA-Pro interrompu : VITE_API_BASE_URL doit contenir l’URL HTTPS publique du serveur central. Configurez cette variable avant la compilation Web/APK ; localhost et HTTP sont interdits en production.',
+    );
+  }
   return {
     define: {
       'import.meta.env.VITE_API_BASE_URL': JSON.stringify(safeApiBaseUrl),
