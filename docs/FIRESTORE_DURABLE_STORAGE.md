@@ -54,7 +54,7 @@ Configurer dans Settings → Secrets and variables → Actions :
 
 ### Variable
 
-- VITE_API_BASE_URL : URL HTTPS publique du backend Cloud Run, sans suffixe /api. Elle est nécessaire pour compiler un APK qui appelle le serveur central.
+- VITE_API_BASE_URL : URL HTTPS publique du véritable service backend Cloud Run, sans suffixe /api. Ne pas utiliser une URL AI Studio de prévisualisation de type ais-dev-… ou ais-pre-…. Le workflow vérifie maintenant /api/health et refuse une page HTML ou une réponse qui n'est pas celle de l'API BOUTIKA.
 
 ### Secret Firebase Android
 
