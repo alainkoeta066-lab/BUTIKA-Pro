@@ -166,7 +166,7 @@ jobs:
           ./gradlew assembleDebug --stacktrace
 
       - name: Contrôler l'empreinte SHA-1 de la clé Debug après compilation
-      if: ((github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true) || github.event_name == 'push') && steps.api_config.outputs.configured == 'true'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true) || github.event_name == 'push') && steps.api_config.outputs.configured == 'true'
         working-directory: android
         run: |
           set -euo pipefail
