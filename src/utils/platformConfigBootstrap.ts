@@ -1,4 +1,5 @@
 import type { Firestore } from 'firebase-admin/firestore';
+import { INITIAL_PLANS } from '../data/boutikaSeed.ts';
 import { APP_VERSION, sanitizeUpdateUrl } from './appVersion.ts';
 import { isValidPlansList } from './publicTariffs.ts';
 
@@ -6,7 +7,8 @@ export type PublicPlatformConfigBootstrapResult =
   | 'created'
   | 'already_exists'
   | 'settings_missing'
-  | 'settings_invalid';
+  | 'settings_invalid'
+  | 'created_from_defaults';
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -48,7 +50,7 @@ export async function ensurePublicPlatformConfig(
     const apkDownloadUrl = safeUrl && safeUrl.length <= 1500 ? safeUrl : '';
     const releaseNotesRaw = platformSettings.releaseNotes;
     const releaseNotes = typeof releaseNotesRaw === 'string' ? releaseNotesRaw.trim().slice(0, 300) : '';
-    const updatedByUid = typeof settings.updatedByUid === 'string' &&
+    const updatedByUid = !usingDefaults && typeof settings.updatedByUid === 'string' &&
       /^[a-zA-Z0-9_\-]{3,128}$/.test(settings.updatedByUid)
       ? settings.updatedByUid
       : 'system-bootstrap';
@@ -63,6 +65,6 @@ export async function ensurePublicPlatformConfig(
     if (releaseNotes) publicData.releaseNotes = releaseNotes;
 
     tx.create(publicRef, publicData);
-    return 'created';
+    return usingDefaults ? 'created_from_defaults' : 'created';
   });
 }
