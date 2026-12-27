@@ -5,6 +5,7 @@ vi.mock('firebase/firestore', async (importOriginal) => {
   const testDb = { __testFirestore: true };
   return {
     ...actual,
+    doc: () => ({}),
     initializeFirestore: () => testDb,
     getFirestore: () => testDb,
   };
