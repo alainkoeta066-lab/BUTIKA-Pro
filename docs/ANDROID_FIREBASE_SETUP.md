@@ -28,7 +28,7 @@ Après l’ajout des empreintes, télécharger à nouveau `google-services.json`
 
 ## 3. Préparer GitHub Actions
 
-Pour ne pas committer le fichier de configuration, créer un secret GitHub Actions nommé `ANDROID_GOOGLE_SERVICES_JSON_B64` contenant le contenu de `google-services.json` encodé en Base64. Le workflow le reconstitue uniquement pendant le build. Il est aussi possible de placer directement le fichier dans `android/app/` sur une branche privée.
+Le fichier `android/app/google-services.json` est présent dans la branche de correction et le workflow vérifie son projet, son package Android et ses clients OAuth. Dans ce cas, aucun secret Base64 supplémentaire n'est nécessaire. Si le fichier n'est pas conservé dans le dépôt privé, créer le secret GitHub Actions `GOOGLE_SERVICES_JSON_BASE64` avec son contenu encodé en Base64. Le workflow accepte également les anciens noms `ANDROID_GOOGLE_SERVICES_JSON_B64` et `GOOGLE_SERVICES_JSON_B64`, puis reconstitue le fichier uniquement pendant le build.
 
 Créer la variable GitHub Actions :
 
