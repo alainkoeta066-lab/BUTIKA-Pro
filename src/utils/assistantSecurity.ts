@@ -19,6 +19,8 @@ export interface VerifiedFirebaseUser {
   boutiqueId?: string;
   phoneNumber?: string;
   signInProvider?: string;
+  pinVerified?: boolean;
+  authMethod?: string;
 }
 
 export interface SubscriptionCheckResult {
