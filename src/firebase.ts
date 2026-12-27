@@ -85,7 +85,16 @@ function createFirebaseApp(): FirebaseApp {
 const app = createFirebaseApp();
 
 export function isFirestoreServiceAvailable(): boolean {
-  return firestoreInitError === null;
+  if (firestoreInitError !== null) return false;
+  try {
+    // This SDK-level check rejects plain objects, stale service instances and
+    // Firestore objects created by an incompatible SDK copy before any caller uses doc().
+    doc(db, '__boutika_runtime_check__', '__probe__');
+    return true;
+  } catch (err) {
+    firestoreInitError = err instanceof Error ? err.message : String(err);
+    return false;
+  }
 }
 
 export function getFirestoreInitError(): string | null {
@@ -130,6 +139,16 @@ function canUseWebStorage(kind: 'localStorage' | 'sessionStorage'): boolean {
   }
 }
 
+function assertFirestoreInstance(candidate: unknown, databaseId: string): Firestore {
+  try {
+    doc(candidate as Firestore, '__boutika_runtime_check__', '__probe__');
+    return candidate as Firestore;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(`Instance Firestore invalide pour la base "${databaseId}" : ${detail}`);
+  }
+}
+
 function createFirestoreInstance(): Firestore {
   if (!isValidFirebaseApp(app)) {
     const reason = 'FirebaseApp invalide : initialisation Firestore refusée.';
@@ -155,7 +174,7 @@ function createFirestoreInstance(): Firestore {
 
   if (hasIdb && hasBc) {
     try {
-      return initializeFirestore(
+      return assertFirestoreInstance(initializeFirestore(
         app,
         {
           localCache: persistentLocalCache({
@@ -164,7 +183,7 @@ function createFirestoreInstance(): Firestore {
           ...transportSettings,
         },
         databaseId,
-      );
+      ), databaseId);
     } catch {
       // Repli vers la persistance mono-onglet, notamment pour les anciennes WebView Android.
     }
@@ -172,31 +191,31 @@ function createFirestoreInstance(): Firestore {
 
   if (hasIdb) {
     try {
-      return initializeFirestore(
+      return assertFirestoreInstance(initializeFirestore(
         app,
         {
           localCache: persistentLocalCache({}),
           ...transportSettings,
         },
         databaseId,
-      );
+      ), databaseId);
     } catch {
       // Repli vers le cache mémoire.
     }
   }
 
   try {
-    return initializeFirestore(
+    return assertFirestoreInstance(initializeFirestore(
       app,
       {
         ...transportSettings,
       },
       databaseId,
-    );
+    ), databaseId);
   } catch (initializationError) {
     try {
       // Récupère exclusivement la base demandée : jamais de bascule implicite vers (default).
-      return getFirestore(app, databaseId);
+      return assertFirestoreInstance(getFirestore(app, databaseId), databaseId);
     } catch (fallbackError) {
       firestoreInitError =
         fallbackError instanceof Error
