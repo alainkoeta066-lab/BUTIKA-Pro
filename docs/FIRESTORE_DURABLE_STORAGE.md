@@ -76,7 +76,7 @@ Le workflow .github/workflows/deploy-cloud-run.yml utilise les variables suivant
 - CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT
 - ADMIN_OWNER_EMAIL (adresse du propriétaire)
 
-Le workflow est manuel et exige la confirmation explicite yes. Après déploiement, reporter l'URL HTTPS affichée par Cloud Run dans la variable GitHub Actions VITE_API_BASE_URL, puis lancer le workflow Android avec build_android_apk=true.
+Le workflow est manuel et exige la confirmation explicite yes. Après déploiement et vérification de /api/health, le workflow met automatiquement à jour la variable GitHub Actions VITE_API_BASE_URL avec l'URL Cloud Run. Lancer ensuite le workflow Android avec build_android_apk=true.
 
 ## Validation obligatoire
 
