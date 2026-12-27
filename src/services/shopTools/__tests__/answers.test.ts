@@ -275,7 +275,7 @@ describe('shopTools realistic merchant Q&A (independent seed checks)', () => {
     const pay = answerQuestion("Historique de mes paiements d'abonnement", snap);
     expect(pay.kind).toBe('answered');
     if (pay.kind === 'answered' && pay.result.ok) {
-      expect(pay.result.text).toContain('7 000 F CFA');
+      expect(pay.result.text).toContain('7 500 F CFA');
       expect(pay.result.text).toContain('OM-261101-88412');
     }
 
