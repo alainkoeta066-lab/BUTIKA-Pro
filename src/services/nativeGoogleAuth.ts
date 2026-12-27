@@ -1,15 +1,22 @@
-import { type User } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import {
+  GoogleAuthProvider,
+  signInWithCredential,
+  type User,
+} from 'firebase/auth';
+import { auth } from '../firebase';
 
 export const GOOGLE_WEB_CLIENT_ID = '';
 
 export const GOOGLE_CLOUD_UNAVAILABLE_NON_BLOCKING_MSG =
-  'La connexion Google est désactivée pour les commerçants. Votre boutique fonctionne 100 % en local avec votre numéro de téléphone et votre code PIN personnel.';
+  'La connexion Google nécessite une connexion Internet et un compte Google valide.';
 
 export const CLOUD_FALLBACK_TO_LOCAL_MSG =
-  'Votre boutique est enregistrée en mode local autonome sur cet appareil avec votre numéro de téléphone et votre code PIN personnel. Pensez à exporter une sauvegarde chiffrée (.boutika) régulièrement.';
+  'La connexion au serveur est nécessaire pour ouvrir votre boutique. Réessayez lorsque Internet sera disponible. Conservez vos sauvegardes chiffrées (.boutika) dans un endroit sûr.';
 
 export const LOCAL_MODE_BACKUP_REMINDER =
-  'En mode local, vos données restent sur cet appareil. Le numéro et le code PIN ne suffisent pas à récupérer une boutique perdue sans sauvegarde chiffrée (.boutika).';
+  'Les opérations hors ligne sont disponibles après validation initiale de la boutique par le serveur. Conservez aussi une sauvegarde chiffrée (.boutika) dans un endroit sûr.';
 
 export interface NativeGoogleSignInResult {
   user: User;
@@ -20,26 +27,78 @@ export interface NativeGoogleSignInResult {
 }
 
 export function hasCapacitorGoogleAuthBridge(): boolean {
-  return false;
+  try {
+    return (
+      Capacitor.isNativePlatform() &&
+      Capacitor.isPluginAvailable('FirebaseAuthentication')
+    );
+  } catch {
+    return false;
+  }
 }
 
-function createMerchantGoogleDisabledError(): Error & { code: string } {
-  return Object.assign(
-    new Error(
-      'L’authentification Google est désactivée pour les commerçants. Utilisez votre numéro de téléphone et votre code PIN personnel.',
-    ),
-    { code: 'auth/merchant-google-disabled' },
-  );
+function createNativeGoogleUnavailableError(
+  message: string,
+  code = 'auth/native-google-unavailable',
+): Error & { code: string } {
+  return Object.assign(new Error(message), { code });
 }
 
 export async function signInWithCapacitorGoogleAuthPlugin(): Promise<NativeGoogleSignInResult> {
-  throw createMerchantGoogleDisabledError();
+  let isNative = false;
+  try {
+    isNative = Capacitor.isNativePlatform();
+  } catch {
+    isNative = false;
+  }
+  if (!isNative) {
+    throw createNativeGoogleUnavailableError(
+      'La connexion Google native est disponible uniquement dans l’application Android/iOS.',
+    );
+  }
+  if (!hasCapacitorGoogleAuthBridge()) {
+    throw createNativeGoogleUnavailableError(
+      'Le module Firebase Authentication natif est absent de cet APK. Recompilez l’application après installation du plugin et synchronisation Capacitor.',
+      'auth/native-plugin-missing',
+    );
+  }
+  if (!auth) {
+    throw createNativeGoogleUnavailableError('Le service Firebase Auth est indisponible.');
+  }
+
+  const result = await FirebaseAuthentication.signInWithGoogle({
+    skipNativeAuth: true,
+    scopes: ['email', 'profile'],
+    customParameters: [{ key: 'prompt', value: 'select_account' }],
+  });
+
+  const idToken = result.credential?.idToken;
+  if (!idToken) {
+    throw createNativeGoogleUnavailableError(
+      'Google n’a pas retourné de jeton d’identité. Vérifiez la configuration OAuth Firebase et les empreintes SHA.',
+    );
+  }
+
+  const firebaseCredential = GoogleAuthProvider.credential(
+    idToken,
+    result.credential?.accessToken,
+  );
+  const signedIn = await signInWithCredential(auth, firebaseCredential);
+  const user = signedIn.user;
+
+  return {
+    user,
+    uid: user.uid,
+    email: user.email,
+    displayName: user.displayName,
+    photoUrl: user.photoURL,
+  };
 }
 
 export async function signInWithNativeGoogle(): Promise<NativeGoogleSignInResult> {
-  throw createMerchantGoogleDisabledError();
+  return signInWithCapacitorGoogleAuthPlugin();
 }
 
 export async function signOutNativeGoogle(): Promise<void> {
-  // Aucune session Google native commerçant à fermer.
+  // La session active est gérée par Firebase JS Auth et fermée par signOutCloud().
 }

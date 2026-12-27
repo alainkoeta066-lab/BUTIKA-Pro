@@ -1,3 +1,4 @@
+import type { AccountMode } from '../types/boutika';
 import type {
   EncryptedTransferChunk,
   ShopTransferCounts,
@@ -38,7 +39,7 @@ export type DirectTransferWireMessage =
         appVersion: string;
         formatVersion: number;
         minCompatibleFormatVersion: number;
-        originalAccountMode: 'local' | 'google';
+        originalAccountMode: AccountMode;
         counts: ShopTransferCounts;
         snapshotBytes: number;
       };

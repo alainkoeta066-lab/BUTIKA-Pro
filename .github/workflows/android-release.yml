@@ -120,17 +120,32 @@ jobs:
           KEYSTORE_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F'SHA1:' '/SHA1:/ {gsub(/[^0-9A-Fa-f]/, "", $2); print tolower($2); exit}')"
           echo "ANDROID_KEYSTORE_SHA1=$KEYSTORE_SHA1" >> "$GITHUB_ENV"
 
-      - name: Préparer google-services.json (si fourni par secret)
+      - name: Préparer google-services.json (dépôt prioritaire, secret en secours)
         shell: bash
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "Secret GOOGLE_SERVICES_JSON_BASE64 non défini : utilisation de android/app/google-services.json présent dans le dépôt."
+          if [ -s android/app/google-services.json ]; then
+            echo "google-services.json présent dans le dépôt : utilisation du fichier versionné (le secret facultatif ne l'écrase pas)."
             exit 0
           fi
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::google-services.json absent du dépôt et secret GOOGLE_SERVICES_JSON_BASE64 non défini."
+            exit 1
+          fi
           mkdir -p android/app
-          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/google-services.json
+          TMP_JSON="$(mktemp)"
+          if ! printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > "$TMP_JSON" 2>/dev/null; then
+            rm -f "$TMP_JSON"
+            echo "::error::GOOGLE_SERVICES_JSON_BASE64 invalide : réencodez le fichier JSON complet en Base64, sans en-tête PEM."
+            exit 1
+          fi
+          if ! node -e 'const fs=require("fs"); const v=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if (!v || typeof v !== "object" || Array.isArray(v)) process.exit(2);' "$TMP_JSON"; then
+            rm -f "$TMP_JSON"
+            echo "::error::Le secret GOOGLE_SERVICES_JSON_BASE64 ne décode pas vers un objet JSON valide."
+            exit 1
+          fi
+          mv "$TMP_JSON" android/app/google-services.json
 
       - name: Vérifier google-services.json et SDK Google Sign-In natif
         shell: bash

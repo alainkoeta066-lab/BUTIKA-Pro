@@ -53,6 +53,7 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
 import { isNativeApp, isWebView } from '../utils/platformRuntime';
+import { signInWithNativeGoogle } from './nativeGoogleAuth';
 import {
   collectAuthEnvironmentSnapshot,
   recordAuthDiagnosticEvent,
@@ -246,20 +247,50 @@ export function canUseSameOriginAuthRedirect(): boolean {
 }
 
 /**
- * Désactivé pour les commerçants : aucun appel Google OAuth ni getRedirectResult au démarrage.
+ * Connexion Google commerçant : Google natif sur Android/iOS, popup Firebase sur navigateur.
+ * L'inscription et l'activation de la boutique restent soumises à la validation centrale.
  */
 export async function consumeGoogleRedirectResult(
   _onError?: (err: unknown) => void,
 ): Promise<User | null> {
+  // Le parcours Web utilise une popup ; le parcours natif n'utilise pas de redirection.
   return null;
 }
 
-/**
- * Désactivé pour les commerçants : les boutiques utilisent exclusivement
- * l'authentification locale Numéro de téléphone + Code PIN personnel.
- */
-export async function signInWithGoogleCloud(_emailHint?: string): Promise<User> {
-  throw createMerchantGoogleDisabledError();
+export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
+  if (activeGoogleSignInPromise) return activeGoogleSignInPromise;
+  if (!auth) {
+    throw Object.assign(
+      new Error('Le service Firebase Auth est indisponible. Vérifiez la configuration du projet.'),
+      { code: 'auth/service-unavailable' },
+    );
+  }
+
+  const run = (async () => {
+    if (isNativeApp()) {
+      const result = await signInWithNativeGoogle();
+      return result.user;
+    }
+
+    const cleanHint = typeof emailHint === 'string' ? emailHint.trim() : '';
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters(
+      cleanHint && cleanHint.includes('@')
+        ? { prompt: 'select_account', login_hint: cleanHint }
+        : { prompt: 'select_account' },
+    );
+    const popup = browserPopupRedirectResolver
+      ? await signInWithPopup(auth, provider, browserPopupRedirectResolver)
+      : await signInWithPopup(auth, provider);
+    return popup.user;
+  })();
+
+  activeGoogleSignInPromise = run;
+  try {
+    return await run;
+  } finally {
+    if (activeGoogleSignInPromise === run) activeGoogleSignInPromise = null;
+  }
 }
 
 /**
@@ -273,9 +304,9 @@ export async function signInAdminOwnerWithGoogle(emailHint?: string): Promise<Us
   if (isNativeApp() || isWebView()) {
     const err = Object.assign(
       new Error(
-        'La Console Admin propriétaire nécessite un navigateur Web standard (Chrome / Firefox / Edge).',
+        'La Console Admin propriétaire est réservée au navigateur Web (Chrome / Firefox / Edge) et ne se connecte pas depuis l’APK commerçant. Pour utiliser votre boutique sur Android, revenez à « Connexion à ma boutique » et utilisez le bouton Google commerçant.',
       ),
-      { code: 'auth/capacitor-native-oauth-unsupported' },
+      { code: 'auth/admin-console-web-only' },
     );
     throw err;
   }
@@ -373,8 +404,14 @@ export function formatAuthErrorFr(error: unknown): string {
   if (code.includes('native-sync-failed')) {
     return 'Connexion Google Android réussie mais la synchronisation de session Firebase a échoué. Vérifiez votre connexion internet puis réessayez.';
   }
+  if (code.includes('native-plugin-missing')) {
+    return 'Le module Firebase Authentication natif est absent de cet APK. Une nouvelle compilation Android avec le plugin Capacitor synchronisé est nécessaire. La connexion Google commerçant reste disponible dans Chrome/PWA.';
+  }
+  if (code.includes('admin-console-web-only')) {
+    return rawMessage || 'La Console Admin doit être ouverte dans un navigateur Web standard.';
+  }
   if (code.includes('capacitor-native-oauth-unsupported')) {
-    return 'Sauvegarde Cloud Google disponible dans la version Chrome/PWA (plugin Google natif non installé dans cet APK Android). Votre boutique fonctionne 100% hors-ligne sur cet appareil.';
+    return 'La Console Admin est réservée au navigateur Web. Pour la boutique, utilisez le parcours commerçant dans l’application.';
   }
   if (code.includes('redirect-operation-pending')) {
     return 'Une redirection de connexion Google est déjà en cours. Patientez quelques secondes puis réessayez.';
@@ -1593,14 +1630,17 @@ export async function createCloudBoutique(params: {
   startDate: string;
   expirationDate: string;
   skipDuplicateCheck?: boolean;
+  beforeCommit?: (boutiqueId: string) => Promise<void>;
 }): Promise<string> {
-  const { user, boutiqueInput, plan, provider, startDate, expirationDate, skipDuplicateCheck } =
+  const { user, boutiqueInput, plan, provider, startDate, expirationDate, skipDuplicateCheck, beforeCommit } =
     params;
 
   // Empêche la création d'un doublon vide si ce compte Google possède déjà une boutique Cloud
   if (!skipDuplicateCheck) {
     const existingBoutiqueId = await findExistingMerchantBoutiqueId(user.uid);
     if (existingBoutiqueId) {
+      // Le registre central doit confirmer l'appareil avant toute ouverture ou création de boutique.
+      await beforeCommit?.(existingBoutiqueId);
       return existingBoutiqueId;
     }
   }
@@ -1786,6 +1826,10 @@ export async function createCloudBoutique(params: {
     await batch.commit();
   };
 
+  // Enrôler d'abord la boutique et l'appareil auprès du serveur central.
+  // Les documents Firestore ne sont écrits qu'après confirmation du registre.
+  await beforeCommit?.(boutiqueId);
+
   try {
     await commitAll();
     return boutiqueId;
@@ -1806,21 +1850,9 @@ export async function createCloudBoutique(params: {
         await commitAll();
         return boutiqueId;
       } catch (retryErr) {
-        if (safePlanId === 'decouverte') {
-          try {
-            await setDoc(doc(db, 'boutiques', boutiqueId), boutiquePayload);
-            void setDoc(doc(db, 'merchants', merchantId), merchantProfilePayload).catch(() => {});
-            void setDoc(doc(db, 'merchantTrials', trialId), trialRequestPayload).catch(() => {});
-            void setDoc(
-              doc(db, `boutiques/${boutiqueId}/subscriptionPayments`, paymentId),
-              subPaymentPayload,
-            ).catch(() => {});
-            void setDoc(doc(db, 'adminPayments', txId), adminPaymentPayload).catch(() => {});
-            return boutiqueId;
-          } catch (directErr) {
-            handleFirestoreError(directErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
-          }
-        }
+        // Ne jamais créer une boutique partielle avec des écritures indépendantes :
+        // l'inscription doit rester atomique pour que l'Admin voie un dossier cohérent.
+        // L'utilisateur peut relancer l'inscription après correction de sa session/configuration.
         handleFirestoreError(retryErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
       }
     }
@@ -2684,6 +2716,7 @@ export async function approveCloudAdminPayment(params: {
       batch.update(doc(db, 'boutiques', tx.boutiqueId), {
         planId: resolvedPlan.id,
         subscriptionStatus: 'Actif',
+        accessStatus: resolvedPlan.id === 'decouverte' ? 'ESSAI_ACTIF' : 'ABONNEMENT_ACTIF',
         subscriptionStartDate: activationIso.slice(0, 32),
         subscriptionExpirationDate: finalExpiration.slice(0, 32),
         updatedAt: serverTimestamp(),

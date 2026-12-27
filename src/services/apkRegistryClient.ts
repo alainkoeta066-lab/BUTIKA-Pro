@@ -47,13 +47,14 @@ export interface ApkDeviceView {
 
 export interface ApkShopAdminView {
   boutiqueId: string;
+  ownerUid?: string;
   shopName: string;
   ownerName: string;
   ownerPhoneMasked: string;
   ownerPhotoDataUrl?: string;
   city: string;
   category: string;
-  accountMode: 'local';
+  accountMode: 'local' | 'firebase';
   createdAt: string;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -229,6 +230,15 @@ export async function syncLocalShopWithServer(params: {
     };
   }
 
+  const firebaseIdToken = await getOwnerIdTokenForAdmin();
+  if (!firebaseIdToken) {
+    return {
+      ok: false,
+      state: 'error',
+      error: 'Une session Firebase vérifiée est obligatoire pour enregistrer ou synchroniser une boutique. Aucune connexion locale autonome ne sera utilisée.',
+    };
+  }
+
   const deviceId = buildStableDeviceId();
   const uaSummary = summarizeUserAgent();
   const existingToken = getStoredDeviceToken(boutique.id);
@@ -263,6 +273,7 @@ export async function syncLocalShopWithServer(params: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
           Authorization: `Bearer ${existingToken}`,
+          'X-Firebase-ID-Token': firebaseIdToken,
         },
         body: JSON.stringify(payload),
       });
@@ -290,6 +301,7 @@ export async function syncLocalShopWithServer(params: {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
+        'X-Firebase-ID-Token': firebaseIdToken,
       },
       body: JSON.stringify(payload),
     });
@@ -325,7 +337,8 @@ export async function ackApkCommand(params: {
   commandId: string;
 }): Promise<boolean> {
   const token = getStoredDeviceToken(params.boutiqueId);
-  if (!token) return false;
+  const firebaseIdToken = await getOwnerIdTokenForAdmin();
+  if (!token || !firebaseIdToken) return false;
   let baseUrl = '';
   try {
     baseUrl = resolveApiBaseUrl();
@@ -340,6 +353,7 @@ export async function ackApkCommand(params: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
         Authorization: `Bearer ${token}`,
+        'X-Firebase-ID-Token': firebaseIdToken,
       },
       body: JSON.stringify({
         boutiqueId: params.boutiqueId,
@@ -362,7 +376,8 @@ export async function submitApkSubscriptionRequest(params: {
   note?: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const token = getStoredDeviceToken(params.boutiqueId);
-  if (!token) {
+  const firebaseIdToken = await getOwnerIdTokenForAdmin();
+  if (!token || !firebaseIdToken) {
     return {
       ok: false,
       error: 'Connectez d’abord la boutique à Internet pour l’enregistrer auprès du serveur.',
@@ -390,6 +405,7 @@ export async function submitApkSubscriptionRequest(params: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
         Authorization: `Bearer ${token}`,
+        'X-Firebase-ID-Token': firebaseIdToken,
       },
       body: JSON.stringify({
         boutiqueId: params.boutiqueId,

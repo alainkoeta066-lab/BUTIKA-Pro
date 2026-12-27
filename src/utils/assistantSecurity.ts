@@ -17,6 +17,10 @@ export interface VerifiedFirebaseUser {
   role?: string;
   platformOwner?: boolean;
   boutiqueId?: string;
+  phoneNumber?: string;
+  signInProvider?: string;
+  pinVerified?: boolean;
+  authMethod?: string;
 }
 
 export interface SubscriptionCheckResult {

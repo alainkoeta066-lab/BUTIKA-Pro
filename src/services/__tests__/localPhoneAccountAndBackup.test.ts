@@ -231,12 +231,7 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
     );
   });
 
-  it('Scénario 1 : Connexion Google commerçant strictement désactivée (auth/merchant-google-disabled)', async () => {
-    await expect(signInWithGoogleCloud('aminata.cloud@gmail.com')).rejects.toMatchObject({
-      code: 'auth/merchant-google-disabled',
-    });
-    expect(cloudMocks.signInWithPopupMock).not.toHaveBeenCalled();
-
+  it('Scénario 1 : connexion Google interactive et création Cloud liée au propriétaire Firebase', async () => {
     const googleUser = {
       uid: 'uid-pc-merchant-01',
       email: 'aminata.cloud@gmail.com',
@@ -244,6 +239,10 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
       displayName: 'Aminata Sawadogo',
       getIdToken: vi.fn().mockResolvedValue('mock-id-token'),
     } as unknown as User;
+    cloudMocks.signInWithPopupMock.mockResolvedValueOnce({ user: googleUser });
+
+    await expect(signInWithGoogleCloud('aminata.cloud@gmail.com')).resolves.toBe(googleUser);
+    expect(cloudMocks.signInWithPopupMock).toHaveBeenCalledTimes(1);
 
     const boutiqueId = await createCloudBoutique({
       user: googleUser,
@@ -275,7 +274,6 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
     expect(writtenShop?.ownerEmail).toBe('aminata.cloud@gmail.com');
     expect(writtenShop?.boutiqueId).toBe(boutiqueId);
   });
-
   it('Scénario 2 : Création d’un compte téléphone (+226) + PIN et d’une boutique locale sans compte Google ni fausse vérification SMS', async () => {
     const res = await createLocalPhoneAccount(
       {

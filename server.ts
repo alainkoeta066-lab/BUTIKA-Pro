@@ -37,6 +37,8 @@ import {
 } from './src/utils/apkRegistryServer.ts';
 import { createFirestoreApkRegistryStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
 import { createFirestoreAdminPasscodeStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
+import { createMerchantPhonePinHandlers, type MerchantPhonePinStore } from './src/utils/merchantPhonePinServer.ts';
+import { createFirestoreMerchantPhonePinStore } from './src/utils/merchantPhonePinFirestore.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -147,6 +149,14 @@ export async function verifyFirebaseIdTokenWithSafeFallback(
     role: typeof claims.role === 'string' ? claims.role : undefined,
     platformOwner: claims.platformOwner === true,
     boutiqueId: typeof claims.boutiqueId === 'string' ? claims.boutiqueId : undefined,
+    phoneNumber: typeof claims.phone_number === 'string' ? claims.phone_number : undefined,
+    signInProvider:
+      typeof claims.firebase === 'object' && claims.firebase !== null &&
+      'sign_in_provider' in claims.firebase && typeof claims.firebase.sign_in_provider === 'string'
+        ? claims.firebase.sign_in_provider
+        : undefined,
+    pinVerified: claims.pinVerified === true,
+    authMethod: typeof claims.authMethod === 'string' ? claims.authMethod : undefined,
   };
 }
 
@@ -196,7 +206,7 @@ function createApiCorsMiddleware(allowedOrigins: Set<string>) {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Admin-Session, X-Admin-Surface',
+      'Content-Type, Authorization, X-Firebase-ID-Token, X-Admin-Session, X-Admin-Surface',
     );
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -211,6 +221,9 @@ export interface CreateBoutikaApiAppOptions {
   adminSecurityOptions?: Partial<AdminSecurityManagerOptions>;
   apkRegistryOptions?: Partial<ApkRegistryManagerOptions>;
   disableFirestoreRest?: boolean;
+  merchantPhonePinStore?: MerchantPhonePinStore;
+  createMerchantPhonePinCustomToken?: (uid: string, claims: Record<string, boolean | string>) => Promise<string>;
+  assertMerchantPhonePinUserActive?: (uid: string, phoneE164: string) => Promise<boolean>;
 }
 
 export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions): {
@@ -456,6 +469,35 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
         })
       : null;
 
+  const merchantPhonePinStore =
+    customOptions?.merchantPhonePinStore ??
+    (adminFirestore ? createFirestoreMerchantPhonePinStore(adminFirestore) : null);
+  const merchantPhonePinHandlers = createMerchantPhonePinHandlers({
+    verifyIdToken,
+    store: merchantPhonePinStore ?? {
+      getCredential: async () => null,
+      saveCredential: async () => { throw new Error('PHONE_PIN_STORE_UNAVAILABLE'); },
+      consumeAttempt: async () => ({ failedAttempts: 0, lockedUntilMs: 0, allowed: false }),
+      resetAttempt: async () => undefined,
+    },
+    pepper: merchantPhonePinStore ? (process.env.MERCHANT_PIN_PEPPER?.trim() ?? '') : '',
+    createCustomToken: customOptions?.createMerchantPhonePinCustomToken ?? (async (uid, claims) => {
+      const adminAuth = getFirebaseAdminAuth();
+      if (!adminAuth) throw new Error('Firebase Admin Auth indisponible.');
+      return adminAuth.createCustomToken(uid, claims);
+    }),
+    assertUserActive: customOptions?.assertMerchantPhonePinUserActive ?? (async (uid, phoneE164) => {
+      const adminAuth = getFirebaseAdminAuth();
+      if (!adminAuth) return false;
+      try {
+        const user = await adminAuth.getUser(uid);
+        return !user.disabled && user.phoneNumber === phoneE164;
+      } catch {
+        return false;
+      }
+    }),
+  });
+
   let adminPlatformService: ReturnType<typeof createAdminPlatformService> | null = null;
 
   const adminSecurity = createAdminSecurityManager({
@@ -532,6 +574,20 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       const ctx = await adminSecurity.authenticateOwnerSession(req, res);
       if (!ctx) return null;
       return { user: ctx.user, session: ctx.sessionPayload };
+    },
+    authenticateMerchant: async (req, res) => {
+      const raw = req.headers['x-firebase-id-token'] ?? req.headers['X-Firebase-ID-Token'];
+      const token = Array.isArray(raw) ? raw[0] : raw;
+      if (typeof token !== 'string' || !token.trim()) {
+        res.status(401).json({ ok: false, code: 'AUTH_REQUIRED', error: 'Authentification Firebase requise pour cette opération.' });
+        return null;
+      }
+      try {
+        return await verifyIdToken(token.trim());
+      } catch {
+        res.status(401).json({ ok: false, code: 'INVALID_FIREBASE_TOKEN', error: 'Session Firebase invalide ou expirée. Reconnectez-vous.' });
+        return null;
+      }
     },
   });
 
@@ -764,6 +820,24 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       { headers: req.headers, body: {} },
       makeExpressAdapter(res),
     );
+  });
+
+  app.post('/api/auth/phone-pin/enroll', async (req: Request, res: Response) => {
+    try {
+      await merchantPhonePinHandlers.enroll({ headers: req.headers, body: req.body }, res);
+    } catch (err) {
+      console.error('[phone-pin] Enrollment indisponible:', err instanceof Error ? err.name : 'unknown');
+      if (!res.headersSent) res.status(503).json({ ok: false, code: 'PHONE_PIN_UNAVAILABLE', error: 'Service de vérification momentanément indisponible.' });
+    }
+  });
+
+  app.post('/api/auth/phone-pin/login', async (req: Request, res: Response) => {
+    try {
+      await merchantPhonePinHandlers.login({ headers: req.headers, body: req.body }, res);
+    } catch (err) {
+      console.error('[phone-pin] Connexion indisponible:', err instanceof Error ? err.name : 'unknown');
+      if (!res.headersSent) res.status(503).json({ ok: false, code: 'PHONE_PIN_UNAVAILABLE', error: 'Service de vérification momentanément indisponible.' });
+    }
   });
 
   app.get('/api/billing/server-time', (_req: Request, res: Response) => {
