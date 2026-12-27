@@ -121,7 +121,7 @@ describe('aiMemoryArchitecture boutique knowledge', () => {
     });
 
     expect(reply.text).toContain('Aminata Ouédraogo');
-    expect(reply.text).toContain('Formule Premium');
+    expect(reply.text).toContain('Formule Standard · 2 mois');
     expect(reply.text).toContain('2026-12-01');
   });
 });
