@@ -25,6 +25,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { IMG_PAGNE_WAX, slugifyBoutique } from '../data/boutikaSeed';
+import { normalizeOfficialPlans } from '../data/initialPlans.ts';
 import {
   APP_VERSION,
   type AppReleaseInfo,
@@ -1906,7 +1907,7 @@ export function subscribePublicPlatformConfig(
               if (!settingsSnap.exists() || publicLoaded) return;
               const sData = settingsSnap.data();
               onUpdate({
-                plans: Array.isArray(sData.plans) ? (sData.plans as SubscriptionPlan[]) : null,
+                plans: Array.isArray(sData.plans) ? normalizeOfficialPlans(sData.plans as SubscriptionPlan[]) : null,
                 platformSettings:
                   typeof sData.platformSettings === 'object' && sData.platformSettings !== null
                     ? (sData.platformSettings as AiPlatformSettings)
@@ -1925,7 +1926,7 @@ export function subscribePublicPlatformConfig(
       const releaseNotes = asString(data.releaseNotes).trim();
       const parsedOperators = parsePublicPaymentOperators(data.paymentOperators);
       onUpdate({
-        plans: Array.isArray(data.plans) ? (data.plans as SubscriptionPlan[]) : null,
+        plans: Array.isArray(data.plans) ? normalizeOfficialPlans(data.plans as SubscriptionPlan[]) : null,
         platformSettings: null,
         ...(parsedOperators ? { paymentOperators: parsedOperators } : {}),
         ...(latestAppVersion
@@ -1985,7 +1986,7 @@ export async function saveCloudPlatformConfig(
     ...(releaseNotes ? { releaseNotes } : { releaseNotes: '' }),
   };
 
-  const sanitizedPlans: SubscriptionPlan[] = plans.map((plan) => {
+  const sanitizedPlans: SubscriptionPlan[] = normalizeOfficialPlans(plans).map((plan) => {
     const clean: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(plan)) {
       if (value !== undefined) {
