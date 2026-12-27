@@ -23,7 +23,13 @@ service cloud.firestore {
     }
 
     function isVerifiedSignedIn() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      // A verified Google/email session or a server-issued Firebase custom token
+      // carrying pinVerified=true may access merchant data. A client cannot set
+      // this claim itself; only the trusted phone-PIN backend issues the token.
+      return isSignedIn() && (
+        request.auth.token.email_verified == true
+        || request.auth.token.pinVerified == true
+      );
     }
 
     function isValidId(id) {
