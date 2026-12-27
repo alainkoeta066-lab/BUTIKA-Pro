@@ -4,7 +4,12 @@ import { APP_VERSION } from '../utils/appVersion';
 import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 import { buildStableDeviceId, summarizeUserAgent } from '../utils/remoteControl';
 import { safeLoad, safeSave } from '../utils/safeStorage';
-import type { BoutiqueProfile, SubscriptionRecord } from '../types/boutika';
+import type {
+  BoutiqueProfile,
+  BoutiqueRemoteOverride,
+  GlobalRemoteConfig,
+  SubscriptionRecord,
+} from '../types/boutika';
 import { parseStrictAdminJsonResponse } from './adminSecurityApi';
 
 export type ApkShopAccountStatus = 'en_attente' | 'actif' | 'suspendu' | 'bloque';
@@ -53,7 +58,7 @@ export interface ApkShopAdminView {
   ownerPhotoDataUrl?: string;
   city: string;
   category: string;
-  accountMode: 'local';
+  accountMode: 'local' | 'firebase';
   createdAt: string;
   firstSeenAt: string;
   lastSeenAt: string;
@@ -97,6 +102,8 @@ export interface ApkRegistryStats {
 
 export interface ApkSyncResponsePayload {
   boutiqueId: string;
+  remoteConfig?: GlobalRemoteConfig | null;
+  boutiqueOverride?: BoutiqueRemoteOverride | null;
   status: ApkShopAccountStatus;
   statusReason: string;
   statusUpdatedAt: string;
@@ -144,6 +151,14 @@ function saveStoredDeviceToken(boutiqueId: string, token: string): void {
   });
 }
 
+function clearStoredDeviceToken(boutiqueId: string): void {
+  const existing = safeLoad<StoredSyncCredentials>(SYNC_CREDS_KEY, isStoredCreds);
+  if (!existing || !(boutiqueId in existing.tokensByBoutique)) return;
+  const next = { ...existing.tokensByBoutique };
+  delete next[boutiqueId];
+  safeSave(SYNC_CREDS_KEY, { tokensByBoutique: next });
+}
+
 function isNativeRuntimeWithoutApiBase(baseUrl: string): boolean {
   if (baseUrl) return false;
   if (typeof window === 'undefined' || !window.location) return false;
@@ -161,7 +176,7 @@ function detectPlatformLabel(): 'android' | 'ios' | 'web' | 'unknown' {
   return 'unknown';
 }
 
-async function getOwnerIdTokenForAdmin(): Promise<string | null> {
+async function getFirebaseIdToken(forceRefresh = false): Promise<string | null> {
   if (!auth) return null;
   if (typeof (auth as { authStateReady?: () => Promise<void> }).authStateReady === 'function') {
     try {
@@ -173,10 +188,58 @@ async function getOwnerIdTokenForAdmin(): Promise<string | null> {
   const user = auth.currentUser;
   if (!user || typeof user.getIdToken !== 'function') return null;
   try {
-    return await user.getIdToken(false);
+    return await user.getIdToken(forceRefresh);
   } catch {
     return null;
   }
+}
+
+async function fetchApkWithFirebaseAuth(
+  url: string,
+  options: {
+    method: 'POST';
+    headers?: Record<string, string>;
+    body: string;
+  },
+): Promise<{ response: Response; payload: Record<string, unknown> | null } | { error: string; unconfigured?: boolean }> {
+  let idToken = await getFirebaseIdToken(false);
+  if (!idToken) {
+    return {
+      error: 'Session Firebase requise pour synchroniser la boutique.',
+      unconfigured: true,
+    };
+  }
+  const execute = async (token: string) => {
+    const response = await fetch(url, {
+      method: options.method,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(options.headers || {}),
+        'X-Firebase-ID-Token': token,
+      },
+      body: options.body,
+    });
+    const payload = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    return { response, payload };
+  };
+
+  let attempt = await execute(idToken);
+  if (
+    attempt.response.status === 401 &&
+    attempt.payload?.code === 'INVALID_FIREBASE_TOKEN'
+  ) {
+    const refreshed = await getFirebaseIdToken(true);
+    if (refreshed && refreshed !== idToken) {
+      idToken = refreshed;
+      attempt = await execute(idToken);
+    }
+  }
+  return attempt;
+}
+
+async function getOwnerIdTokenForAdmin(): Promise<string | null> {
+  return getFirebaseIdToken(false);
 }
 
 export type LocalShopSyncResult =
@@ -251,60 +314,67 @@ export async function syncLocalShopWithServer(params: {
 
   try {
     if (existingToken) {
-      const res = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      const hbResult = await fetchApkWithFirebaseAuth(`${baseUrl}/api/apk/heartbeat`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
           Authorization: `Bearer ${existingToken}`,
         },
         body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        const json = (await res.json()) as { ok?: boolean; sync?: ApkSyncResponsePayload };
-        if (json.ok && json.sync) {
-          return { ok: true, state: 'synced', sync: json.sync };
-        }
+      if ('error' in hbResult) {
+        return {
+          ok: false,
+          state: hbResult.unconfigured ? 'unconfigured' : 'error',
+          error: hbResult.error,
+        };
       }
-      // Si la boutique a été réinitialisée côté serveur (404), on retente un enregistrement propre.
-      if (res.status !== 404) {
-        const text = await res.json().catch(() => null);
+      const { response: res, payload: json } = hbResult;
+      if (res.ok && json?.ok && json.sync) {
+        return { ok: true, state: 'synced', sync: json.sync as ApkSyncResponsePayload };
+      }
+      const errCode = typeof json?.code === 'string' ? json.code : '';
+      const canRecoverByRegister =
+        res.status === 404 ||
+        (res.status === 401 &&
+          (errCode === 'DEVICE_TOKEN_INVALID' || errCode === 'DEVICE_TOKEN_REQUIRED'));
+      if (!canRecoverByRegister) {
         return {
           ok: false,
           state: 'error',
           error:
-            (text && typeof text.error === 'string' && text.error) ||
+            (json && typeof json.error === 'string' && json.error) ||
             `Erreur serveur HTTP ${res.status}`,
         };
       }
+      clearStoredDeviceToken(boutique.id);
     }
 
-    const regRes = await fetch(`${baseUrl}/api/apk/register`, {
+    const regResult = await fetchApkWithFirebaseAuth(`${baseUrl}/api/apk/register`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
       body: JSON.stringify(payload),
     });
-    const regJson = (await regRes.json().catch(() => null)) as {
-      ok?: boolean;
-      deviceToken?: string;
-      sync?: ApkSyncResponsePayload;
-      error?: string;
-    } | null;
+    if ('error' in regResult) {
+      return {
+        ok: false,
+        state: regResult.unconfigured ? 'unconfigured' : 'error',
+        error: regResult.error,
+      };
+    }
+    const { response: regRes, payload: regJson } = regResult;
 
     if (!regRes.ok || !regJson?.ok || !regJson.sync) {
       return {
         ok: false,
         state: 'error',
-        error: regJson?.error || `Échec d’enregistrement serveur (HTTP ${regRes.status}).`,
+        error:
+          (typeof regJson?.error === 'string' && regJson.error) ||
+          `Échec d’enregistrement serveur (HTTP ${regRes.status}).`,
       };
     }
     if (typeof regJson.deviceToken === 'string' && regJson.deviceToken.length >= 20) {
       saveStoredDeviceToken(boutique.id, regJson.deviceToken);
     }
-    return { ok: true, state: 'synced', sync: regJson.sync };
+    return { ok: true, state: 'synced', sync: regJson.sync as ApkSyncResponsePayload };
   } catch (err) {
     return {
       ok: false,
@@ -328,11 +398,9 @@ export async function ackApkCommand(params: {
   }
   if (isNativeRuntimeWithoutApiBase(baseUrl)) return false;
   try {
-    const res = await fetch(`${baseUrl}/api/apk/commands/ack`, {
+    const res = await fetchApkWithFirebaseAuth(`${baseUrl}/api/apk/commands/ack`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -341,7 +409,8 @@ export async function ackApkCommand(params: {
         commandId: params.commandId,
       }),
     });
-    return res.ok;
+    if ('error' in res) return false;
+    return res.response.ok;
   } catch {
     return false;
   }
@@ -378,11 +447,9 @@ export async function submitApkSubscriptionRequest(params: {
     };
   }
   try {
-    const res = await fetch(`${baseUrl}/api/apk/subscription-request`, {
+    const reqResult = await fetchApkWithFirebaseAuth(`${baseUrl}/api/apk/subscription-request`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
@@ -395,9 +462,17 @@ export async function submitApkSubscriptionRequest(params: {
         note: params.note || '',
       }),
     });
-    const json = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if ('error' in reqResult) {
+      return { ok: false, error: reqResult.error };
+    }
+    const { response: res, payload: json } = reqResult;
     if (!res.ok || !json?.ok) {
-      return { ok: false, error: json?.error || `Erreur serveur HTTP ${res.status}.` };
+      return {
+        ok: false,
+        error:
+          (typeof json?.error === 'string' && json.error) ||
+          `Erreur serveur HTTP ${res.status}.`,
+      };
     }
     return { ok: true };
   } catch (err) {
@@ -519,7 +594,7 @@ export async function updateAdminApkShopStatus(params: {
 export async function validateAdminApkSubscription(params: {
   adminSessionToken: string;
   boutiqueId: string;
-  decision: 'approve' | 'reject';
+  decision: 'approve_trial' | 'approve' | 'reject';
   planId?: string;
   durationDays?: number;
   note?: string;
@@ -558,4 +633,28 @@ export async function toggleAdminApkDeviceRevocation(params: {
   );
   if (!result.ok) return result;
   return { ok: true, shop: result.data.shop };
+}
+
+export async function sendAdminApkCommand(params: {
+  adminSessionToken: string;
+  scope: 'boutique' | 'all';
+  boutiqueId?: string;
+  type: 'announcement' | 'refresh_config';
+  message?: string;
+}): Promise<{ ok: true; queuedCount: number } | { ok: false; error: string; code?: string }> {
+  const result = await adminApkFetch<{ ok: true; queuedCount: number }>(
+    '/api/admin/apk/commands',
+    params.adminSessionToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        scope: params.scope,
+        boutiqueId: params.boutiqueId,
+        type: params.type,
+        message: params.message || '',
+      }),
+    },
+  );
+  if (!result.ok) return result;
+  return { ok: true, queuedCount: Number(result.data.queuedCount) || 1 };
 }

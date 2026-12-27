@@ -72,7 +72,11 @@ describe('merchantPhonePinServer — authentification téléphone + PIN', () => 
     }, res);
     expect(res.statusCode).toBe(200);
     expect(res.payload.ok).toBe(true);
+    expect(res.payload.uid).toBe('uid-phone-01');
+    expect(res.payload.phoneE164).toBe('+22670112233');
+    expect(res.payload.phoneVerified).toBe(true);
     expect(String(res.payload.customToken)).toContain('pinVerified');
+    expect(String(res.payload.customToken)).toContain('phoneVerified');
     const key = createMerchantPhoneKey('+22670112233', pepper);
     const saved = store.credentials.get(key);
     expect(saved?.uid).toBe('uid-phone-01');
@@ -94,7 +98,7 @@ describe('merchantPhonePinServer — authentification téléphone + PIN', () => 
     expect(res.payload.code).toBe('PHONE_OTP_REQUIRED');
   });
 
-  it('authentifie avec téléphone + PIN via un jeton personnalisé émis côté serveur', async () => {
+  it('authentifie avec téléphone + PIN via Authorization Bearer sur enroll et phoneRaw + countryDialCode sur login', async () => {
     const store = makeStore();
     const key = createMerchantPhoneKey('+22670112233', pepper);
     const handlers = createMerchantPhonePinHandlers({
@@ -110,15 +114,22 @@ describe('merchantPhonePinServer — authentification téléphone + PIN', () => 
       pepper,
       store,
       verifyIdToken: async () => ({ uid: 'uid-phone-01', phoneNumber: '+22670112233', emailVerified: false, signInProvider: 'phone' }),
-      createCustomToken: async () => 'enrolled-token',
+      createCustomToken: async (uid, claims) => JSON.stringify({ uid, claims }),
       assertUserActive: async () => true,
     });
-    await enrollHandlers.enroll({ headers: { 'x-firebase-id-token': 'otp-token' }, body: { pin: '482615' } }, enrollRes);
+    await enrollHandlers.enroll({ headers: { authorization: 'Bearer otp-token' }, body: { pin: '482615' } }, enrollRes);
+    expect(enrollRes.statusCode).toBe(200);
     const loginRes = response();
-    await handlers.login({ headers: {}, body: { phoneE164: '+22670112233', pin: '482615' } }, loginRes);
+    await handlers.login({
+      headers: {},
+      body: { phoneRaw: '70 11 22 33', countryDialCode: '+226', pin: '482615' },
+    }, loginRes);
     expect(loginRes.statusCode).toBe(200);
     expect(loginRes.payload.ok).toBe(true);
+    expect(loginRes.payload.uid).toBe('uid-phone-01');
+    expect(loginRes.payload.phoneE164).toBe('+22670112233');
     expect(String(loginRes.payload.customToken)).toContain('uid-phone-01');
+    expect(String(loginRes.payload.customToken)).toContain('"phoneVerified":true');
     expect(store.attempts.get(key)?.failedAttempts).toBe(0);
   });
 

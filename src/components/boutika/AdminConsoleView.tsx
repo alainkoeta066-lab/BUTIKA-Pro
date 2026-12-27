@@ -303,6 +303,7 @@ export const AdminConsoleView: React.FC<Props> = ({
   const [tab, setTab] = useState<AdminTab>('overview');
   const [apkPendingCount, setApkPendingCount] = useState(0);
   const [apkShopsOverview, setApkShopsOverview] = useState<ApkShopAdminView[]>([]);
+  const [apkRefreshNonce, setApkRefreshNonce] = useState(0);
   const [remotePreselectedBoutiqueId, setRemotePreselectedBoutiqueId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -316,7 +317,7 @@ export const AdminConsoleView: React.FC<Props> = ({
         const res = await fetchAdminApkShops(adminSessionToken);
         if (cancelled || !res.ok) return;
         setApkShopsOverview(res.shops);
-        setApkPendingCount(res.stats.pendingPaymentsCount);
+        setApkPendingCount(res.stats.pendingPaymentsCount + res.stats.pending);
       } catch {
         // Silencieux : l'onglet « Boutiques APK » remontera l'erreur détaillée si nécessaire.
       }
@@ -325,7 +326,7 @@ export const AdminConsoleView: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [adminSessionToken, tab]);
+  }, [adminSessionToken, tab, apkRefreshNonce]);
 
   const apkPhotoByBoutiqueId = useMemo(() => {
     const map: Record<string, string> = {};
@@ -500,7 +501,7 @@ export const AdminConsoleView: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [isCloudAdmin]);
+  }, [isCloudAdmin, apkRefreshNonce]);
 
   const loadSecurityLog = useCallback(async () => {
     if (!adminSessionToken) return;
@@ -1553,6 +1554,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                 onClick={() => {
                   setApiLoadError(null);
                   setAuditError(null);
+                  setApkRefreshNonce((n) => n + 1);
                   onRefreshCloud?.();
                   void loadPlatformActivityAndAudit();
                   void loadSecurityLog();
@@ -1598,6 +1600,7 @@ export const AdminConsoleView: React.FC<Props> = ({
               type="button"
               disabled={cloudLoading || eventsLoading}
               onClick={() => {
+                setApkRefreshNonce((n) => n + 1);
                 onRefreshCloud?.();
                 void loadPlatformActivityAndAudit();
                 void loadSecurityLog();
@@ -4266,8 +4269,13 @@ export const AdminConsoleView: React.FC<Props> = ({
           <ApkShopsAdminSection
             adminSessionToken={adminSessionToken}
             plans={plans}
+            refreshNonce={apkRefreshNonce}
             onSessionInvalidated={onSessionInvalidated}
             onPendingCountChange={setApkPendingCount}
+            onShopsSynced={(syncedShops, stats) => {
+              setApkShopsOverview(syncedShops);
+              setApkPendingCount(stats.pendingPaymentsCount + stats.pending);
+            }}
           />
         )}
       </main>

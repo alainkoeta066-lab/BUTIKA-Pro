@@ -2362,6 +2362,12 @@ export default function App() {
         }
 
         const { sync } = result;
+        if (sync.remoteConfig) {
+          setGlobalRemoteConfig(sync.remoteConfig);
+        }
+        if (sync.boutiqueOverride !== undefined) {
+          setBoutiqueRemoteOverride(sync.boutiqueOverride);
+        }
         if (sync.deviceRevoked) {
           setApkEnforcement({
             status: 'device_revoked',
@@ -2405,6 +2411,21 @@ export default function App() {
         for (const cmd of sync.commands) {
           if (ackedApkCommandIdsRef.current.has(cmd.commandId)) continue;
           ackedApkCommandIdsRef.current.add(cmd.commandId);
+
+          if (cmd.type === 'announcement' && cmd.message.trim()) {
+            setRemoteAnnouncementBanner({
+              title: 'Annonce administrateur',
+              message: cmd.message.trim(),
+              severity: 'info',
+            });
+          } else if (cmd.type === 'refresh_config') {
+            void refreshEffectiveRemoteConfigOnce(sync.boutiqueId)
+              .then((refreshed) => {
+                setCachedEffectiveRemoteConfig(refreshed);
+              })
+              .catch(() => {});
+          }
+
           void ackApkCommand({ boutiqueId: sync.boutiqueId, commandId: cmd.commandId }).then(
             (ok) => {
               if (!ok) {
@@ -3515,22 +3536,6 @@ export default function App() {
       type: 'shop_created',
       severity: 'info',
       message: `Nouvelle boutique enregistrée (${params.authMethod === 'phone' ? 'Téléphone + PIN' : 'Google'})`,
-    }).catch(() => {});
-
-    void syncLocalShopWithServer({
-      boutique: {
-        ...params.boutique,
-        id: createdBoutiqueId,
-        ownerUid: activeUser.uid,
-        accountMode: 'google',
-      },
-      subscription: {
-        planId: plan.id,
-        status: 'En attente de paiement',
-        startDate: start,
-        expirationDate: exp,
-        autoRenew: false,
-      },
     }).catch(() => {});
 
     clearPendingGoogleAuthDraft();

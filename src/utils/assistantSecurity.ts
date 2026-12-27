@@ -20,6 +20,7 @@ export interface VerifiedFirebaseUser {
   phoneNumber?: string;
   signInProvider?: string;
   pinVerified?: boolean;
+  phoneVerified?: boolean;
   authMethod?: string;
 }
 

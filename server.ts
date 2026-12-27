@@ -157,6 +157,7 @@ export async function verifyFirebaseIdTokenWithSafeFallback(
         ? claims.firebase.sign_in_provider
         : undefined,
     pinVerified: claims.pinVerified === true,
+    phoneVerified: claims.phoneVerified === true,
     authMethod: typeof claims.authMethod === 'string' ? claims.authMethod : undefined,
   };
 }
@@ -472,7 +473,9 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     return adapterRes;
   };
 
-  const isProductionRuntime = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE);
+  // En prévisualisation AI Studio, K_SERVICE est défini par l'hôte alors que NODE_ENV !== 'production'
+  // (et un projet Starter Tier n'a pas d'accès IAM Firestore Admin). Cloud Run définit NODE_ENV=production explicitement.
+  const isProductionRuntime = process.env.NODE_ENV === 'production';
   if (isProductionRuntime && !process.env.ADMIN_SESSION_SECRET?.trim()) {
     throw new Error('ADMIN_SESSION_SECRET doit être configuré en production pour signer les sessions administrateur.');
   }
@@ -484,14 +487,22 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   const firebaseCfg = loadFirebaseAppletConfig();
   adminFirestore = isProductionRuntime ? getFirebaseAdminFirestore() : null;
   publicPlatformConfigReady = adminFirestore
-    ? ensurePublicPlatformConfig(adminFirestore).then((result) => {
-        if (result === 'created') {
-          console.info('[platform-config] platformConfig/public créé depuis les paramètres Admin enregistrés.');
-        } else if (result === 'created_from_defaults') {
-          console.warn('[platform-config] platformConfig/public créé avec les tarifs intégrés ; enregistrez les tarifs personnalisés depuis la Console Admin.');
-        }
-        return result;
-      })
+    ? ensurePublicPlatformConfig(adminFirestore)
+        .then((result) => {
+          if (result === 'created') {
+            console.info('[platform-config] platformConfig/public créé depuis les paramètres Admin enregistrés.');
+          } else if (result === 'created_from_defaults') {
+            console.warn('[platform-config] platformConfig/public créé avec les tarifs intégrés ; enregistrez les tarifs personnalisés depuis la Console Admin.');
+          }
+          return result;
+        })
+        .catch((err: unknown) => {
+          console.warn(
+            '[platform-config] Initialisation Firestore Admin ignorée :',
+            err instanceof Error ? err.message : String(err),
+          );
+          return 'skipped' as const;
+        })
     : Promise.resolve('skipped' as const);
   const firestoreAdapter =
     firebaseCfg && !customOptions?.disableFirestoreRest

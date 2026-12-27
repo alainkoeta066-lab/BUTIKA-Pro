@@ -608,7 +608,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       authUser.emailVerified === true && authUser.signInProvider === 'google.com';
     const isVerifiedPhonePinIdentity =
       Boolean(
-        authUser.phoneNumber &&
+        (authUser.phoneNumber || authUser.phoneVerified === true) &&
         authUser.pinVerified === true &&
         authUser.authMethod === 'phone_pin',
       );

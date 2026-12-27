@@ -6,6 +6,7 @@ import {
   CreditCard,
   RefreshCw,
   Search,
+  Send,
   ShieldAlert,
   Smartphone,
   Store,
@@ -14,6 +15,7 @@ import {
 import type { SubscriptionPlan } from '../../types/boutika';
 import {
   fetchAdminApkShops,
+  sendAdminApkCommand,
   toggleAdminApkDeviceRevocation,
   updateAdminApkShopStatus,
   validateAdminApkSubscription,
@@ -58,8 +60,10 @@ const ShopAvatar: React.FC<{ name: string; photoDataUrl?: string; size?: 'sm' | 
 interface ApkShopsAdminSectionProps {
   adminSessionToken: string;
   plans: SubscriptionPlan[];
+  refreshNonce?: number;
   onSessionInvalidated?: (message: string) => void;
   onPendingCountChange?: (count: number) => void;
+  onShopsSynced?: (shops: ApkShopAdminView[], stats: ApkRegistryStats) => void;
 }
 
 const STATUS_META: Record<
@@ -92,8 +96,10 @@ function formatDateFr(iso?: string): string {
 export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
   adminSessionToken,
   plans,
+  refreshNonce = 0,
   onSessionInvalidated,
   onPendingCountChange,
+  onShopsSynced,
 }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -118,12 +124,13 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
 
   const [pendingAction, setPendingAction] = useState<
     | { kind: 'status'; shop: ApkShopAdminView; targetStatus: ApkShopAccountStatus }
-    | { kind: 'subscription'; shop: ApkShopAdminView; decision: 'approve' | 'reject' }
+    | { kind: 'subscription'; shop: ApkShopAdminView; decision: 'approve_trial' | 'approve' | 'reject' }
     | { kind: 'device'; shop: ApkShopAdminView; deviceId: string; revoked: boolean }
+    | { kind: 'command'; shop: ApkShopAdminView; cmdType: 'announcement' | 'refresh_config' }
     | null
   >(null);
   const [actionReason, setActionReason] = useState('');
-  const [subPlanId, setSubPlanId] = useState('essentiel');
+  const [subPlanId, setSubPlanId] = useState('standard');
   const [subDays, setSubDays] = useState(30);
 
   const loadShops = useCallback(async () => {
@@ -145,12 +152,13 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
     setStats(res.stats);
     setAuditLogs(res.auditLogs);
     onPendingCountChange?.(res.stats.pendingPaymentsCount + res.stats.pending);
+    onShopsSynced?.(res.shops, res.stats);
     setLoading(false);
-  }, [adminSessionToken, onPendingCountChange, onSessionInvalidated, search, statusFilter]);
+  }, [adminSessionToken, onPendingCountChange, onSessionInvalidated, onShopsSynced, search, statusFilter]);
 
   useEffect(() => {
     void loadShops();
-  }, [loadShops]);
+  }, [loadShops, refreshNonce]);
 
   const selectedShop = useMemo(
     () => shops.find((s) => s.boutiqueId === selectedShopId) ?? null,
@@ -163,12 +171,21 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
     [auditLogs, selectedShop],
   );
 
-  const openSubscriptionDialog = (shop: ApkShopAdminView, decision: 'approve' | 'reject') => {
+  const openSubscriptionDialog = (
+    shop: ApkShopAdminView,
+    decision: 'approve_trial' | 'approve' | 'reject',
+  ) => {
     setActionReason('');
-    setSubPlanId(shop.pendingPaymentRequest?.planId || shop.subscriptionPlanId || plans[0]?.id || 'essentiel');
-    const matchedPlan = plans.find(
-      (p) => p.id === (shop.pendingPaymentRequest?.planId || shop.subscriptionPlanId),
-    );
+    if (decision === 'approve_trial') {
+      setSubPlanId('decouverte');
+      setSubDays(2);
+      setPendingAction({ kind: 'subscription', shop, decision });
+      return;
+    }
+    const preferredPlanId =
+      shop.pendingPaymentRequest?.planId || shop.subscriptionPlanId || plans[0]?.id || 'standard';
+    setSubPlanId(preferredPlanId);
+    const matchedPlan = plans.find((p) => p.id === preferredPlanId);
     setSubDays(matchedPlan?.durationDays || 30);
     setPendingAction({ kind: 'subscription', shop, decision });
   };
@@ -211,9 +228,11 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
           return;
         }
         setNotice(
-          pendingAction.decision === 'approve'
-            ? `Abonnement de « ${res.shop.shopName} » validé jusqu’au ${res.shop.subscriptionExpirationDate.slice(0, 10)}.`
-            : `Demande d’abonnement de « ${res.shop.shopName} » refusée.`,
+          pendingAction.decision === 'approve_trial'
+            ? `Essai gratuit de 48 h activé pour « ${res.shop.shopName} ».`
+            : pendingAction.decision === 'approve'
+              ? `Abonnement de « ${res.shop.shopName} » validé jusqu’au ${res.shop.subscriptionExpirationDate.slice(0, 10)}.`
+              : `Demande d’abonnement de « ${res.shop.shopName} » refusée.`,
         );
       } else if (pendingAction.kind === 'device') {
         const res = await toggleAdminApkDeviceRevocation({
@@ -230,6 +249,24 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
         }
         setNotice(
           pendingAction.revoked ? 'Appareil révoqué côté serveur.' : 'Appareil restauré.',
+        );
+      } else if (pendingAction.kind === 'command') {
+        const res = await sendAdminApkCommand({
+          adminSessionToken,
+          scope: 'boutique',
+          boutiqueId: pendingAction.shop.boutiqueId,
+          type: pendingAction.cmdType,
+          message: actionReason.trim(),
+        });
+        if (!res.ok) {
+          if (isAdminSessionInvalidCode(res.code)) onSessionInvalidated?.(res.error);
+          setError(res.error);
+          return;
+        }
+        setNotice(
+          pendingAction.cmdType === 'announcement'
+            ? `Annonce envoyée à « ${pendingAction.shop.shopName} ».`
+            : `Demande d’actualisation envoyée à « ${pendingAction.shop.shopName} ».`,
         );
       }
       setPendingAction(null);
@@ -474,7 +511,17 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                   </div>
                 </div>
               )}
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 pt-1">
+                {selectedShop.status === 'en_attente' &&
+                  selectedShop.subscriptionStatus === 'En attente de paiement' && (
+                    <button
+                      type="button"
+                      onClick={() => openSubscriptionDialog(selectedShop, 'approve_trial')}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#134E32] border border-[#1F6F49] hover:bg-[#196340] text-xs font-semibold text-[#72D6A3]"
+                    >
+                      Accorder essai 48h
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() => openSubscriptionDialog(selectedShop, 'approve')}
@@ -548,6 +595,36 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                     Bloquer
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionReason('');
+                    setPendingAction({
+                      kind: 'command',
+                      shop: selectedShop,
+                      cmdType: 'announcement',
+                    });
+                  }}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#102438] border border-[#2D557C] hover:bg-[#1E4062] text-xs font-semibold text-[#7FD4D7] inline-flex items-center gap-1"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Envoyer annonce
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionReason('');
+                    setPendingAction({
+                      kind: 'command',
+                      shop: selectedShop,
+                      cmdType: 'refresh_config',
+                    });
+                  }}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#102438] border border-[#2D557C] hover:bg-[#1E4062] text-xs font-semibold text-[#D5E1EC] inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Forcer synchro config
+                </button>
               </div>
             </div>
 
@@ -627,13 +704,19 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
               {pendingAction.kind === 'status' &&
                 `Confirmer le statut : ${STATUS_META[pendingAction.targetStatus].label}`}
               {pendingAction.kind === 'subscription' &&
-                (pendingAction.decision === 'approve'
-                  ? 'Confirmer la validation d’abonnement'
-                  : 'Confirmer le refus de paiement')}
+                (pendingAction.decision === 'approve_trial'
+                  ? 'Confirmer l’essai gratuit de 48 heures'
+                  : pendingAction.decision === 'approve'
+                    ? 'Confirmer la validation d’abonnement'
+                    : 'Confirmer le refus de paiement')}
               {pendingAction.kind === 'device' &&
                 (pendingAction.revoked
                   ? 'Confirmer la révocation de l’appareil'
                   : 'Confirmer la restauration de l’appareil')}
+              {pendingAction.kind === 'command' &&
+                (pendingAction.cmdType === 'announcement'
+                  ? 'Envoyer une annonce distante'
+                  : 'Forcer l’actualisation de configuration')}
             </h3>
             <p className="text-xs text-[#B7C9DA]">
               Boutique : <strong className="text-white">{pendingAction.shop.shopName}</strong> (
@@ -672,23 +755,32 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
 
             <label className="block text-xs text-[#C6DAEE] space-y-1">
               <span>
-                Motif / note{' '}
+                {pendingAction.kind === 'command' && pendingAction.cmdType === 'announcement'
+                  ? 'Message à afficher dans la boutique (obligatoire, min. 3 caractères)'
+                  : 'Motif / note '}
                 {pendingAction.kind === 'status' &&
                 (pendingAction.targetStatus === 'suspendu' ||
                   pendingAction.targetStatus === 'bloque')
                   ? '(obligatoire)'
-                  : '(optionnel)'}
+                  : pendingAction.kind === 'command' && pendingAction.cmdType === 'announcement'
+                    ? ''
+                    : '(optionnel)'}
               </span>
               <textarea
                 rows={3}
                 value={actionReason}
                 onChange={(e) => setActionReason(e.target.value)}
                 required={
-                  pendingAction.kind === 'status' &&
-                  (pendingAction.targetStatus === 'suspendu' ||
-                    pendingAction.targetStatus === 'bloque')
+                  (pendingAction.kind === 'status' &&
+                    (pendingAction.targetStatus === 'suspendu' ||
+                      pendingAction.targetStatus === 'bloque')) ||
+                  (pendingAction.kind === 'command' && pendingAction.cmdType === 'announcement')
                 }
-                placeholder="Ex. Paiement Orange Money vérifié / Retard de paiement / Compte compromis..."
+                placeholder={
+                  pendingAction.kind === 'command' && pendingAction.cmdType === 'announcement'
+                    ? 'Ex. Maintenance prévue ce soir à 22h ou confirmation de votre offre...'
+                    : 'Ex. Paiement Orange Money vérifié / Retard de paiement / Compte compromis...'
+                }
                 className="w-full p-2.5 rounded-lg border border-[#25476B] bg-[#102438] text-white placeholder-[#7D99B4]"
               />
             </label>

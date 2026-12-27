@@ -347,7 +347,8 @@ export async function confirmMerchantPhoneOtpAndSetPin(params: {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
+        Accept: 'application/json',
+        'X-Firebase-ID-Token': idToken,
       },
       body: JSON.stringify({
         phoneRaw: params.phoneRaw,
@@ -421,7 +422,7 @@ export async function loginMerchantWithPhonePin(params: {
   try {
     response = await fetch(buildApiEndpoint('/api/auth/phone-pin/login'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         phoneRaw: params.phoneRaw,
         countryDialCode: params.countryDialCode ?? '+226',

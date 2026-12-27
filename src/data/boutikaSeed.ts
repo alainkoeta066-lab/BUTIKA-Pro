@@ -92,7 +92,7 @@ export const INITIAL_SUBSCRIPTION_PAYMENTS: SubscriptionPayment[] = [
     id: 'PAY-BF-8410',
     date: '2026-10-01',
     planName: 'Formule Standard',
-    amountFCFA: 2000,
+    amountFCFA: 2500,
     provider: 'Moov Money',
     reference: 'MM-261001-33109',
     status: 'Confirmé',
@@ -427,7 +427,7 @@ export const INITIAL_ADMIN_MERCHANTS: AdminMerchantRecord[] = [
     planId: 'standard',
     status: 'Expiré',
     expirationDate: '2026-11-20',
-    monthlyRevenueFCFA: 2000,
+    monthlyRevenueFCFA: 2500,
   },
   {
     id: 'MRC-04',

@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { VerifiedFirebaseUser } from './assistantSecurity.ts';
+import { normalizePhoneWithCountry } from './phoneCountry.ts';
 
 const scrypt = promisify(scryptCallback);
 const KEY_BYTES = 64;
@@ -62,7 +63,12 @@ function bodyRecord(value: unknown): Record<string, unknown> {
 
 function tokenFromHeaders(headers: PhonePinHttpRequest['headers']): string {
   const raw = headers['x-firebase-id-token'] ?? headers['X-Firebase-ID-Token'];
-  return (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? '';
+  const headerToken = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? '';
+  if (headerToken) return headerToken;
+  const authRaw = headers.authorization ?? headers.Authorization;
+  const authHeader = (Array.isArray(authRaw) ? authRaw[0] : authRaw)?.trim() ?? '';
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader);
+  return match ? match[1].trim() : '';
 }
 
 export function createMerchantPhoneKey(phoneE164: string, pepper: string): string {
@@ -135,8 +141,12 @@ export function createMerchantPhonePinHandlers(deps: MerchantPhonePinDependencie
         updatedAtMs: timestamp,
       });
       await deps.store.resetAttempt(phoneKey);
-      const customToken = await deps.createCustomToken(user.uid, { pinVerified: true, authMethod: 'phone_pin' });
-      res.status(200).json({ ok: true, customToken, phoneVerified: true });
+      const customToken = await deps.createCustomToken(user.uid, {
+        pinVerified: true,
+        phoneVerified: true,
+        authMethod: 'phone_pin',
+      });
+      res.status(200).json({ ok: true, uid: user.uid, phoneE164, customToken, phoneVerified: true });
     } catch (err) {
       if (err instanceof Error && err.message === 'PHONE_ALREADY_LINKED') {
         res.status(409).json({ ok: false, code: 'PHONE_ALREADY_LINKED', error: 'Ce numéro est déjà associé à un autre compte. Contactez l’administration.' });
@@ -152,7 +162,18 @@ export function createMerchantPhonePinHandlers(deps: MerchantPhonePinDependencie
       return;
     }
     const body = bodyRecord(req.body);
-    const phoneE164 = cleanPhone(body.phoneE164);
+    let phoneE164 = cleanPhone(body.phoneE164);
+    if (!phoneE164 && typeof body.phoneRaw === 'string') {
+      const normalized = normalizePhoneWithCountry(
+        body.phoneRaw,
+        typeof body.countryDialCode === 'string' && body.countryDialCode.trim()
+          ? body.countryDialCode.trim()
+          : '+226',
+      );
+      if (normalized.ok) {
+        phoneE164 = cleanPhone(normalized.e164);
+      }
+    }
     const pin = cleanPin(body.pin);
     if (!phoneE164 || !pin) {
       res.status(400).json({ ok: false, code: 'INVALID_CREDENTIALS', error: 'Numéro ou PIN invalide.' });
@@ -186,8 +207,12 @@ export function createMerchantPhonePinHandlers(deps: MerchantPhonePinDependencie
       return;
     }
     await deps.store.resetAttempt(phoneKey);
-    const customToken = await deps.createCustomToken(credential.uid, { pinVerified: true, authMethod: 'phone_pin' });
-    res.status(200).json({ ok: true, customToken, phoneVerified: true });
+    const customToken = await deps.createCustomToken(credential.uid, {
+      pinVerified: true,
+      phoneVerified: true,
+      authMethod: 'phone_pin',
+    });
+    res.status(200).json({ ok: true, uid: credential.uid, phoneE164, customToken, phoneVerified: true });
   }
 
   return { enroll, login };

@@ -855,6 +855,16 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
         if (typeof shopDoc.data?.name === 'string' && shopDoc.data.name.trim()) {
           resolvedName = shopDoc.data.name.trim();
         }
+        const shopData = shopDoc.data ?? {};
+        const merchantId =
+          typeof shopData.merchantId === 'string' ? shopData.merchantId.trim() : '';
+        const planId = typeof shopData.planId === 'string' ? shopData.planId.trim() : '';
+        const nextAccessStatus =
+          nextStatus === 'Suspendu'
+            ? 'COMPTE_SUSPENDU'
+            : planId === 'decouverte'
+              ? 'ESSAI_ACTIF'
+              : 'ABONNEMENT_ACTIF';
         const nowDate = new Date(now());
         // Firestore rules exigent incoming().updatedAt == request.time sur boutiques :
         // on passe donc updatedAt en transformation serveur REQUEST_TIME.
@@ -863,8 +873,9 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
           boutiqueId,
           {
             subscriptionStatus: nextStatus,
+            accessStatus: nextAccessStatus,
           },
-          ['subscriptionStatus'],
+          ['subscriptionStatus', 'accessStatus'],
           session.idToken,
           ['updatedAt'],
         );
@@ -875,6 +886,27 @@ export function createAdminPlatformService(deps: AdminPlatformServiceDeps) {
             error: `Échec de la mise à jour Firestore du statut de la boutique (${patchResult.error || `HTTP ${patchResult.status}`}).`,
           });
           return;
+        }
+
+        if (/^MCH-BTK-[A-Za-z0-9_\-]{4,40}$/.test(merchantId)) {
+          const merchantPatch = await deps.firestoreAdapter.patchDocument(
+            'merchants',
+            merchantId,
+            {
+              accessStatus: nextAccessStatus,
+              lastDecisionNote: sanitizeTextForAdminLog(reason, 300),
+            },
+            ['accessStatus', 'lastDecisionNote'],
+            session.idToken,
+            ['updatedAt'],
+          );
+          if (!merchantPatch.ok && merchantPatch.status !== 404) {
+            console.warn(
+              '[adminPlatform] Échec synchronisation accessStatus marchand:',
+              merchantPatch.status,
+              merchantPatch.error,
+            );
+          }
         }
 
         const prevMeta = inMemoryShopMeta.get(boutiqueId);

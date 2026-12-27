@@ -2615,30 +2615,44 @@ export async function approveCloudAdminPayment(params: {
         : addExactDurationIso(activationMs, resolvedPlan.durationDays || 30);
 
   try {
-    if (tx.boutiqueId && resolvedPlan.id !== 'decouverte') {
+    let linkedMerchantId = '';
+    if (tx.boutiqueId) {
       const boutiqueSnap = await getDoc(doc(db, 'boutiques', tx.boutiqueId));
       if (boutiqueSnap.exists()) {
         const bData = boutiqueSnap.data() as Record<string, unknown>;
-        const currentExp = typeof bData.subscriptionExpirationDate === 'string'
-          ? bData.subscriptionExpirationDate
-          : '';
-        const currentStatus = typeof bData.subscriptionStatus === 'string'
-          ? (bData.subscriptionStatus as SubscriptionStatus)
-          : undefined;
-        const currentPlanId = typeof bData.planId === 'string'
-          ? (bData.planId as PlanId)
-          : undefined;
-        finalExpiration = computeCumulativeExpirationDate({
-          currentExpirationDate: currentExp,
-          currentStatus,
-          currentPlanId,
-          newPlanId: resolvedPlan.id,
-          durationDays: resolvedPlan.durationDays || 30,
-          today,
-          nowMs: activationMs,
-        });
+        if (typeof bData.merchantId === 'string') {
+          linkedMerchantId = bData.merchantId.trim();
+        }
+        if (resolvedPlan.id !== 'decouverte') {
+          const currentExp = typeof bData.subscriptionExpirationDate === 'string'
+            ? bData.subscriptionExpirationDate
+            : '';
+          const currentStatus = typeof bData.subscriptionStatus === 'string'
+            ? (bData.subscriptionStatus as SubscriptionStatus)
+            : undefined;
+          const currentPlanId = typeof bData.planId === 'string'
+            ? (bData.planId as PlanId)
+            : undefined;
+          finalExpiration = computeCumulativeExpirationDate({
+            currentExpirationDate: currentExp,
+            currentStatus,
+            currentPlanId,
+            newPlanId: resolvedPlan.id,
+            durationDays: resolvedPlan.durationDays || 30,
+            today,
+            nowMs: activationMs,
+          });
+        }
       }
     }
+
+    const merchantSnap =
+      /^MCH-BTK-[A-Za-z0-9_\-]{4,40}$/.test(linkedMerchantId)
+        ? await getDoc(doc(db, 'merchants', linkedMerchantId))
+        : null;
+
+    const nextAccessStatus =
+      resolvedPlan.id === 'decouverte' ? 'ESSAI_ACTIF' : 'ABONNEMENT_ACTIF';
 
     const subPayRef = await resolveSubscriptionPaymentRef(tx);
     const batch = writeBatch(db);
@@ -2650,8 +2664,17 @@ export async function approveCloudAdminPayment(params: {
       batch.update(doc(db, 'boutiques', tx.boutiqueId), {
         planId: resolvedPlan.id,
         subscriptionStatus: 'Actif',
+        accessStatus: nextAccessStatus,
         subscriptionStartDate: activationIso.slice(0, 32),
         subscriptionExpirationDate: finalExpiration.slice(0, 32),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    if (merchantSnap?.exists()) {
+      batch.update(merchantSnap.ref, {
+        accessStatus: nextAccessStatus,
+        ...(resolvedPlan.id === 'decouverte' ? { hasUsedFreeTrial: true } : {}),
+        lastDecisionNote: 'Paiement / abonnement validé par l’administration.',
         updatedAt: serverTimestamp(),
       });
     }

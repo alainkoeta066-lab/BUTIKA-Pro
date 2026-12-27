@@ -509,7 +509,7 @@ describe('BOUTIKA-GESTION — Suite des 12 tests de sécurité de la Console Adm
     expect(okRes.statusCode).toBe(200);
     expect(okRes.body.dataPreserved).toBe(true);
     expect(patchedCalls).toHaveLength(1);
-    expect(patchedCalls[0].mask).toEqual(['subscriptionStatus']);
+    expect(patchedCalls[0].mask).toEqual(['subscriptionStatus', 'accessStatus']);
     expect(patchedCalls[0].data.__serverTimestampFields).toEqual(['updatedAt']);
   });
 
