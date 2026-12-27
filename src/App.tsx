@@ -247,6 +247,7 @@ import {
 } from './utils/trialLimits';
 import { buildWhatsAppLink, formatBilanMessage, normalizeBfPhone } from './utils/whatsapp';
 import { isValidPlansList } from './utils/publicTariffs';
+import { normalizeOfficialPlans } from './data/initialPlans';
 import {
   IMG_PAGNE_WAX,
   INITIAL_AI_PLATFORM_SETTINGS,
@@ -746,7 +747,7 @@ export default function App() {
   // Real Mode State (blank slate until merchant fills Identity + Google Cloud onboarding)
   const [plans, setPlans] = useState<SubscriptionPlan[]>(() => {
     const cached = safeLoad(SYNCED_PLANS_STORAGE_KEY, isValidPlansList);
-    return cached && cached.length > 0 ? cached : INITIAL_PLANS;
+    return cached && cached.length > 0 ? normalizeOfficialPlans(cached) : INITIAL_PLANS;
   });
   const [platformSettings, setPlatformSettings] = useState<AiPlatformSettings>(
     INITIAL_AI_PLATFORM_SETTINGS,
@@ -1166,8 +1167,9 @@ export default function App() {
   useEffect(() => {
     return subscribePublicPlatformConfig((cfg) => {
       if (cfg.plans && isValidPlansList(cfg.plans)) {
-        setPlans(cfg.plans);
-        safeSave(SYNCED_PLANS_STORAGE_KEY, cfg.plans);
+        const officialPlans = normalizeOfficialPlans(cfg.plans);
+        setPlans(officialPlans);
+        safeSave(SYNCED_PLANS_STORAGE_KEY, officialPlans);
       }
       if (cfg.platformSettings) {
         setPlatformSettings(cfg.platformSettings);
@@ -1764,8 +1766,9 @@ export default function App() {
 
   useEffect(() => {
     if (adminCloud.plans && isValidPlansList(adminCloud.plans)) {
-      setPlans(adminCloud.plans);
-      safeSave(SYNCED_PLANS_STORAGE_KEY, adminCloud.plans);
+      const officialPlans = normalizeOfficialPlans(adminCloud.plans);
+      setPlans(officialPlans);
+      safeSave(SYNCED_PLANS_STORAGE_KEY, officialPlans);
     }
   }, [adminCloud.plans]);
 
@@ -4528,7 +4531,7 @@ export default function App() {
 
   const handleUpdatePlan = (planId: PlanId, patch: Partial<SubscriptionPlan>) => {
     setPlans((prev) => {
-      const next = prev.map((p) => (p.id === planId ? { ...p, ...patch } : p));
+      const next = normalizeOfficialPlans(prev.map((p) => (p.id === planId ? { ...p, ...patch } : p)));
       safeSave(SYNCED_PLANS_STORAGE_KEY, next);
       return next;
     });
@@ -4536,8 +4539,9 @@ export default function App() {
 
   const handleReplacePlans = (nextPlans: SubscriptionPlan[]) => {
     if (!isValidPlansList(nextPlans)) return;
-    setPlans(nextPlans);
-    safeSave(SYNCED_PLANS_STORAGE_KEY, nextPlans);
+    const officialPlans = normalizeOfficialPlans(nextPlans);
+    setPlans(officialPlans);
+    safeSave(SYNCED_PLANS_STORAGE_KEY, officialPlans);
   };
 
   const handleToggleMerchantStatus = async (merchantId: string, reason?: string) => {
@@ -4586,7 +4590,7 @@ export default function App() {
         'Connectez-vous avec votre session propriétaire vérifiée et déverrouillez la Console Admin.',
       );
     }
-    const plansToSave = nextPlans ?? plans;
+    const plansToSave = normalizeOfficialPlans(nextPlans ?? plans);
     const settingsToSave = nextSettings ?? platformSettings;
     if (nextPlans) {
       setPlans(nextPlans);
