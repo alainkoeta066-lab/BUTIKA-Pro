@@ -78,6 +78,36 @@ jobs:
       - name: Exécuter les tests unitaires
         run: npm test
 
+      - name: Contrôler l'empreinte SHA-1 de la clé Debug
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew signingReport > "$RUNNER_TEMP/boutika-signing-report.txt"
+          node - "$RUNNER_TEMP/boutika-signing-report.txt" "$GITHUB_STEP_SUMMARY" <<'NODE'
+          const fs = require('node:fs');
+          const report = fs.readFileSync(process.argv[2], 'utf8');
+          const debugBlock = report.split(/Variant:\s*debug\b/i)[1] || '';
+          const sha1 = debugBlock.match(/SHA1:\s*([0-9A-F:]+)/i)?.[1] || '';
+          const sha256 = debugBlock.match(/SHA-256:\s*([0-9A-F:]+)/i)?.[1] || '';
+          if (!sha1) {
+            console.error('Impossible de lire SHA-1 du variant Debug dans signingReport.');
+            process.exit(1);
+          }
+          const services = JSON.parse(fs.readFileSync('app/google-services.json', 'utf8'));
+          const clients = (services.client || []).filter(c => c.client_info?.android_client_info?.package_name === 'com.boutika');
+          const registered = clients.flatMap(c => c.oauth_client || [])
+            .filter(c => c.client_type === 1)
+            .map(c => String(c.android_info?.certificate_hash || '').replace(/:/g, '').toLowerCase());
+          const normalized = sha1.replace(/:/g, '').toLowerCase();
+          const matches = registered.includes(normalized);
+          console.log('SHA-1 Debug CI:', sha1);
+          console.log('SHA-256 Debug CI:', sha256 || 'non disponible');
+          console.log(matches
+            ? 'SHA-1 Debug CI présente dans google-services.json.'
+            : 'AVERTISSEMENT : SHA-1 Debug CI absente de google-services.json ; Google Sign-In peut échouer sur cet APK.');
+          fs.appendFileSync(process.argv[3], `- SHA-1 Debug CI : ${sha1}\n- SHA-256 Debug CI : ${sha256 || 'non disponible'}\n- SHA-1 Firebase : ${matches ? 'correspondance' : 'à enregistrer dans Firebase Console'}\n`);
+          NODE
+
       - name: Vérifier la configuration du serveur central
         id: api_config
         env:
@@ -157,37 +187,6 @@ jobs:
             printf '%s' "$FIREBASE_CONFIG_B64" | base64 --decode > android/app/google-services.json
           fi
           node scripts/check-android-firebase-config.mjs
-
-      - name: Contrôler l'empreinte SHA-1 de la clé Debug
-        if: ((github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true) || github.event_name == 'push') && steps.api_config.outputs.configured == 'true'
-        working-directory: android
-        run: |
-          set -euo pipefail
-          ./gradlew signingReport > "$RUNNER_TEMP/boutika-signing-report.txt"
-          node - "$RUNNER_TEMP/boutika-signing-report.txt" "$GITHUB_STEP_SUMMARY" <<'NODE'
-          const fs = require('node:fs');
-          const report = fs.readFileSync(process.argv[2], 'utf8');
-          const debugBlock = report.split(/Variant:\s*debug\b/i)[1] || '';
-          const sha1 = debugBlock.match(/SHA1:\s*([0-9A-F:]+)/i)?.[1] || '';
-          const sha256 = debugBlock.match(/SHA-256:\s*([0-9A-F:]+)/i)?.[1] || '';
-          if (!sha1) {
-            console.error('Impossible de lire SHA-1 du variant Debug dans signingReport.');
-            process.exit(1);
-          }
-          const services = JSON.parse(fs.readFileSync('app/google-services.json', 'utf8'));
-          const clients = (services.client || []).filter(c => c.client_info?.android_client_info?.package_name === 'com.boutika');
-          const registered = clients.flatMap(c => c.oauth_client || [])
-            .filter(c => c.client_type === 1)
-            .map(c => String(c.android_info?.certificate_hash || '').replace(/:/g, '').toLowerCase());
-          const normalized = sha1.replace(/:/g, '').toLowerCase();
-          const matches = registered.includes(normalized);
-          console.log('SHA-1 Debug CI:', sha1);
-          console.log('SHA-256 Debug CI:', sha256 || 'non disponible');
-          console.log(matches
-            ? 'SHA-1 Debug CI présente dans google-services.json.'
-            : 'AVERTISSEMENT : SHA-1 Debug CI absente de google-services.json ; Google Sign-In peut échouer sur cet APK.');
-          fs.appendFileSync(process.argv[3], `- SHA-1 Debug CI : ${sha1}\n- SHA-256 Debug CI : ${sha256 || 'non disponible'}\n- SHA-1 Firebase : ${matches ? 'correspondance' : 'à enregistrer dans Firebase Console'}\n`);
-          NODE
 
       - name: Compiler l'APK Debug avec Gradle
         if: ((github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true) || github.event_name == 'push') && steps.api_config.outputs.configured == 'true'
