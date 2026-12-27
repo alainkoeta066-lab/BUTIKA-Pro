@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ inputs.confirm_deploy == 'yes' }}
+    if: ${{ inputs.confirm_deploy == 'yes' && github.ref == 'refs/heads/fix/firestore-startup-guard-2026-12-27' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -73,6 +73,11 @@ jobs:
             echo "::error::Configure GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT."
             exit 1
           fi
+          FIREBASE_PROJECT_ID="$(node -e "const c=require('./firebase-applet-config.json'); process.stdout.write(String(c.projectId || ''))")"
+          if [ "$FIREBASE_PROJECT_ID" != "$GCP_PROJECT_ID" ]; then
+            echo "::error::Projet Firebase ($FIREBASE_PROJECT_ID) différent de GCP_PROJECT_ID ($GCP_PROJECT_ID). Déploiement refusé pour éviter d'écrire les règles dans un autre projet."
+            exit 1
+          fi
 
       - name: Déployer les règles Firestore de la base BOUTIKA
         env:
@@ -120,11 +125,30 @@ jobs:
           node - "$RUNNER_TEMP/boutika-cloud-run-health.json" <<'NODE'
           const fs = require('node:fs');
           const health = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-          if (health.ok !== true || health.service !== 'BOUTIKA-GESTION API' || health.firebaseConfigLoaded !== true || health.firebaseAdminInitialized !== true || health.firestoreAdminInitialized !== true) {
-            console.error('Cloud Run est déployé mais son initialisation Firebase est incomplète.');
+          const requiredModes = ['firestore'];
+          if (
+            health.ok !== true ||
+            health.service !== 'BOUTIKA-GESTION API' ||
+            health.firebaseConfigLoaded !== true ||
+            health.firebaseAdminInitialized !== true ||
+            health.firestoreAdminInitialized !== true ||
+            !requiredModes.includes(health.storeMode) ||
+            health.apkRegistryStoreMode !== 'firestore' ||
+            health.phonePinStoreMode !== 'firestore' ||
+            health.adminSecurityStoreMode !== 'firestore' ||
+            !['created', 'already_exists', 'created_from_defaults'].includes(health.platformConfigPublic)
+          ) {
+            console.error('Cloud Run est déployé mais les trois stockages Firestore ou platformConfig/public ne sont pas confirmés.');
+            console.error(JSON.stringify({
+              storeMode: health.storeMode,
+              apkRegistryStoreMode: health.apkRegistryStoreMode,
+              phonePinStoreMode: health.phonePinStoreMode,
+              adminSecurityStoreMode: health.adminSecurityStoreMode,
+              platformConfigPublic: health.platformConfigPublic,
+            }));
             process.exit(1);
           }
-          console.log('Cloud Run répond ; Firebase Web et Firebase Admin sont initialisés.');
+          console.log('Cloud Run confirmé : registre APK, Téléphone + PIN, sécurité Admin et platformConfig/public sont persistants dans Firestore.');
           NODE
           gh variable set VITE_API_BASE_URL --body "${SERVICE_URL}" --repo "${GITHUB_REPOSITORY}"
           echo "GitHub Actions variable VITE_API_BASE_URL updated to the verified Cloud Run backend URL."
