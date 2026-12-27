@@ -1,4 +1,5 @@
 import { formatFCFA } from './formatFCFA.ts';
+import { normalizeOfficialPlans } from '../data/initialPlans.ts';
 import type { PlanId, SubscriptionPlan } from '../types/boutika';
 
 export const MAX_PLATFORM_PLANS = 10;
@@ -68,18 +69,20 @@ export function formatPlanDurationLabel(durationDays: number): string {
 }
 
 export function derivePublicTariffSummary(plans: SubscriptionPlan[]): PublicTariffSummary {
-  const trialPlan = plans.find((p) => p.id === 'decouverte') ?? null;
+  // Toujours appliquer les tarifs officiels, même si Firestore contient d'anciennes valeurs.
+  const canonicalPlans = normalizeOfficialPlans(plans);
+  const trialPlan = canonicalPlans.find((p) => p.id === 'decouverte') ?? null;
   const trialAvailable = Boolean(
     trialPlan && trialPlan.dashboardAccess && trialPlan.durationDays > 0,
   );
   const trialDays = Math.max(1, trialPlan?.durationDays || 2);
   const trialMaxDailySales = Math.max(1, trialPlan?.maxDailySales ?? 100);
 
-  const paidPlans = plans
+  const paidPlans = canonicalPlans
     .filter((p) => p.dashboardAccess && p.priceFCFA > 0)
     .sort((a, b) => a.priceFCFA - b.priceFCFA);
 
-  const standardPlan = plans.find((p) => p.id === 'standard') ?? paidPlans[0] ?? null;
+  const standardPlan = canonicalPlans.find((p) => p.id === 'standard') ?? paidPlans[0] ?? null;
   const entryPaidPlan = paidPlans[0] ?? standardPlan;
   const entryPaidPriceFormatted = formatFCFA(entryPaidPlan?.priceFCFA ?? 2500);
   const defaultRegisterPlanId: PlanId = trialAvailable
