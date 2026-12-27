@@ -138,13 +138,45 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "Secret GOOGLE_SERVICES_JSON_BASE64 non défini : utilisation de android/app/google-services.json présent dans le dépôt."
+          set -euo pipefail
+          if [ -z "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            echo "Secret GOOGLE_SERVICES_JSON_BASE64 absent : utilisation du fichier Firebase versionné."
             exit 0
           fi
-          mkdir -p android/app
-          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/google-services.json
 
+          mkdir -p android/app
+          RAW_FILE="$(mktemp)"
+          DECODED_FILE="$(mktemp)"
+          trap 'rm -f "$RAW_FILE" "$DECODED_FILE"' EXIT
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" > "$RAW_FILE"
+
+          is_valid_config() {
+            CONFIG_PATH="$1" node -e '
+              const fs = require("fs");
+              try {
+                const data = JSON.parse(fs.readFileSync(process.env.CONFIG_PATH, "utf8"));
+                const clients = Array.isArray(data.client) ? data.client : [];
+                const app = clients.find(c => c?.client_info?.android_client_info?.package_name === "com.boutika");
+                if (!app) process.exit(2);
+                const oauth = Array.isArray(app.oauth_client) ? app.oauth_client : [];
+                if (!oauth.some(o => o.client_type === 3 && o.client_id)) process.exit(3);
+              } catch { process.exit(1); }
+            '
+          }
+
+          if is_valid_config "$RAW_FILE"; then
+            cp "$RAW_FILE" android/app/google-services.json
+            echo "Secret Firebase accepté au format JSON brut."
+          elif printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > "$DECODED_FILE" 2>/dev/null && is_valid_config "$DECODED_FILE"; then
+            cp "$DECODED_FILE" android/app/google-services.json
+            echo "Secret Firebase Base64 accepté et validé."
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON_BASE64 est présent mais ne contient pas une configuration Firebase valide pour com.boutika. Le workflow conserve le fichier android/app/google-services.json du dépôt."
+            if [ ! -s android/app/google-services.json ]; then
+              echo "::error::Aucun google-services.json valide disponible. Corrigez le secret Base64 ou ajoutez le fichier Firebase au dépôt."
+              exit 1
+            fi
+          fi
       - name: Vérifier google-services.json et SDK Google Sign-In natif
         shell: bash
         run: |
