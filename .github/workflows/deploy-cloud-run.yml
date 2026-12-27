@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ inputs.confirm_deploy == 'yes' && github.ref == 'refs/heads/fix/firestore-startup-guard-2026-12-27' }}
+    if: ${{ inputs.confirm_deploy == 'yes' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
