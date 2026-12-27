@@ -2406,7 +2406,7 @@ export default function App() {
   // Synchronisation automatique des boutiques APK locales vers le registre serveur central
   // (visibilité temps réel dans la Console Admin, validation d'abonnement, suspension/révocation non destructive).
   useEffect(() => {
-    if (!localDbReady || isCloudMerchantActive || surface !== 'merchant') {
+    if (!localDbReady || surface !== 'merchant') {
       return;
     }
     const boutiqueId = activeBoutique.id;
@@ -2419,7 +2419,22 @@ export default function App() {
     }
 
     let cancelled = false;
+    let retryAttempt = 0;
+    let retryTimer: number | undefined;
+    let syncInFlight = false;
+    const scheduleRetry = (reason: string) => {
+      if (cancelled || retryTimer !== undefined) return;
+      retryAttempt += 1;
+      const delayMs = Math.min(15 * 60 * 1000, 15_000 * 2 ** Math.min(retryAttempt - 1, 6));
+      console.warn(`[BOUTIKA sync] Échec de synchronisation ; nouvelle tentative dans ${Math.round(delayMs / 1000)} s.`, reason);
+      retryTimer = window.setTimeout(() => {
+        retryTimer = undefined;
+        void runSync(false);
+      }, delayMs);
+    };
     const runSync = async (isManualRetry: boolean) => {
+      if (syncInFlight || cancelled) return;
+      syncInFlight = true;
       if (isManualRetry) setApkSyncChecking(true);
       try {
         const snapshot = apkSyncPayloadRef.current;
@@ -2430,7 +2445,16 @@ export default function App() {
           ownerPhotoDataUrl: activeOwnerProfile.photoDataUrl || undefined,
           clearOwnerPhoto: shouldClearPhoto,
         });
-        if (cancelled || !result.ok) return;
+        if (cancelled) return;
+        if (!result.ok) {
+          scheduleRetry(result.error);
+          return;
+        }
+        retryAttempt = 0;
+        if (retryTimer !== undefined) {
+          window.clearTimeout(retryTimer);
+          retryTimer = undefined;
+        }
         if (shouldClearPhoto) {
           clearOwnerPhotoPendingRef.current = false;
         }
@@ -2525,7 +2549,10 @@ export default function App() {
             },
           );
         }
+      } catch (err) {
+        scheduleRetry(err instanceof Error ? err.message : 'Erreur inattendue de synchronisation.');
       } finally {
+        syncInFlight = false;
         if (isManualRetry && !cancelled) {
           setApkSyncChecking(false);
         }
@@ -2540,6 +2567,7 @@ export default function App() {
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
   }, [
     localDbReady,
