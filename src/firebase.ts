@@ -206,7 +206,7 @@ function createFirestoreInstance(): Firestore {
             : String(fallbackError);
       console.error('[firebase] Firestore indisponible :', firestoreInitError);
       throw new Error(
-        \`Firestore indisponible pour la base "\${databaseId}" : \${firestoreInitError}\`,
+        'Firestore indisponible pour la base "' + databaseId + '" : ' + firestoreInitError,
       );
     }
   }
