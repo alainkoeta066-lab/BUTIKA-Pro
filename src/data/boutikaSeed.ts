@@ -19,7 +19,6 @@ import {
   SessionRecord,
   StockMovement,
   SubscriptionPayment,
-  SubscriptionPlan,
   SubscriptionRecord,
 } from '../types/boutika';
 
