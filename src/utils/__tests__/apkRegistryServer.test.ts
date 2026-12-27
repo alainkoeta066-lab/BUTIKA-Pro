@@ -202,11 +202,18 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
       'X-Admin-Surface': 'admin',
     };
 
-    // /api/health signale bien que le registre APK est actif
+    // Le serveur de test utilise un stockage fichier : il doit être signalé dégradé,
+    // et ne doit jamais se présenter comme persistant/production-ready.
     const healthRes = await fetch(`${baseUrl}/api/health`);
-    expect(healthRes.status).toBe(200);
-    const healthJson = (await healthRes.json()) as { apkRegistryConfigured?: boolean };
-    expect(healthJson.apkRegistryConfigured).toBe(true);
+    expect(healthRes.status).toBe(503);
+    const healthJson = (await healthRes.json()) as {
+      ok?: boolean;
+      apkRegistryConfigured?: boolean;
+      storeMode?: string;
+    };
+    expect(healthJson.ok).toBe(false);
+    expect(healthJson.apkRegistryConfigured).toBe(false);
+    expect(healthJson.storeMode).toBe('file');
 
     // 1. Enregistrement boutique 1 (BTK-TEST-1) -> 201, token brut non stocké sur disque
     const reg1Res = await fetch(`${baseUrl}/api/apk/register`, {
