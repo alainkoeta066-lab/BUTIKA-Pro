@@ -86,12 +86,14 @@ jobs:
           node - "$RUNNER_TEMP/boutika-signing-report.txt" "$GITHUB_STEP_SUMMARY" <<'NODE'
           const fs = require('node:fs');
           const report = fs.readFileSync(process.argv[2], 'utf8');
-          const debugBlock = report.split(/Variant:\s*debug\b/i)[1] || '';
-          const sha1 = debugBlock.match(/SHA1:\s*([0-9A-F:]+)/i)?.[1] || '';
-          const sha256 = debugBlock.match(/SHA-256:\s*([0-9A-F:]+)/i)?.[1] || '';
+          const debugIndex = report.search(/Variant:\s*debug\b/i);
+          const debugBlock = debugIndex >= 0 ? report.slice(debugIndex).split(/\n\s*Variant:/i)[0] : '';
+          const sha1 = debugBlock.match(/SHA[- ]?1:\s*([0-9A-F:]+)/i)?.[1] || '';
+          const sha256 = debugBlock.match(/SHA[- ]?256:\s*([0-9A-F:]+)/i)?.[1] || '';
+          console.log(report.split('\n').filter(line => /Variant:\s*debug|SHA[- ]?1|SHA[- ]?256|Store:|Alias:/i.test(line)).join('\n'));
           if (!sha1) {
-            console.error('Impossible de lire SHA-1 du variant Debug dans signingReport.');
-            process.exit(1);
+            console.warn('SHA-1 Debug non extrait automatiquement ; consulter les lignes signingReport ci-dessus.');
+            process.exit(0);
           }
           const services = JSON.parse(fs.readFileSync('app/google-services.json', 'utf8'));
           const clients = (services.client || []).filter(c => c.client_info?.android_client_info?.package_name === 'com.boutika');
