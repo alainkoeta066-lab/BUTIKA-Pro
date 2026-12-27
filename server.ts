@@ -289,6 +289,11 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
 
   let revocationCheckOperational = false;
   let revocationCheckSupported: boolean | null = null;
+  let runtimeStorageModes: {
+    apkRegistry: 'initializing' | 'firestore' | 'file';
+    phonePin: 'initializing' | 'firestore' | 'file';
+    adminSecurity: 'initializing' | 'firestore' | 'file';
+  } = { apkRegistry: 'initializing', phonePin: 'initializing', adminSecurity: 'initializing' };
 
   const defaultVerifyIdToken = async (token: string): Promise<VerifiedFirebaseUser> => {
     const adminAuth = getFirebaseAdminAuth();
@@ -341,24 +346,34 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     });
   };
 
-  app.get('/api/health', (_req: Request, res: Response) => {
+  app.get('/api/health', async (_req: Request, res: Response) => {
     const firebaseConfigLoaded = Boolean(loadFirebaseAppletConfig());
     const authConfigured = Boolean(getFirebaseAdminAuth());
     const aiConfigured = Boolean(getGeminiClient());
     const whatsappConfigured = Boolean(getWhatsAppCloudConfig());
-    res.json({
-      ok: true,
-      success: true,
+    const platformConfigStatus = await publicPlatformConfigReady;
+    const storageReady = Boolean(adminFirestore)
+      && runtimeStorageModes.apkRegistry === 'firestore'
+      && runtimeStorageModes.phonePin === 'firestore'
+      && runtimeStorageModes.adminSecurity === 'firestore';
+    res.status(storageReady && platformConfigStatus !== 'skipped' ? 200 : 503).json({
+      ok: storageReady && platformConfigStatus !== 'skipped',
+      success: storageReady && platformConfigStatus !== 'skipped',
       service: 'BOUTIKA-GESTION API',
-      status: 'online',
+      status: storageReady && platformConfigStatus !== 'skipped' ? 'online' : 'degraded',
       timestamp: new Date().toISOString(),
       aiConfigured,
       authConfigured,
       firebaseConfigLoaded,
       firebaseAdminInitialized: authConfigured,
       firestoreAdminInitialized: Boolean(adminFirestore),
+      storeMode: runtimeStorageModes.apkRegistry,
+      apkRegistryStoreMode: runtimeStorageModes.apkRegistry,
+      phonePinStoreMode: runtimeStorageModes.phonePin,
+      adminSecurityStoreMode: runtimeStorageModes.adminSecurity,
+      platformConfigPublic: platformConfigStatus,
       whatsappConfigured,
-      apkRegistryConfigured: true,
+      apkRegistryConfigured: runtimeStorageModes.apkRegistry === 'firestore',
       model: MODEL_NAME,
     });
   });
@@ -488,6 +503,8 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   const merchantPhonePinStore =
     customOptions?.merchantPhonePinStore ??
     (adminFirestore ? createFirestoreMerchantPhonePinStore(adminFirestore) : null);
+  runtimeStorageModes.phonePin = merchantPhonePinStore ? 'firestore' : 'file';
+  runtimeStorageModes.adminSecurity = adminFirestore ? 'firestore' : 'file';
   const merchantPinPepper = process.env.MERCHANT_PIN_PEPPER?.trim() ?? '';
   if (isProductionRuntime && !merchantPhonePinStore) {
     throw new Error('Démarrage refusé : le stockage Téléphone + PIN doit être disponible dans Firestore en production.');
@@ -581,6 +598,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     (!registryOverrides.stateFilePath && adminFirestore
       ? createFirestoreApkRegistryStorage(adminFirestore)
       : undefined);
+  runtimeStorageModes.apkRegistry = registryStorage ? 'firestore' : 'file';
   if (isProductionRuntime && !registryStorage) {
     throw new Error(
       'Démarrage refusé : le registre APK doit utiliser Firestore en production. Vérifiez firebase-applet-config.json et les identifiants du compte de service.',
