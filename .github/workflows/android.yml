@@ -1,16 +1,28 @@
 name: Android CI (PR & Checks)
 
 on:
+  push:
+    branches:
+      - 'feat/**'
+      - 'feature/**'
+      - 'fix/**'
   pull_request:
     branches:
       - main
+      - 'feat/**'
       - 'feature/**'
       - 'fix/**'
   workflow_dispatch:
+    inputs:
+      build_android_apk:
+        description: 'Compiler un APK Debug uniquement après validation des configurations Firebase et Android'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   android-ci:
-    name: Vérifier Web, Tests & Compilation Android
+    name: Vérifier Web, Tests & Android à la demande
     runs-on: ubuntu-latest
 
     steps:
@@ -33,11 +45,50 @@ jobs:
       - name: Installer les dépendances npm
         run: npm ci
 
+      - name: Inventorier les vulnérabilités npm
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > "$RUNNER_TEMP/boutika-npm-audit.json"
+          AUDIT_EXIT=$?
+          set -e
+          node - "$RUNNER_TEMP/boutika-npm-audit.json" <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          console.log('Vulnérabilités npm :', JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              package: name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              fixAvailable: item.fixAvailable,
+              via: (item.via ?? []).map((entry) => typeof entry === 'string' ? entry : entry.title),
+            }));
+          }
+          NODE
+          echo "npm audit exit code: $AUDIT_EXIT (rapport informatif, non bloquant pour le build)"
+
+      - name: Vérifier la cohérence Firebase et des règles Firestore
+        run: node scripts/validate-firebase-config.mjs
+
       - name: Vérifier le typage TypeScript
         run: npm run lint
 
       - name: Exécuter les tests unitaires
         run: npm test
+
+      - name: Vérifier la configuration du serveur central
+        id: api_config
+        env:
+          API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          if [[ "$API_BASE_URL" != https://* ]] || [[ "$API_BASE_URL" == *localhost* ]] || [[ "$API_BASE_URL" == *127.0.0.1* ]] || [[ "$API_BASE_URL" == *0.0.0.0* ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::VITE_API_BASE_URL absent ou invalide : les contrôles Web continueront, mais aucune compilation APK ne sera lancée. Configurez une URL HTTPS publique."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Construire le bundle web et vérifier les ressources
         env:
@@ -49,8 +100,47 @@ jobs:
       - name: Synchroniser Capacitor Android
         run: npx cap sync android
 
+      - name: Préparer et valider Firebase Android avant compilation APK
+        if: ((github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true) || github.event_name == 'push') && steps.api_config.outputs.configured == 'true'
+        env:
+          API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          ANDROID_GOOGLE_SERVICES_JSON_B64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_B64 }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$API_BASE_URL" ]; then
+            echo "::error::VITE_API_BASE_URL doit pointer vers le serveur Cloud Run avant la compilation APK."
+            exit 1
+          fi
+          FIREBASE_CONFIG_B64="${ANDROID_GOOGLE_SERVICES_JSON_B64:-}"
+          if [ -z "$FIREBASE_CONFIG_B64" ]; then
+            FIREBASE_CONFIG_B64="${GOOGLE_SERVICES_JSON_B64:-}"
+          fi
+          if [ ! -s android/app/google-services.json ] && [ -n "$FIREBASE_CONFIG_B64" ]; then
+            printf '%s' "$FIREBASE_CONFIG_B64" | base64 --decode > android/app/google-services.json
+          fi
+          node scripts/check-android-firebase-config.mjs
+
       - name: Compiler l'APK Debug avec Gradle
+        if: ((github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true) || github.event_name == 'push') && steps.api_config.outputs.configured == 'true'
         working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
+
+      - name: Vérifier la présence de l'APK Debug
+        if: ((github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true) || github.event_name == 'push') && steps.api_config.outputs.configured == 'true'
+        shell: bash
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH" || { echo "::error::APK Debug absent ou vide : $APK_PATH"; exit 1; }
+          ls -lh "$APK_PATH"
+
+      - name: Publier l'APK Debug comme artefact téléchargeable
+        if: ((github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true) || github.event_name == 'push') && steps.api_config.outputs.configured == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: BOUTIKA-Pro-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
