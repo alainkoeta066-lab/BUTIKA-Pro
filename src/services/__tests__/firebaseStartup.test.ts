@@ -42,7 +42,7 @@ vi.mock('firebase/firestore', () => ({
   persistentMultipleTabManager: vi.fn(() => ({})),
 }));
 
-vi.mock('../../firebase-applet-config.json', () => ({
+vi.mock('../../../firebase-applet-config.json', () => ({
   default: {
     projectId: 'strong-gearbox-c3bk6',
     apiKey: 'test-api-key',
