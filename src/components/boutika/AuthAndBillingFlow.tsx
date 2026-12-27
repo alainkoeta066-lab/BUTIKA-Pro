@@ -137,7 +137,6 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   onBackToPublic,
   onCompleteOnboarding,
   existingLocalAccounts = [],
-  onLoginLocalPhoneAccount,
   onRestoreLocalAccountFromBackup,
   onDirectShopReceived,
   onListLegacyShops,
