@@ -294,6 +294,9 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     phonePin: 'initializing' | 'firestore' | 'file';
     adminSecurity: 'initializing' | 'firestore' | 'file';
   } = { apkRegistry: 'initializing', phonePin: 'initializing', adminSecurity: 'initializing' };
+  let adminFirestore: Firestore | null = null;
+  let publicPlatformConfigReady: Promise<'created' | 'already_exists' | 'created_from_defaults' | 'skipped'> =
+    Promise.resolve('skipped');
 
   const defaultVerifyIdToken = async (token: string): Promise<VerifiedFirebaseUser> => {
     const adminAuth = getFirebaseAdminAuth();
@@ -479,8 +482,8 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   }
 
   const firebaseCfg = loadFirebaseAppletConfig();
-  const adminFirestore = isProductionRuntime ? getFirebaseAdminFirestore() : null;
-  const publicPlatformConfigReady = adminFirestore
+  adminFirestore = isProductionRuntime ? getFirebaseAdminFirestore() : null;
+  publicPlatformConfigReady = adminFirestore
     ? ensurePublicPlatformConfig(adminFirestore).then((result) => {
         if (result === 'created') {
           console.info('[platform-config] platformConfig/public créé depuis les paramètres Admin enregistrés.');
