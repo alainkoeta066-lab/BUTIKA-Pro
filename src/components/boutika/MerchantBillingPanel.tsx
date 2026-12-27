@@ -121,7 +121,7 @@ export const MerchantBillingPanel: React.FC<MerchantBillingPanelProps> = ({
         : 'Orange Money',
   );
   const [declaredAmount, setDeclaredAmount] = useState<string>(() =>
-    String(selectedPlan?.priceFCFA || 5000),
+    String(selectedPlan?.priceFCFA || 2500),
   );
   const [referenceInput, setReferenceInput] = useState('');
   const [paymentDate, setPaymentDate] = useState(todayDateInput);
