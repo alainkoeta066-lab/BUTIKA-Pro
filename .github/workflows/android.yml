@@ -82,17 +82,22 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          ./gradlew signingReport > "$RUNNER_TEMP/boutika-signing-report.txt" 2>&1
-          node - "$RUNNER_TEMP/boutika-signing-report.txt" "$GITHUB_STEP_SUMMARY" <<'NODE'
+          DEBUG_KEYSTORE="$(find "$HOME" -type f -name debug.keystore -print -quit)"
+          if [ -z "$DEBUG_KEYSTORE" ]; then
+            echo "::warning::Keystore Debug non trouvé ; empreinte non vérifiée."
+            exit 0
+          fi
+          if ! keytool -list -v -keystore "$DEBUG_KEYSTORE" -alias AndroidDebugKey -storepass android -keypass android > "$RUNNER_TEMP/boutika-debug-key.txt" 2>&1; then
+            echo "::warning::Impossible de lire le keystore Debug ; empreinte non vérifiée."
+            exit 0
+          fi
+          node - "$RUNNER_TEMP/boutika-debug-key.txt" "$GITHUB_STEP_SUMMARY" <<'NODE'
           const fs = require('node:fs');
           const report = fs.readFileSync(process.argv[2], 'utf8');
-          const debugIndex = report.search(/Variant:\s*debug\b/i);
-          const debugBlock = debugIndex >= 0 ? report.slice(debugIndex).split(/\n\s*Variant:/i)[0] : '';
-          const sha1 = debugBlock.match(/SHA[- ]?1:\s*([0-9A-F:]+)/i)?.[1] || '';
-          const sha256 = debugBlock.match(/SHA[- ]?256:\s*([0-9A-F:]+)/i)?.[1] || '';
-          console.log(report.split('\n').filter(line => /Variant:\s*debug|SHA[- ]?1|SHA[- ]?256|Store:|Alias:/i.test(line)).join('\n'));
+          const sha1 = report.match(/SHA1:\s*([0-9A-F:]+)/i)?.[1] || report.match(/SHA-1:\s*([0-9A-F:]+)/i)?.[1] || '';
+          const sha256 = report.match(/SHA256:\s*([0-9A-F:]+)/i)?.[1] || report.match(/SHA-256:\s*([0-9A-F:]+)/i)?.[1] || '';
           if (!sha1) {
-            console.warn('SHA-1 Debug non extrait automatiquement ; rapport Gradle brut ci-dessous :');
+            console.warn('Empreinte SHA-1 non extraite du keystore Debug.');
             console.log(report);
             process.exit(0);
           }
