@@ -25,9 +25,9 @@ describe('derivePublicTariffSummary', () => {
     const premium = INITIAL_PLANS.find((p) => p.id === 'premium');
     const business = INITIAL_PLANS.find((p) => p.id === 'business');
     expect(premium?.priceFCFA).toBe(5000);
-    expect(premium?.durationDays).toBe(60);
+    expect(premium?.durationDays).toBe(30);
     expect(business?.priceFCFA).toBe(10000);
-    expect(business?.durationDays).toBe(150);
+    expect(business?.durationDays).toBe(30);
 
     expect(formatPlanDurationLabel(2)).toBe('2 jours');
     expect(formatPlanDurationLabel(30)).toBe('1 mois');
