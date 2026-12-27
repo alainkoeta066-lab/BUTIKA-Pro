@@ -2,8 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const authMocks = vi.hoisted(() => ({
   signInWithPopup: vi.fn(),
-  signInWithRedirect: vi.fn(),
-  getRedirectResult: vi.fn(),
+  signInWithCredential: vi.fn(),
   signOut: vi.fn(),
   authCurrentUser: null as unknown,
 }));
@@ -12,10 +11,10 @@ vi.mock('firebase/auth', () => ({
   browserPopupRedirectResolver: { name: 'mock-resolver' },
   GoogleAuthProvider: class MockGoogleAuthProvider {
     setCustomParameters = vi.fn();
+    static credential = vi.fn(() => ({ idToken: 'fake-token' }));
   },
   signInWithPopup: authMocks.signInWithPopup,
-  signInWithRedirect: authMocks.signInWithRedirect,
-  getRedirectResult: authMocks.getRedirectResult,
+  signInWithCredential: authMocks.signInWithCredential,
   signOut: authMocks.signOut,
 }));
 
@@ -32,53 +31,46 @@ vi.mock('../../firebase', () => ({
 }));
 
 import {
-  consumeGoogleRedirectResult,
   formatAuthErrorFr,
   resetGoogleAuthStateForTests,
   signInAdminOwnerWithGoogle,
   signInWithGoogleCloud,
-  verifyGoogleAccountForShopLock,
 } from '../boutikaCloud';
 
-describe('boutikaCloud — suppression complète de Google Auth commerçant', () => {
+describe('boutikaCloud — Google Auth commerçant actif', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMocks.authCurrentUser = null;
     resetGoogleAuthStateForTests();
   });
 
-  it('consumeGoogleRedirectResult retourne null sans jamais appeler getRedirectResult au démarrage', async () => {
-    const res = await consumeGoogleRedirectResult();
-    expect(res).toBeNull();
-    expect(authMocks.getRedirectResult).not.toHaveBeenCalled();
-    expect(authMocks.signInWithRedirect).not.toHaveBeenCalled();
-    expect(authMocks.signInWithPopup).not.toHaveBeenCalled();
+  it('signInWithGoogleCloud ouvre le popup Google avec le hint et retourne l’utilisateur vérifié', async () => {
+    const fakeUser = {
+      uid: 'user-google-1',
+      email: 'commercant@gmail.com',
+      emailVerified: true,
+      displayName: 'Commerçant Test',
+    };
+    authMocks.signInWithPopup.mockResolvedValueOnce({ user: fakeUser });
+    const user = await signInWithGoogleCloud('commercant@gmail.com');
+    expect(user).toEqual(fakeUser);
+    expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1);
   });
 
-  it('signInWithGoogleCloud refuse immédiatement sans ouvrir de popup ni redirection', async () => {
-    await expect(signInWithGoogleCloud('commercant@gmail.com')).rejects.toMatchObject({
-      code: 'auth/merchant-google-disabled',
+  it('signInWithGoogleCloud refuse un e-mail Google non vérifié et déconnecte', async () => {
+    authMocks.signOut.mockResolvedValueOnce(undefined);
+    authMocks.signInWithPopup.mockResolvedValueOnce({
+      user: { uid: 'user-unverified', email: 'test@gmail.com', emailVerified: false },
     });
-    expect(authMocks.signInWithPopup).not.toHaveBeenCalled();
-    expect(authMocks.signInWithRedirect).not.toHaveBeenCalled();
-  });
-
-  it('verifyGoogleAccountForShopLock refuse la vérification Google pour les commerçants', async () => {
-    const res = await verifyGoogleAccountForShopLock({
-      expectedUid: 'uid-123',
-      expectedEmail: 'commercant@gmail.com',
+    await expect(signInWithGoogleCloud('test@gmail.com')).rejects.toMatchObject({
+      code: 'auth/unverified-email',
     });
-    expect(res.ok).toBe(false);
-    if (!res.ok) {
-      expect(res.error.toLowerCase()).toContain('code pin');
-    }
-    expect(authMocks.signInWithPopup).not.toHaveBeenCalled();
+    expect(authMocks.signOut).toHaveBeenCalledTimes(1);
   });
 
-  it('formatAuthErrorFr traduit auth/merchant-google-disabled en français clair', () => {
-    const msg = formatAuthErrorFr({ code: 'auth/merchant-google-disabled' });
-    expect(msg.toLowerCase()).toContain('désactivée');
-    expect(msg.toLowerCase()).toContain('code pin');
+  it('formatAuthErrorFr traduit les erreurs Google en français', () => {
+    const msg = formatAuthErrorFr({ code: 'auth/popup-closed-by-user' });
+    expect(msg.toLowerCase()).toContain('annulée');
   });
 
   it('signInAdminOwnerWithGoogle reste isolé pour la Console Admin Web', async () => {

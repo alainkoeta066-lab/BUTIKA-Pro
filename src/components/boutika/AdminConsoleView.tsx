@@ -37,6 +37,7 @@ import {
   type PaymentStatusFilter,
 } from '../../utils/adminConsoleMetrics';
 import {
+  checkPublicPlatformConfigExists,
   fetchAdminBoutiqueDetail,
   fetchPlatformComplianceAudit,
   formatAuthErrorFr,
@@ -344,6 +345,7 @@ export const AdminConsoleView: React.FC<Props> = ({
   const [formDirty, setFormDirty] = useState(false);
   const [plansDraft, setPlansDraft] = useState<SubscriptionPlan[]>(plans);
   const [plansDirty, setPlansDirty] = useState(false);
+  const [publicConfigExists, setPublicConfigExists] = useState<boolean | null>(null);
   const [plansSavedNotice, setPlansSavedNotice] = useState<string | null>(null);
   const [plansSaveError, setPlansSaveError] = useState<string | null>(null);
   const [newFeatureByPlan, setNewFeatureByPlan] = useState<Record<string, string>>({});
@@ -483,6 +485,22 @@ export const AdminConsoleView: React.FC<Props> = ({
       setPlansDraft(plans);
     }
   }, [plans, plansDirty]);
+
+  useEffect(() => {
+    if (!isCloudAdmin) {
+      setPublicConfigExists(null);
+      return;
+    }
+    let cancelled = false;
+    void checkPublicPlatformConfigExists().then((exists) => {
+      if (!cancelled) {
+        setPublicConfigExists(exists);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isCloudAdmin]);
 
   const loadSecurityLog = useCallback(async () => {
     if (!adminSessionToken) return;
@@ -1138,6 +1156,7 @@ export const AdminConsoleView: React.FC<Props> = ({
 
       try {
         await onSaveCloudConfig(nextPlans, settingsForm);
+        setPublicConfigExists(true);
         setPlansDraft(nextPlans);
         setPlansDirty(false);
         setPlansSavedNotice(
@@ -1196,6 +1215,7 @@ export const AdminConsoleView: React.FC<Props> = ({
           onReplacePlans(plansToSave);
         }
         await onSaveCloudConfig(plansToSave, resolvedForm);
+        setPublicConfigExists(true);
         if (plansDirty) {
           setPlansDraft(sanitizedPlansDraft);
           setPlansDirty(false);
@@ -3220,7 +3240,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                 )}
                 <button
                   type="button"
-                  disabled={isPending || !plansDirty}
+                  disabled={isPending || (!plansDirty && publicConfigExists !== false)}
                   onClick={() => setConfigConfirmKind('plans')}
                   className="min-h-[42px] px-4 py-2 rounded-xl bg-[#218653] hover:bg-[#1B6E44] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2"
                 >
@@ -3230,11 +3250,24 @@ export const AdminConsoleView: React.FC<Props> = ({
                       <span>Enregistrement…</span>
                     </>
                   ) : (
-                    <span>Enregistrer les formules</span>
+                    <span>
+                      {publicConfigExists === false && !plansDirty
+                        ? 'Publier les formules'
+                        : 'Enregistrer les formules'}
+                    </span>
                   )}
                 </button>
               </div>
             </div>
+
+            {isCloudAdmin && publicConfigExists === false && (
+              <div className="rounded-xl border border-[#C68A1E] bg-[#3E2B0C] px-4 py-3 text-xs text-[#FDE68A]">
+                Les tarifs publics ne sont pas encore enregistrés dans Firestore. Cliquez sur{' '}
+                <strong className="font-bold text-white">Publier les formules</strong> pour
+                initialiser <code className="font-mono">platformConfig/public</code> avec les
+                formules affichées ci-dessous.
+              </div>
+            )}
 
             {showAddPlanForm && (
               <div className="rounded-xl border border-[#087E83] bg-[#17324D] p-5 space-y-4">

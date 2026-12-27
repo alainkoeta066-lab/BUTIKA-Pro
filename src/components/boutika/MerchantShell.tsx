@@ -36,6 +36,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
+import { formatPlanDurationLabel } from '../../utils/publicTariffs';
 import { evaluateAiQuotaStatus } from '../../utils/aiQuotas';
 import type { BlankShopInput, ParseBackupResult } from '../../utils/backup';
 import type { DateKey } from '../../utils/bilan';
@@ -1333,7 +1334,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   <>
                     Les données de <strong>{props.boutique.name}</strong> ({props.products.length}{' '}
                     produits, {props.sales.length} ventes) sont intactes. Renouvelez votre formule (
-                    {formatFCFA(currentPlan.priceFCFA)}/mois) pour réactiver l’accès complet.
+                    {formatFCFA(currentPlan.priceFCFA)} / {formatPlanDurationLabel(currentPlan.durationDays)}) pour réactiver l’accès complet.
                   </>
                 )}
               </p>

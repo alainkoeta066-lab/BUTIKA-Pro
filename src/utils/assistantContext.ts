@@ -94,7 +94,7 @@ export function validateAssistantPayload(body: unknown): ValidateAssistantResult
       : {
           id: 'standard',
           name: 'Formule Standard',
-          priceFCFA: 2000,
+          priceFCFA: 2500,
           durationDays: 30,
           tagline: '',
           dashboardAccess: true,

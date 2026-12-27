@@ -30,6 +30,7 @@ import {
 } from '../../utils/billingStateMachine';
 import { deriveEffectiveAccessStatus, formatTrialRemainingFr } from '../../utils/merchantRecognition';
 import { formatFCFA } from '../../data/boutikaSeed';
+import { formatPlanDurationLabel } from '../../utils/publicTariffs';
 import { ValidationSpinner } from './ValidationSpinner';
 
 interface MerchantBillingPanelProps {
@@ -487,7 +488,7 @@ export const MerchantBillingPanel: React.FC<MerchantBillingPanelProps> = ({
             >
               {paidPlans.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} — {formatFCFA(p.priceFCFA)} / {p.durationDays} jours
+                  {p.name} — {formatFCFA(p.priceFCFA)} / {formatPlanDurationLabel(p.durationDays)}
                 </option>
               ))}
             </select>

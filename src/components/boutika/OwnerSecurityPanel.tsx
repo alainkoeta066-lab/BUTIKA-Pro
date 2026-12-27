@@ -12,6 +12,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
+import { formatPlanDurationLabel } from '../../utils/publicTariffs';
 import {
   BoutiqueProfile,
   OwnerProfileRecord,
@@ -738,7 +739,7 @@ export const OwnerSecurityPanel: React.FC<Props> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-sm">{currentPlan.name}</span>
                     <span className="font-mono font-bold text-[#9EB7D0] tabular-nums">
-                      {formatFCFA(currentPlan.priceFCFA)} / mois
+                      {formatFCFA(currentPlan.priceFCFA)} / {formatPlanDurationLabel(currentPlan.durationDays)}
                     </span>
                   </div>
                   <p className="text-[#C1D7EE] font-mono">

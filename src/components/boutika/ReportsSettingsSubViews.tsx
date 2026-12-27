@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatFCFA, slugifyBoutique } from '../../data/boutikaSeed';
+import { formatPlanDurationLabel } from '../../utils/publicTariffs';
 import type {
   AiConversationThread,
   AiUsageLogEntry,
@@ -1455,8 +1456,8 @@ export const SubscriptionView: React.FC<{
             <p className="font-mono text-xl font-bold text-white tabular-nums">
               {formatFCFA(currentPlan.priceFCFA)} /{' '}
               {currentPlan.id === 'decouverte'
-                ? `${currentPlan.durationDays * 24}h`
-                : `${currentPlan.durationDays} jours`}
+                ? `${currentPlan.durationDays * 24}h (1 seule fois)`
+                : formatPlanDurationLabel(currentPlan.durationDays)}
             </p>
             <p className="text-xs text-[#DCE4ED] font-mono">
               Début : {formatSubscriptionDateTime(subscription.startDate)} · Fin :{' '}
@@ -1474,13 +1475,16 @@ export const SubscriptionView: React.FC<{
               className="w-full px-3 py-2.5 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
             >
               {plans
-                .filter((p) => p.dashboardAccess)
+                .filter((p) => p.dashboardAccess && p.id !== 'decouverte' && p.priceFCFA > 0)
                 .map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} — {formatFCFA(p.priceFCFA)}
+                    {p.name} — {formatFCFA(p.priceFCFA)} / {formatPlanDurationLabel(p.durationDays)}
                   </option>
                 ))}
             </select>
+            <p className="text-[11px] text-[#5A6B7C]">
+              L’essai gratuit de 2 jours est réservé à la première inscription et valable une seule fois par boutique.
+            </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {(['Orange Money', 'Moov Money', 'Agrégateur UEMOA'] as const).map((prov) => (
                 <button

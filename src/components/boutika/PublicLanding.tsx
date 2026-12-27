@@ -24,7 +24,11 @@ import {
   isUpdateAvailable,
   sanitizeUpdateUrl,
 } from '../../utils/appVersion';
-import { derivePublicTariffSummary, type PublicTariffSummary } from '../../utils/publicTariffs';
+import {
+  derivePublicTariffSummary,
+  formatPlanDurationLabel,
+  type PublicTariffSummary,
+} from '../../utils/publicTariffs';
 import { BoutikaLogo } from './BoutikaLogo';
 
 export interface PublicAutoUpdateBanner {
@@ -56,7 +60,7 @@ function buildFaqItems(summary: PublicTariffSummary) {
     {
       q: 'Puis-je tester BOUTIKA-GESTION gratuitement avant de payer ?',
       a: summary.trialAvailable
-        ? `Oui. L’Essai Gratuit vous donne accès à votre boutique pendant ${summary.trialDays} jours (limité à ${summary.trialMaxDailySales} ventes par jour) pour tester en conditions réelles. Ensuite, passez à une formule mensuelle dès ${summary.entryPaidPriceFormatted}.`
+        ? `Oui. L’Essai Gratuit vous donne accès à votre boutique pendant ${formatPlanDurationLabel(summary.trialDays)} lors de la première inscription (valable une seule fois par boutique, limité à ${summary.trialMaxDailySales} ventes/jour). Ensuite, choisissez une formule dès ${summary.entryPaidPriceFormatted} / ${formatPlanDurationLabel(summary.entryPaidPlan?.durationDays || 30)}.`
         : `L’accès démarre avec nos formules d’abonnement dès ${summary.entryPaidPriceFormatted}. Consultez les tarifs ci-dessus pour choisir la formule adaptée à votre boutique.`,
     },
     {
@@ -413,7 +417,7 @@ export const PublicLanding: React.FC<Props> = ({
                   </p>
                   <p className="text-[#9DB4CA] mt-0.5">
                     {tariffSummary.entryPaidPlan?.name || 'Formule Standard'} /{' '}
-                    {tariffSummary.entryPaidPlan?.durationDays || 30} j
+                    {formatPlanDurationLabel(tariffSummary.entryPaidPlan?.durationDays || 30)}
                   </p>
                 </div>
                 <div>
@@ -741,9 +745,9 @@ export const PublicLanding: React.FC<Props> = ({
                       <p className={`text-xs mt-0.5 ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#5A6B7C]'}`}>
                         {plan.priceFCFA === 0
                           ? plan.dashboardAccess
-                            ? `${plan.durationDays} jours gratuits · ${plan.maxDailySales ?? 100} ventes/jour max`
+                            ? `${formatPlanDurationLabel(plan.durationDays)} gratuits · 1 seule fois par boutique · ${plan.maxDailySales ?? 100} ventes/jour max`
                             : 'Présentation publique uniquement'
-                          : `Pour ${plan.durationDays} jours`}
+                          : `Pour ${formatPlanDurationLabel(plan.durationDays)} (${plan.durationDays} jours)`}
                       </p>
                     </div>
 

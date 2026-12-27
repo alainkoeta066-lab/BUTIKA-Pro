@@ -231,22 +231,23 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
     );
   });
 
-  it('Scénario 1 : Connexion Google commerçant strictement désactivée (auth/merchant-google-disabled)', async () => {
-    await expect(signInWithGoogleCloud('aminata.cloud@gmail.com')).rejects.toMatchObject({
-      code: 'auth/merchant-google-disabled',
-    });
-    expect(cloudMocks.signInWithPopupMock).not.toHaveBeenCalled();
-
+  it('Scénario 1 : Connexion Google commerçant active avec email hint', async () => {
     const googleUser = {
       uid: 'uid-pc-merchant-01',
       email: 'aminata.cloud@gmail.com',
       emailVerified: true,
       displayName: 'Aminata Sawadogo',
       getIdToken: vi.fn().mockResolvedValue('mock-id-token'),
+      photoURL: null,
     } as unknown as User;
+    cloudMocks.signInWithPopupMock.mockResolvedValueOnce({ user: googleUser });
+
+    const user = await signInWithGoogleCloud('aminata.cloud@gmail.com');
+    expect(user.email).toBe('aminata.cloud@gmail.com');
+    expect(cloudMocks.signInWithPopupMock).toHaveBeenCalledTimes(1);
 
     const boutiqueId = await createCloudBoutique({
-      user: googleUser,
+      user,
       boutiqueInput: {
         name: 'Boutique Cloud Faso',
         logoPreset: 'gold-loom',

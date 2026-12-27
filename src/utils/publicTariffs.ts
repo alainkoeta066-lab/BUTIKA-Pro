@@ -58,6 +58,15 @@ export interface PublicTariffSummary {
   defaultRegisterPlanId: PlanId;
 }
 
+export function formatPlanDurationLabel(durationDays: number): string {
+  const safeDays = Math.max(1, Math.round(Number.isFinite(durationDays) ? durationDays : 30));
+  if (safeDays === 1) return '1 jour';
+  if (safeDays % 30 === 0) {
+    return `${safeDays / 30} mois`;
+  }
+  return `${safeDays} jours`;
+}
+
 export function derivePublicTariffSummary(plans: SubscriptionPlan[]): PublicTariffSummary {
   const trialPlan = plans.find((p) => p.id === 'decouverte') ?? null;
   const trialAvailable = Boolean(
@@ -72,7 +81,7 @@ export function derivePublicTariffSummary(plans: SubscriptionPlan[]): PublicTari
 
   const standardPlan = plans.find((p) => p.id === 'standard') ?? paidPlans[0] ?? null;
   const entryPaidPlan = paidPlans[0] ?? standardPlan;
-  const entryPaidPriceFormatted = formatFCFA(entryPaidPlan?.priceFCFA ?? 2000);
+  const entryPaidPriceFormatted = formatFCFA(entryPaidPlan?.priceFCFA ?? 2500);
   const defaultRegisterPlanId: PlanId = trialAvailable
     ? 'decouverte'
     : entryPaidPlan?.id ?? 'standard';

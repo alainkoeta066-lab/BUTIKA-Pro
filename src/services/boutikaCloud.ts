@@ -50,6 +50,7 @@ import {
   OperationType,
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
+import { signInWithNativeGoogle } from './nativeGoogleAuth';
 import { isNativeApp, isWebView } from '../utils/platformRuntime';
 import {
   collectAuthEnvironmentSnapshot,
@@ -256,8 +257,9 @@ export async function consumeGoogleRedirectResult(
  * Désactivé pour les commerçants : les boutiques utilisent exclusivement
  * l'authentification locale Numéro de téléphone + Code PIN personnel.
  */
-export async function signInWithGoogleCloud(_emailHint?: string): Promise<User> {
-  throw createMerchantGoogleDisabledError();
+export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
+  const res = await signInWithNativeGoogle(emailHint);
+  return res.user;
 }
 
 /**
@@ -1627,10 +1629,15 @@ export async function createCloudBoutique(params: {
       : resolvedRawExp;
 
   const phoneCheck = validateBfMobileMoneyNumber(cleanPhone);
+  const digitsOnly = cleanPhone.replace(/\D/g, '').slice(0, 15);
   const phoneE164 = phoneCheck.ok
     ? phoneCheck.e164
-    : `+${cleanPhone.replace(/\D/g, '').slice(0, 15) || '22600000000'}`;
-  const phoneDisplay = phoneCheck.ok ? phoneCheck.display : cleanPhone;
+    : `+${digitsOnly.length >= 7 ? digitsOnly : '22600000000'}`;
+  const phoneDisplay = phoneCheck.ok
+    ? phoneCheck.display
+    : cleanPhone.length >= 8
+      ? cleanPhone
+      : '+226 00 00 00 00';
 
   const rawPayments = Array.isArray(boutiqueInput.acceptedPayments)
     ? boutiqueInput.acceptedPayments.map((m) => asPaymentMethod(m))
@@ -1940,6 +1947,15 @@ export function subscribePublicPlatformConfig(
   return () => {
     unsubPublic();
   };
+}
+
+export async function checkPublicPlatformConfigExists(): Promise<boolean | null> {
+  try {
+    const snap = await getDoc(doc(db, 'platformConfig', 'public'));
+    return snap.exists();
+  } catch {
+    return null;
+  }
 }
 
 export async function saveCloudPlatformConfig(

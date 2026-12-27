@@ -27,6 +27,7 @@ import {
 import heroMerchantImg from '../../assets/images/hero_merchant_welcome_1798017364625.jpg';
 import robotAssistantImg from '../../assets/images/boutika_ai_robot_1798017364447.jpg';
 import { formatFCFA } from '../../data/boutikaSeed';
+import { formatPlanDurationLabel } from '../../utils/publicTariffs';
 import {
   BoutikaClient,
   BoutikaExpense,
@@ -1096,8 +1097,8 @@ export const MerchantDashboardView: React.FC<Props> = ({
                 </p>
                 <span className="text-xs sm:text-sm font-mono font-bold text-[#1261C9] tabular-nums">
                   {currentPlan.priceFCFA === 0
-                    ? `Gratuit (${currentPlan.durationDays} j)`
-                    : `${formatFCFA(currentPlan.priceFCFA)} / ${currentPlan.durationDays} j`}
+                    ? `Gratuit (${formatPlanDurationLabel(currentPlan.durationDays)})`
+                    : `${formatFCFA(currentPlan.priceFCFA)} / ${formatPlanDurationLabel(currentPlan.durationDays)}`}
                 </span>
               </div>
               <p className="text-xs text-[#5A6B7C]">
