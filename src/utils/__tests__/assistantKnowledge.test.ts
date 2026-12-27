@@ -122,6 +122,6 @@ describe('aiMemoryArchitecture boutique knowledge', () => {
 
     expect(reply.text).toContain('Aminata Ouédraogo');
     expect(reply.text).toContain('Standard · 2 mois');
-    expect(reply.text).toContain('2026-12-01');
+    expect(reply.text).toContain('2026-12-31');
   });
 });
