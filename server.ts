@@ -231,7 +231,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   app: Express;
   adminSecurity: ReturnType<typeof createAdminSecurityManager>;
   apkRegistry: ReturnType<typeof createApkRegistryManager>;
-  ready: Promise<'created' | 'already_exists' | 'settings_missing' | 'settings_invalid' | 'skipped'>;
+  ready: Promise<'created' | 'already_exists' | 'created_from_defaults' | 'skipped'>;
 } {
   const app = express();
   app.disable('x-powered-by');
