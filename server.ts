@@ -356,6 +356,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       authConfigured,
       firebaseConfigLoaded,
       firebaseAdminInitialized: authConfigured,
+      firestoreAdminInitialized: Boolean(adminFirestore),
       whatsappConfigured,
       apkRegistryConfigured: true,
       model: MODEL_NAME,
