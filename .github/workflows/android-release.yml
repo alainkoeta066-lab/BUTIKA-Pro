@@ -38,8 +38,18 @@ jobs:
             exit 1
           fi
           if [ -z "$API_BASE_URL" ]; then
-            echo "::warning::La variable GitHub VITE_API_BASE_URL est vide. Définissez-la (ex: https://ais-pre-4pmzjhi5qrex6cbgffbzet-142585068757.europe-west2.run.app) pour que l'APK joigne l'API backend."
+            echo "::error::VITE_API_BASE_URL est obligatoire pour publier un APK Release. Définissez une URL HTTPS publique dans Settings -> Secrets and variables -> Actions -> Variables."
+            exit 1
           fi
+          API_BASE_URL="$API_BASE_URL" node -e '
+            const u = new URL(process.env.API_BASE_URL);
+            const h = u.hostname.toLowerCase();
+            const privateV4 = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(h);
+            if (u.protocol !== "https:" || !h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "0.0.0.0" || h === "::1" || privateV4) {
+              console.error("::error::VITE_API_BASE_URL doit être une URL HTTPS publique, sans adresse locale ou privée.");
+              process.exit(1);
+            }
+          '
           if [ ! -f android/app/google-services.json ] && [ "$HAS_GSERVICES_SECRET" != "true" ]; then
             echo "::error::android/app/google-services.json est absent et le secret GOOGLE_SERVICES_JSON_BASE64 n'est pas défini."
             exit 1
@@ -117,6 +127,10 @@ jobs:
           echo "Empreinte du certificat utilisé pour signer l'APK :"
           printf '%s\n' "$CERT_INFO" | grep -E "Alias name:|SHA1:|SHA256:"
           KEYSTORE_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F'SHA1:' '/SHA1:/ {gsub(/[^0-9A-Fa-f]/, "", $2); print tolower($2); exit}')"
+          if [ -z "$KEYSTORE_SHA1" ]; then
+            echo "::error::Impossible de calculer le SHA-1 du certificat de signature."
+            exit 1
+          fi
           echo "ANDROID_KEYSTORE_SHA1=$KEYSTORE_SHA1" >> "$GITHUB_ENV"
 
       - name: Préparer google-services.json (si fourni par secret)
@@ -156,7 +170,8 @@ jobs:
             const keystoreSha1 = (process.env.ANDROID_KEYSTORE_SHA1 || "").trim().toLowerCase();
             const registeredSha1s = androidOAuth.map(o => String(o.android_info.certificate_hash).trim().toLowerCase());
             if (keystoreSha1 && !registeredSha1s.includes(keystoreSha1)) {
-              console.warn("::warning::SHA-1 du keystore de signature (" + keystoreSha1 + ") absent de android/app/google-services.json (" + registeredSha1s.join(", ") + "). Ajoutez ce SHA-1 dans Firebase Console -> Parametres du projet -> Android (com.boutika) et mettez a jour google-services.json, sinon Google Sign-In renverra DEVELOPER_ERROR (10) sur Android.");
+              console.error("::error::SHA-1 du keystore de signature absent de android/app/google-services.json. Ajoutez ce SHA-1 dans Firebase Console -> Parametres du projet -> Android (com.boutika), puis mettez à jour le fichier ou le secret GOOGLE_SERVICES_JSON_BASE64.");
+              process.exit(1);
             }
             if (!oauth.some(o => o.client_type === 3 && o.client_id)) {
               console.error("::error::android/app/google-services.json ne contient pas le Web client OAuth (client_type 3 / default_web_client_id).");
