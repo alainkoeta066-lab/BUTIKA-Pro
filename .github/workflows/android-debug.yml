@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feat/central-admin-control-contract-2026-12-26
   workflow_dispatch:
 
 permissions:
