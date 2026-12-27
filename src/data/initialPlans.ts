@@ -24,10 +24,10 @@ export const INITIAL_PLANS: SubscriptionPlan[] = [
   },
   {
     id: 'standard',
-    name: 'Formule Standard',
+    name: 'Standard · 1 mois',
     priceFCFA: 2500,
     durationDays: 30,
-    tagline: 'Idéale pour démarrer la gestion structurée d’une boutique',
+    tagline: 'Abonnement Standard pour une durée de 1 mois.',
     dashboardAccess: true,
     maxBoutiques: 1,
     maxDevices: 2,
@@ -44,10 +44,10 @@ export const INITIAL_PLANS: SubscriptionPlan[] = [
   },
   {
     id: 'premium',
-    name: 'Formule Premium',
+    name: 'Standard · 2 mois',
     priceFCFA: 5000,
     durationDays: 60,
-    tagline: 'Pour les boutiques actives qui veulent optimiser leurs marges',
+    tagline: 'Abonnement Standard pour une durée de 2 mois.',
     dashboardAccess: true,
     maxBoutiques: 3,
     maxDevices: 3,
@@ -65,10 +65,10 @@ export const INITIAL_PLANS: SubscriptionPlan[] = [
   },
   {
     id: 'business',
-    name: 'Formule Business',
+    name: 'Standard · 5 mois',
     priceFCFA: 10000,
     durationDays: 150,
-    tagline: 'Conçue pour les réseaux commerciaux et multi-gérants',
+    tagline: 'Abonnement Standard pour une durée de 5 mois.',
     dashboardAccess: true,
     maxBoutiques: 15,
     maxDevices: 10,
@@ -84,3 +84,36 @@ export const INITIAL_PLANS: SubscriptionPlan[] = [
     ],
   },
 ];
+
+
+/**
+ * Tarifs officiels BOUTIKA-Pro. Les valeurs de prix et de durée sont verrouillées
+ * ici afin que les caches, les paramètres Firestore et la console restent cohérents.
+ * Les limites fonctionnelles et les forfaits personnalisés restent conservés.
+ */
+const OFFICIAL_PLAN_TERMS: Record<string, { name: string; priceFCFA: number; durationDays: number }> = {
+  decouverte: { name: 'Essai gratuit · 2 jours', priceFCFA: 0, durationDays: 2 },
+  standard: { name: 'Standard · 1 mois', priceFCFA: 2500, durationDays: 30 },
+  premium: { name: 'Standard · 2 mois', priceFCFA: 5000, durationDays: 60 },
+  business: { name: 'Standard · 5 mois', priceFCFA: 10000, durationDays: 150 },
+};
+
+export function normalizeOfficialPlans(plans: SubscriptionPlan[] | null | undefined): SubscriptionPlan[] {
+  const source = Array.isArray(plans) ? plans : [];
+  const builtIns = INITIAL_PLANS.map((base) => {
+    const existing = source.find((plan) => plan.id === base.id);
+    const terms = OFFICIAL_PLAN_TERMS[base.id];
+    return {
+      ...base,
+      ...(existing ?? {}),
+      id: base.id,
+      name: terms.name,
+      priceFCFA: terms.priceFCFA,
+      durationDays: terms.durationDays,
+    };
+  });
+  const customPlans = source
+    .filter((plan) => !Object.prototype.hasOwnProperty.call(OFFICIAL_PLAN_TERMS, plan.id))
+    .slice(0, Math.max(0, 10 - builtIns.length));
+  return [...builtIns, ...customPlans];
+}
