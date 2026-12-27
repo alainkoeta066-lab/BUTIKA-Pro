@@ -39,6 +39,7 @@ import { createFirestoreApkRegistryStorage } from './src/utils/apkRegistryFirest
 import { createFirestoreAdminPasscodeStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
 import { createMerchantPhonePinHandlers, type MerchantPhonePinStore } from './src/utils/merchantPhonePinServer.ts';
 import { createFirestoreMerchantPhonePinStore } from './src/utils/merchantPhonePinFirestore.ts';
+import { ensurePublicPlatformConfig } from './src/utils/platformConfigBootstrap.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -230,6 +231,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   app: Express;
   adminSecurity: ReturnType<typeof createAdminSecurityManager>;
   apkRegistry: ReturnType<typeof createApkRegistryManager>;
+  ready: Promise<'created' | 'already_exists' | 'settings_missing' | 'settings_invalid' | 'skipped'>;
 } {
   const app = express();
   app.disable('x-powered-by');
@@ -462,6 +464,16 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
 
   const firebaseCfg = loadFirebaseAppletConfig();
   const adminFirestore = isProductionRuntime ? getFirebaseAdminFirestore() : null;
+  const publicPlatformConfigReady = adminFirestore
+    ? ensurePublicPlatformConfig(adminFirestore).then((result) => {
+        if (result === 'created') {
+          console.info('[platform-config] platformConfig/public créé depuis les paramètres Admin enregistrés.');
+        } else if (result === 'settings_missing' || result === 'settings_invalid') {
+          console.warn('[platform-config] platformConfig/public reste absent : enregistrez les tarifs et paramètres depuis la Console Admin.');
+        }
+        return result;
+      })
+    : Promise.resolve('skipped' as const);
   const firestoreAdapter =
     firebaseCfg && !customOptions?.disableFirestoreRest
       ? createFirestoreRestAdapter({
@@ -930,7 +942,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     next();
   });
 
-  return { app, adminSecurity, apkRegistry };
+  return { app, adminSecurity, apkRegistry, ready: publicPlatformConfigReady };
 }
 
 export interface RegisteredApiRouteEntry {
@@ -1069,7 +1081,9 @@ export function logApiRouteDiagnostics(
 }
 
 export async function startServer(): Promise<void> {
-  const { app } = createBoutikaApiApp();
+  const runtime = createBoutikaApiApp();
+  await runtime.ready;
+  const { app } = runtime;
   const httpServer = http.createServer(app);
 
   // Diagnostic explicite des routes API actives AVANT tout fallback Vite / index.html
