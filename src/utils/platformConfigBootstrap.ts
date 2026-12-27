@@ -1,5 +1,5 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import { INITIAL_PLANS } from '../data/boutikaSeed.ts';
+import { INITIAL_PLANS } from '../data/initialPlans.ts';
 import { APP_VERSION, sanitizeUpdateUrl } from './appVersion.ts';
 import { isValidPlansList } from './publicTariffs.ts';
 
