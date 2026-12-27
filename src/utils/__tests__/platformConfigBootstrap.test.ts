@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Firestore } from 'firebase-admin/firestore';
 import { ensurePublicPlatformConfig } from '../platformConfigBootstrap';
+import { normalizeOfficialPlans } from '../../data/initialPlans';
 
 function createFakeFirestore(seed: Record<string, Record<string, unknown>> = {}) {
   const docs = new Map(Object.entries(seed));
@@ -36,7 +37,7 @@ function createFakeFirestore(seed: Record<string, Record<string, unknown>> = {})
 
 describe('ensurePublicPlatformConfig', () => {
   it('crée uniquement le document public depuis les tarifs enregistrés, sans exposer les paramètres privés', async () => {
-    const plans = [{ id: 'standard', name: 'Standard', priceFCFA: 2500, durationDays: 30 }];
+    const plans = [{ id: 'standard', name: 'Standard', priceFCFA: 2000, durationDays: 30 }];
     const { db, docs } = createFakeFirestore({
       'platformConfig/settings': {
         plans,
@@ -53,7 +54,8 @@ describe('ensurePublicPlatformConfig', () => {
 
     expect(await ensurePublicPlatformConfig(db)).toBe('created');
     const publicDoc = docs.get('platformConfig/public');
-    expect(publicDoc?.plans).toEqual(plans);
+    expect(publicDoc?.plans).toEqual(normalizeOfficialPlans(plans));
+    expect((publicDoc?.plans as Array<{ id: string; priceFCFA: number; durationDays: number }>).find((p) => p.id === 'standard')).toMatchObject({ priceFCFA: 2500, durationDays: 30 });
     expect(publicDoc?.latestAppVersion).toBe('1.1.4');
     expect(publicDoc?.apkDownloadUrl).toBe('https://example.test/boutika.apk');
     expect(publicDoc).not.toHaveProperty('platformSettings');
