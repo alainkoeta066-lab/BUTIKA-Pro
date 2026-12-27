@@ -41,15 +41,22 @@ service cloud.firestore {
     }
 
     function isSuperAdmin() {
-      return isVerifiedSignedIn() && !hasExplicitNonOwnerClaim() && (
-        request.auth.token.platformOwner == true
-        || request.auth.token.role == 'platform_owner'
+      // The verified, explicitly designated platform-owner account is authoritative.
+      // Its token may also contain a merchant/employee claim from an earlier app role;
+      // that claim must not accidentally lock the owner out of the admin console.
+      return isVerifiedSignedIn() && (
+        request.auth.token.email == 'alainkoeta066@gmail.com'
         || (
-          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'platform_owner'
-          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+          !hasExplicitNonOwnerClaim() && (
+            request.auth.token.platformOwner == true
+            || request.auth.token.role == 'platform_owner'
+            || (
+              exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+              && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'platform_owner'
+              && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+            )
+          )
         )
-        || request.auth.token.email == 'alainkoeta066@gmail.com'
       );
     }
 

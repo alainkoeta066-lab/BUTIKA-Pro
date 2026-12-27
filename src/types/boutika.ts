@@ -35,8 +35,14 @@ export type MerchantSection =
 
 export type AppSurface = 'public' | 'auth' | 'onboarding' | 'merchant' | 'admin';
 
+export type SubscriptionPlanKind = 'standard' | 'promotion' | 'custom';
+
 export interface SubscriptionPlan {
   id: PlanId;
+  /** Nature commerciale de l'offre. Les anciennes formules restent compatibles sans ce champ. */
+  kind?: SubscriptionPlanKind;
+  /** Tarif de référence affiché pour une promotion, strictement supérieur au prix promotionnel. */
+  originalPriceFCFA?: number;
   name: string;
   priceFCFA: number;
   durationDays: number;
