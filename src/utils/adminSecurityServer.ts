@@ -283,7 +283,19 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
     passcodeStorageLoadPromise = (async () => {
       try {
         storagePasscodeRecord = await options.passcodeStorage!.load();
-        if (storagePasscodeRecord) memoryPasscodeRecord = storagePasscodeRecord;
+        if (storagePasscodeRecord) {
+          memoryPasscodeRecord = storagePasscodeRecord;
+        } else {
+          // One-time migration: if an older persistent deployment still has the
+          // local hash file, copy the salted hash to Firestore before relying on it.
+          const legacyRecord = readPersistedRecord();
+          if (legacyRecord) {
+            await options.passcodeStorage!.save(legacyRecord);
+            storagePasscodeRecord = legacyRecord;
+            memoryPasscodeRecord = legacyRecord;
+            console.info('[admin-security] Ancien hash du Code Maître migré vers Firestore.');
+          }
+        }
         passcodeStorageLoaded = true;
         return true;
       } catch (err) {
@@ -361,11 +373,14 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
 
   const getDiagnostics = (): AdminServerDiagnostics => {
     const runtime = options.getRuntimeDiagnostics?.() ?? {};
-    const passcodeSource: 'env' | 'local-vault' | 'unconfigured' = readPersistedRecord() !== null
-      ? 'local-vault'
-      : hasEnvPasscode
-        ? 'env'
-        : 'unconfigured';
+    const passcodeSource: 'env' | 'local-vault' | 'firestore' | 'unconfigured' =
+      storagePasscodeRecord !== null
+        ? 'firestore'
+        : readPersistedRecord() !== null
+          ? 'local-vault'
+          : hasEnvPasscode
+            ? 'env'
+            : 'unconfigured';
     return {
       firebaseConfigLoaded: runtime.firebaseConfigLoaded ?? true,
       firebaseAdminInitialized: runtime.firebaseAdminInitialized ?? true,
