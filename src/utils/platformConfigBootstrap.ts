@@ -6,8 +6,6 @@ import { isValidPlansList } from './publicTariffs.ts';
 export type PublicPlatformConfigBootstrapResult =
   | 'created'
   | 'already_exists'
-  | 'settings_missing'
-  | 'settings_invalid'
   | 'created_from_defaults';
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -18,8 +16,10 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 /**
  * Repairs only the public projection when it is missing.
- * It copies allowlisted public fields from platformConfig/settings and never
- * overwrites an existing public document or exposes the private platformSettings map.
+ * Valid Admin settings are preferred. If they do not exist yet, the public
+ * document is initialized from the same built-in plans used by the app.
+ * Existing public data is never overwritten and private platform settings
+ * are never copied into the public document.
  */
 export async function ensurePublicPlatformConfig(
   db: Firestore,
@@ -32,13 +32,11 @@ export async function ensurePublicPlatformConfig(
     if (publicSnap.exists) return 'already_exists';
 
     const settingsSnap = await tx.get(settingsRef);
-    if (!settingsSnap.exists) return 'settings_missing';
-
-    const settings = asRecord(settingsSnap.data());
+    const settings = settingsSnap.exists ? asRecord(settingsSnap.data()) : {};
     const platformSettings = asRecord(settings.platformSettings);
-    const plans = settings.plans;
-
-    if (!isValidPlansList(plans)) return 'settings_invalid';
+    const configuredPlans = settings.plans;
+    const useDefaults = !isValidPlansList(configuredPlans);
+    const plans = useDefaults ? INITIAL_PLANS : configuredPlans;
 
     const latestAppVersionRaw = platformSettings.latestAppVersion;
     const latestAppVersion = typeof latestAppVersionRaw === 'string' && latestAppVersionRaw.trim()
@@ -50,7 +48,7 @@ export async function ensurePublicPlatformConfig(
     const apkDownloadUrl = safeUrl && safeUrl.length <= 1500 ? safeUrl : '';
     const releaseNotesRaw = platformSettings.releaseNotes;
     const releaseNotes = typeof releaseNotesRaw === 'string' ? releaseNotesRaw.trim().slice(0, 300) : '';
-    const updatedByUid = !usingDefaults && typeof settings.updatedByUid === 'string' &&
+    const updatedByUid = !useDefaults && typeof settings.updatedByUid === 'string' &&
       /^[a-zA-Z0-9_\-]{3,128}$/.test(settings.updatedByUid)
       ? settings.updatedByUid
       : 'system-bootstrap';
@@ -65,6 +63,6 @@ export async function ensurePublicPlatformConfig(
     if (releaseNotes) publicData.releaseNotes = releaseNotes;
 
     tx.create(publicRef, publicData);
-    return usingDefaults ? 'created_from_defaults' : 'created';
+    return useDefaults ? 'created_from_defaults' : 'created';
   });
 }
