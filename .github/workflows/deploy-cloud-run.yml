@@ -15,6 +15,7 @@ on:
 permissions:
   contents: read
   id-token: write
+  actions: write
 
 concurrency:
   group: boutika-cloud-run-production
@@ -91,6 +92,7 @@ jobs:
           CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
           ADMIN_OWNER_EMAIL: ${{ vars.ADMIN_OWNER_EMAIL }}
           ADMIN_OWNER_UID: ${{ vars.ADMIN_OWNER_UID }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           ENV_VARS="NODE_ENV=production,ADMIN_OWNER_EMAIL=${ADMIN_OWNER_EMAIL}"
@@ -124,4 +126,5 @@ jobs:
           }
           console.log('Cloud Run répond ; Firebase Web et Firebase Admin sont initialisés.');
           NODE
-          echo "Set the GitHub Actions variable VITE_API_BASE_URL to this URL before building the APK."
+          gh variable set VITE_API_BASE_URL --body "${SERVICE_URL}" --repo "${GITHUB_REPOSITORY}"
+          echo "GitHub Actions variable VITE_API_BASE_URL updated to the verified Cloud Run backend URL."
