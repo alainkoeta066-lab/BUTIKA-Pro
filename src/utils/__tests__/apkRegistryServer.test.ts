@@ -698,6 +698,7 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
             uid: 'uid-owner-001',
             email: 'alainkoeta066@gmail.com',
             emailVerified: true,
+            signInProvider: 'google.com',
           }),
           adminSecurityOptions: {
             ownerEmail: 'alainkoeta066@gmail.com',
