@@ -83,9 +83,9 @@ jobs:
         env:
           API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: |
-          if [ -z "$API_BASE_URL" ]; then
+          if [[ "$API_BASE_URL" != https://* ]] || [[ "$API_BASE_URL" == *localhost* ]] || [[ "$API_BASE_URL" == *127.0.0.1* ]] || [[ "$API_BASE_URL" == *0.0.0.0* ]]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::VITE_API_BASE_URL absent : les contrôles Web continueront, mais aucune compilation APK automatique ne sera lancée."
+            echo "::warning::VITE_API_BASE_URL absent ou invalide : les contrôles Web continueront, mais aucune compilation APK ne sera lancée. Configurez une URL HTTPS publique."
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi

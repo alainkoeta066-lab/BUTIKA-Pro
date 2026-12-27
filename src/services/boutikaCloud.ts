@@ -1496,7 +1496,7 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
 
     activeUnsubs = [
       onSnapshot(
-        query(collection(db, 'boutiques'), orderBy('updatedAt', 'desc')),
+        collection(db, 'boutiques'),
         (snap) => {
           if (cancelled) return;
           if (!snap.metadata.fromCache) {
