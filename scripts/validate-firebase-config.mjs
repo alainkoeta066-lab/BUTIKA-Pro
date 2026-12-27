@@ -40,6 +40,7 @@ const requiredContracts = [
   [/function\s+isActiveBoutiqueOwner/, 'contrôle d’accès boutique active'],
   [/subscriptionStatus\s*==\s*'Actif'/, 'abonnement actif obligatoire'],
   [/accessStatus\s+in\s+\['ESSAI_ACTIF',\s*'ABONNEMENT_ACTIF'\]/, 'état d’accès approuvé obligatoire'],
+  [/allow\s+get:\s+if\s+configId\s*==\s*'public'\s*\|\|\s*\(isValidId\(configId\)\s*&&\s*isAdmin\(\)\)/, 'paramètres privés réservés à l’administrateur'],
 ];
 for (const [pattern, label] of requiredContracts) {
   if (!pattern.test(rules)) fail(`Contrat Firestore manquant : ${label}.`);
