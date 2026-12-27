@@ -1,5 +1,5 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import { INITIAL_PLANS } from '../data/initialPlans.ts';
+import { INITIAL_PLANS, normalizeOfficialPlans } from '../data/initialPlans.ts';
 import { APP_VERSION, sanitizeUpdateUrl } from './appVersion.ts';
 import { isValidPlansList } from './publicTariffs.ts';
 
@@ -36,7 +36,7 @@ export async function ensurePublicPlatformConfig(
     const platformSettings = asRecord(settings.platformSettings);
     const configuredPlans = settings.plans;
     const useDefaults = !isValidPlansList(configuredPlans);
-    const plans = useDefaults ? INITIAL_PLANS : configuredPlans;
+    const plans = normalizeOfficialPlans(useDefaults ? INITIAL_PLANS : configuredPlans as import('../types/boutika.ts').SubscriptionPlan[]);
 
     const latestAppVersionRaw = platformSettings.latestAppVersion;
     const latestAppVersion = typeof latestAppVersionRaw === 'string' && latestAppVersionRaw.trim()
