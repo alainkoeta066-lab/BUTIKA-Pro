@@ -54,6 +54,26 @@ Ce plan est à exécuter sur un projet de test et avec un compte commerçant de 
 - [ ] Vérifier le blocage après dépassement du délai maximal de synchronisation configuré par l’Admin.
 - [ ] Vérifier que l’Admin ne voit pas les opérations locales non synchronisées.
 
+## Synchronisation universelle multiappareil — critères supplémentaires
+
+Consulter le contrat détaillé dans `docs/SYNC_CONTRACT.md`. Exécuter les essais sur un projet de test et avec des comptes de test.
+
+- [ ] Créer au moins deux boutiques distinctes et vérifier l'isolation stricte de leurs données.
+- [ ] Enregistrer au moins deux appareils autorisés pour une même boutique.
+- [ ] Créer une vente sur l'appareil A et vérifier sa réception sur l'appareil B.
+- [ ] Vérifier la cohérence des stocks et mouvements sur tous les appareils autorisés.
+- [ ] Effectuer des opérations hors ligne, fermer et redémarrer l'application, puis vérifier leur reprise après reconnexion.
+- [ ] Réenvoyer volontairement le même operationId et vérifier qu'aucune vente, dépense ou opération de stock n'est dupliquée.
+- [ ] Interrompre le réseau pendant un transfert et vérifier la reprise idempotente.
+- [ ] Tester des opérations simultanées sur le stock et vérifier l'absence de perte ou d'écrasement silencieux.
+- [ ] Vérifier qu'un utilisateur ou appareil d'une boutique ne peut lire ni modifier les données d'une autre boutique.
+- [ ] Vérifier qu'un appareil révoqué et une boutique suspendue ne peuvent plus synchroniser.
+- [ ] Vérifier que la Console Admin distingue le heartbeat appareil de la dernière synchronisation commerciale confirmée.
+- [ ] Vérifier qu'aucune donnée locale en attente n'est supprimée avant confirmation serveur persistée localement.
+- [ ] Répéter les tests sur Android et Web ; vérifier le parcours tablette correspondant.
+
+**Critère de preuve :** un heartbeat réussi, une inscription au registre APK ou une compilation réussie ne prouvent pas la synchronisation des ventes, produits, stocks et dépenses. La synchronisation commerciale n'est déclarée opérationnelle qu'après réussite des tests multiappareils ci-dessus.
+
 ## Validation finale
 
 - [ ] `npm run lint`
