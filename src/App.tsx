@@ -158,7 +158,6 @@ const MerchantShell = lazyWithRetry(() =>
 import {
   listLegacyUnattachedShops,
   listLocalAccountsSummary,
-  loginLocalPhoneAccount,
   migrateLegacyBoutiqueToLocalPhone,
   registerOrAttachLocalAccountForRestoredShop,
   restoreActiveLocalSessionState,
@@ -2998,33 +2997,6 @@ export default function App() {
     return res;
   }, []);
 
-  const handleLoginLocalPhoneAccount = useCallback(
-    async (params: {
-      phoneRaw: string;
-      countryDialCode: string;
-      pin: string;
-    }): Promise<{ ok: true } | { ok: false; error: string }> => {
-      const res = await loginLocalPhoneAccount(params);
-      if (!res.ok) {
-        return { ok: false, error: res.error };
-      }
-      if (firebaseUser) {
-        setMerchantCloud(emptyMerchantCloudState());
-        setFirebaseUser(null);
-        await signOutCloud().catch(() => {});
-      }
-      safeRemove(LOCAL_SHOP_STORAGE_KEY);
-      safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
-      applyIsolatedShopToReactState(res.shop, res.account);
-      await refreshLocalAccountsSummary();
-      setCloudFallbackNotice(null);
-      enterMerchantSurface('local', true);
-      setMerchantSection('dashboard');
-      return { ok: true };
-    },
-    [firebaseUser, applyIsolatedShopToReactState, refreshLocalAccountsSummary, enterMerchantSurface],
-  );
-
   const handleLocalSignOut = useCallback(async (): Promise<void> => {
     if (!isCloudMerchantActive && boutique.id !== 'BTK-VIERGE') {
       try {
@@ -5260,7 +5232,6 @@ export default function App() {
             onCompleteOnboarding={handleCompleteOnboarding}
             onLoginExisting={() => enterMerchantSurface('local')}
             existingLocalAccounts={localAccountsSummary}
-            onLoginLocalPhoneAccount={handleLoginLocalPhoneAccount}
             onRestoreLocalAccountFromBackup={handleRestoreLocalAccountFromBackup}
             onDirectShopReceived={handleDirectShopReceived}
             onListLegacyShops={() => listLegacyUnattachedShops()}
