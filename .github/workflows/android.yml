@@ -92,7 +92,8 @@ jobs:
           const sha256 = debugBlock.match(/SHA[- ]?256:\s*([0-9A-F:]+)/i)?.[1] || '';
           console.log(report.split('\n').filter(line => /Variant:\s*debug|SHA[- ]?1|SHA[- ]?256|Store:|Alias:/i.test(line)).join('\n'));
           if (!sha1) {
-            console.warn('SHA-1 Debug non extrait automatiquement ; consulter les lignes signingReport ci-dessus.');
+            console.warn('SHA-1 Debug non extrait automatiquement ; rapport Gradle brut ci-dessous :');
+            console.log(report);
             process.exit(0);
           }
           const services = JSON.parse(fs.readFileSync('app/google-services.json', 'utf8'));
