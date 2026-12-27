@@ -94,11 +94,6 @@ interface Props {
   }) => void | Promise<void>;
   onLoginExisting: () => void;
   existingLocalAccounts?: LocalPhoneAccountSummary[];
-  onLoginLocalPhoneAccount?: (params: {
-    phoneRaw: string;
-    countryDialCode: string;
-    pin: string;
-  }) => Promise<{ ok: true } | { ok: false; error: string }>;
   onRestoreLocalAccountFromBackup?: (params: {
     bundle: FullEncryptedShopBundle;
     phoneRaw: string;
@@ -608,7 +603,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
               {existingLocalAccounts.length > 0 && (
                 <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3 space-y-2">
                   <p className="text-[11px] font-semibold text-[#0B1F33]">
-                    Boutiques enregistrées sur cet appareil :
+                    Anciennes boutiques détectées sur cet appareil (préremplissage du numéro uniquement) :
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {existingLocalAccounts.map((acc) => (
@@ -631,7 +626,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
               {existingLocalAccounts.length >= 0 ? (
                 <div className="space-y-2">
                   <p className="text-[11px] font-semibold text-[#5A6B7C]">
-                    Connexion téléphone + PIN (compte centralisé ou ancienne boutique locale) :
+                    Connexion téléphone + PIN (compte centralisé) :
                   </p>
                 <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
                   <div>
