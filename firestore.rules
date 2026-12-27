@@ -72,8 +72,10 @@ service cloud.firestore {
     function isActiveBoutiqueOwner(boutiqueId) {
       return isBoutiqueOwner(boutiqueId)
         && get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.subscriptionStatus == 'Actif'
-        && ('accessStatus' in get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data)
-        && get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.accessStatus in ['ESSAI_ACTIF', 'ABONNEMENT_ACTIF'];
+        && (
+          !('accessStatus' in get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data)
+          || get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.accessStatus in ['ESSAI_ACTIF', 'ABONNEMENT_ACTIF']
+        );
     }
 
     function boutiqueOwnerUid(boutiqueId) {
