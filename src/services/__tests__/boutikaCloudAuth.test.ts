@@ -40,7 +40,7 @@ import {
   verifyGoogleAccountForShopLock,
 } from '../boutikaCloud';
 
-describe('boutikaCloud — suppression complète de Google Auth commerçant', () => {
+describe('boutikaCloud — authentification Google commerçant et Admin', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     authMocks.authCurrentUser = null;
@@ -55,11 +55,12 @@ describe('boutikaCloud — suppression complète de Google Auth commerçant', ()
     expect(authMocks.signInWithPopup).not.toHaveBeenCalled();
   });
 
-  it('signInWithGoogleCloud refuse immédiatement sans ouvrir de popup ni redirection', async () => {
-    await expect(signInWithGoogleCloud('commercant@gmail.com')).rejects.toMatchObject({
-      code: 'auth/merchant-google-disabled',
-    });
-    expect(authMocks.signInWithPopup).not.toHaveBeenCalled();
+  it('signInWithGoogleCloud ouvre une popup interactive et retourne l’utilisateur Firebase', async () => {
+    const merchant = { uid: 'merchant-1', email: 'commercant@gmail.com', emailVerified: true };
+    authMocks.signInWithPopup.mockResolvedValueOnce({ user: merchant });
+    const user = await signInWithGoogleCloud('commercant@gmail.com');
+    expect(user).toEqual(merchant);
+    expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1);
     expect(authMocks.signInWithRedirect).not.toHaveBeenCalled();
   });
 
@@ -79,6 +80,16 @@ describe('boutikaCloud — suppression complète de Google Auth commerçant', ()
     const msg = formatAuthErrorFr({ code: 'auth/merchant-google-disabled' });
     expect(msg.toLowerCase()).toContain('désactivée');
     expect(msg.toLowerCase()).toContain('code pin');
+  });
+
+  it('explique que la Console Admin doit être ouverte dans un navigateur, sans accuser le plugin commerçant', () => {
+    const msg = formatAuthErrorFr({
+      code: 'auth/admin-console-web-only',
+      message: 'La Console Admin propriétaire est réservée au navigateur Web (Chrome / Firefox / Edge) et ne se connecte pas depuis l’APK commerçant.',
+    });
+    expect(msg).toContain('Console Admin');
+    expect(msg).toContain('APK commerçant');
+    expect(msg).not.toContain('plugin Google natif non installé');
   });
 
   it('signInAdminOwnerWithGoogle reste isolé pour la Console Admin Web', async () => {

@@ -252,7 +252,7 @@ export interface BillingSubscriptionRecord {
   createdAt: string;
 }
 
-export type AccountMode = 'local' | 'google';
+export type AccountMode = 'local' | 'google' | 'phone';
 
 export type SmsVerificationStatus = 'unverified' | 'pending' | 'verified';
 
