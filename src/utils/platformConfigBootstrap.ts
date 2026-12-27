@@ -1,5 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
-import { APP_VERSION } from './appVersion.ts';
+import { APP_VERSION, sanitizeUpdateUrl } from './appVersion.ts';
+import { isValidPlansList } from './publicTariffs.ts';
 
 export type PublicPlatformConfigBootstrapResult =
   | 'created'
@@ -35,17 +36,16 @@ export async function ensurePublicPlatformConfig(
     const platformSettings = asRecord(settings.platformSettings);
     const plans = settings.plans;
 
-    if (!Array.isArray(plans) || plans.length < 1 || plans.length > 10 ||
-        !plans.every((plan) => plan && typeof plan === 'object' && !Array.isArray(plan))) {
-      return 'settings_invalid';
-    }
+    if (!isValidPlansList(plans)) return 'settings_invalid';
 
     const latestAppVersionRaw = platformSettings.latestAppVersion;
     const latestAppVersion = typeof latestAppVersionRaw === 'string' && latestAppVersionRaw.trim()
       ? latestAppVersionRaw.trim().slice(0, 24)
       : APP_VERSION;
     const apkDownloadUrlRaw = platformSettings.apkDownloadUrl;
-    const apkDownloadUrl = typeof apkDownloadUrlRaw === 'string' ? apkDownloadUrlRaw.trim().slice(0, 1500) : '';
+    const candidateUrl = typeof apkDownloadUrlRaw === 'string' ? apkDownloadUrlRaw.trim() : '';
+    const safeUrl = candidateUrl ? sanitizeUpdateUrl(candidateUrl) : '';
+    const apkDownloadUrl = safeUrl && safeUrl.length <= 1500 ? safeUrl : '';
     const releaseNotesRaw = platformSettings.releaseNotes;
     const releaseNotes = typeof releaseNotesRaw === 'string' ? releaseNotesRaw.trim().slice(0, 300) : '';
     const updatedByUid = typeof settings.updatedByUid === 'string' &&
