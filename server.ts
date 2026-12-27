@@ -155,6 +155,8 @@ export async function verifyFirebaseIdTokenWithSafeFallback(
       'sign_in_provider' in claims.firebase && typeof claims.firebase.sign_in_provider === 'string'
         ? claims.firebase.sign_in_provider
         : undefined,
+    pinVerified: claims.pinVerified === true,
+    authMethod: typeof claims.authMethod === 'string' ? claims.authMethod : undefined,
   };
 }
 
