@@ -148,7 +148,7 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          ./gradlew signingReport --quiet > "$RUNNER_TEMP/boutika-signing-report.txt"
+          ./gradlew signingReport > "$RUNNER_TEMP/boutika-signing-report.txt"
           node - "$RUNNER_TEMP/boutika-signing-report.txt" "$GITHUB_STEP_SUMMARY" <<'NODE'
           const fs = require('node:fs');
           const report = fs.readFileSync(process.argv[2], 'utf8');
