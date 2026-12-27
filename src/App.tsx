@@ -2403,7 +2403,7 @@ export default function App() {
     }
   }, [localDbReady, surface, isCloudMerchantActive, activeBoutique.id, isOnline]);
 
-  // Synchronisation automatique des boutiques APK locales vers le registre serveur central
+  // Synchronisation automatique de toutes les boutiques vers le registre serveur central
   // (visibilité temps réel dans la Console Admin, validation d'abonnement, suspension/révocation non destructive).
   useEffect(() => {
     if (!localDbReady || surface !== 'merchant') {
@@ -2432,7 +2432,7 @@ export default function App() {
         void runSync(false);
       }, delayMs);
     };
-    const runSync = async (isManualRetry: boolean) => {
+    async function runSync(isManualRetry: boolean): Promise<void> {
       if (syncInFlight || cancelled) return;
       syncInFlight = true;
       if (isManualRetry) setApkSyncChecking(true);
@@ -2557,7 +2557,7 @@ export default function App() {
           setApkSyncChecking(false);
         }
       }
-    };
+    }
 
     void runSync(apkSyncRetryNonce > 0);
     const intervalId = window.setInterval(() => {
