@@ -34,12 +34,16 @@ describe('derivePublicTariffSummary', () => {
     expect(formatPlanDurationLabel(30)).toBe('1 mois');
     expect(formatPlanDurationLabel(60)).toBe('2 mois');
     expect(formatPlanDurationLabel(150)).toBe('5 mois');
-    expect(normalizeOfficialPlans([{ ...INITIAL_PLANS[1], priceFCFA: 2000, durationDays: 45 }])[1]).toMatchObject({
-      id: 'standard', name: 'Standard · 1 mois', priceFCFA: 2500, durationDays: 30,
-    });
+    const stalePlans = INITIAL_PLANS.map((p) => ({ ...p, priceFCFA: 1, durationDays: 99 }));
+    expect(normalizeOfficialPlans(stalePlans).map((p) => [p.id, p.priceFCFA, p.durationDays])).toEqual([
+      ['decouverte', 0, 2],
+      ['standard', 2500, 30],
+      ['premium', 5000, 60],
+      ['business', 10000, 150],
+    ]);
   });
 
-  it('reflects dynamic Admin updates to standard price, trial duration, and daily limit', () => {
+  it('keeps official prices and durations even when stored Admin values are outdated', () => {
     const modified = INITIAL_PLANS.map((p) => {
       if (p.id === 'decouverte') {
         return { ...p, durationDays: 5, maxDailySales: 50 };
@@ -52,10 +56,10 @@ describe('derivePublicTariffSummary', () => {
 
     const summary = derivePublicTariffSummary(modified);
     expect(summary.trialAvailable).toBe(true);
-    expect(summary.trialDays).toBe(5);
+    expect(summary.trialDays).toBe(2);
     expect(summary.trialMaxDailySales).toBe(50);
-    expect(summary.standardPlan?.priceFCFA).toBe(3500);
-    expect(summary.entryPaidPriceFormatted).toContain('500 F CFA');
+    expect(summary.standardPlan?.priceFCFA).toBe(2500);
+    expect(summary.entryPaidPriceFormatted.replace(/\u202f/g, ' ')).toBe('2 500 F CFA');
   });
 
   it('falls back to paid plan when Admin disables dashboardAccess on trial plan', () => {
