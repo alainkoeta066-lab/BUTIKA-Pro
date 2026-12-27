@@ -1142,17 +1142,10 @@ export async function startServer(): Promise<void> {
   // Confirmation post-montage du fallback SPA que /api/admin/verify-admin-role et apiJsonOnlyGuard restent prioritaires
   logApiRouteDiagnostics(app, 'post-fallback');
 
-  if (process.env.NODE_ENV === 'production') {
-    if (!process.env.ADMIN_SESSION_SECRET?.trim()) {
-      console.warn(
-        '[admin-security] WARNING: ADMIN_SESSION_SECRET is not set; using an ephemeral random HMAC key (active admin sessions will be invalidated on restart or across multiple instances).',
-      );
-    }
-    if (!process.env.ADMIN_MASTER_PASSCODE?.trim()) {
-      console.warn(
-        '[admin-security] WARNING: ADMIN_MASTER_PASSCODE is not set; falling back to local file .boutika-admin-security.json (non-shared/ephemeral on multi-instance or stateless hosts).',
-      );
-    }
+  if (process.env.NODE_ENV === 'production' && !process.env.ADMIN_MASTER_PASSCODE?.trim()) {
+    console.info(
+      '[admin-security] ADMIN_MASTER_PASSCODE absent : le hash du Code Maître est conservé dans Firestore Admin, pas dans un fichier local.',
+    );
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
