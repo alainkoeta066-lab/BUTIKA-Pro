@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   isNative: true,
@@ -57,6 +57,7 @@ describe('nativeGoogleAuth — sélection officielle du compte Google', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('window', {});
     mocks.isNative = true;
     mocks.nativeSignIn.mockResolvedValue({
       credential: { idToken: 'mock-id-token', accessToken: 'mock-access-token' },
@@ -64,6 +65,10 @@ describe('nativeGoogleAuth — sélection officielle du compte Google', () => {
     mocks.signInWithCredential.mockResolvedValue({ user: verifiedUser });
     mocks.nativeSignOut.mockResolvedValue(undefined);
     mocks.firebaseSignOut.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('détecte le pont natif Android', () => {
