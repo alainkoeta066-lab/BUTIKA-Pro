@@ -469,9 +469,24 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
         })
       : null;
 
+  // En production, les PIN et le registre APK sont stockés dans Firestore :
+  // PHONE_PIN_STORE_PATH / APK_REGISTRY_PATH ne doivent jamais réintroduire un disque éphémère Cloud Run.
   const merchantPhonePinStore =
     customOptions?.merchantPhonePinStore ??
     (adminFirestore ? createFirestoreMerchantPhonePinStore(adminFirestore) : null);
+  const merchantPinPepper = process.env.MERCHANT_PIN_PEPPER?.trim() ?? '';
+  if (isProductionRuntime && !merchantPhonePinStore) {
+    throw new Error('Démarrage refusé : le stockage Téléphone + PIN doit être disponible dans Firestore en production.');
+  }
+  if (isProductionRuntime && merchantPinPepper.length < 32) {
+    throw new Error('Démarrage refusé : MERCHANT_PIN_PEPPER doit contenir au moins 32 caractères en production.');
+  }
+  if (process.env.PHONE_PIN_STORE_PATH?.trim() && merchantPhonePinStore) {
+    console.info('[phone-pin] PHONE_PIN_STORE_PATH ignoré : Firestore est le stockage durable actif.');
+  }
+  if (process.env.APK_REGISTRY_PATH?.trim() && adminFirestore) {
+    console.info('[apk-registry] APK_REGISTRY_PATH ignoré : Firestore est le stockage durable actif.');
+  }
   const merchantPhonePinHandlers = createMerchantPhonePinHandlers({
     verifyIdToken,
     store: merchantPhonePinStore ?? {
@@ -480,7 +495,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       consumeAttempt: async () => ({ failedAttempts: 0, lockedUntilMs: 0, allowed: false }),
       resetAttempt: async () => undefined,
     },
-    pepper: merchantPhonePinStore ? (process.env.MERCHANT_PIN_PEPPER?.trim() ?? '') : '',
+    pepper: merchantPhonePinStore ? merchantPinPepper : '',
     createCustomToken: customOptions?.createMerchantPhonePinCustomToken ?? (async (uid, claims) => {
       const adminAuth = getFirebaseAdminAuth();
       if (!adminAuth) throw new Error('Firebase Admin Auth indisponible.');
