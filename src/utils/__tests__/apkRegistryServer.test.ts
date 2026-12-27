@@ -57,24 +57,50 @@ async function startTestServer() {
 
   const tokenMap: Record<
     string,
-    { uid: string; email: string; emailVerified: boolean; role?: string }
+    {
+      uid: string;
+      email: string;
+      emailVerified: boolean;
+      role?: string;
+      phoneNumber?: string;
+      signInProvider?: string;
+      pinVerified?: boolean;
+      authMethod?: string;
+    }
   > = {
     'owner-token': {
       uid: 'uid-owner-001',
       email: 'alainkoeta066@gmail.com',
       emailVerified: true,
+      signInProvider: 'google.com',
     },
     'merchant-token': {
       uid: 'uid-merchant-001',
       email: 'merchant@boutika.bf',
       emailVerified: true,
+      signInProvider: 'google.com',
       role: 'merchant',
     },
     'other-merchant-token': {
       uid: 'uid-merchant-002',
       email: 'other@boutika.bf',
       emailVerified: true,
+      signInProvider: 'google.com',
       role: 'merchant',
+    },
+    'phone-otp-only-token': {
+      uid: 'uid-phone-otp-only',
+      emailVerified: false,
+      phoneNumber: '+22670112233',
+      signInProvider: 'phone',
+    },
+    'phone-pin-token': {
+      uid: 'uid-phone-pin',
+      emailVerified: false,
+      phoneNumber: '+22670112233',
+      signInProvider: 'custom',
+      pinVerified: true,
+      authMethod: 'phone_pin',
     },
   };
 
@@ -133,6 +159,36 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     expect(response.status).toBe(401);
     const payload = (await response.json()) as { code?: string };
     expect(payload.code).toBe('AUTH_REQUIRED');
+  });
+
+  it('refuse une session téléphone OTP seule tant que le PIN serveur n’a pas été validé', async () => {
+    const { baseUrl } = await startTestServer();
+    const response = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Firebase-ID-Token': 'phone-otp-only-token' },
+      body: JSON.stringify({ boutiqueId: 'BTK-PHONE-OTP', deviceId: 'DEV-PHONE-OTP' }),
+    });
+    expect(response.status).toBe(401);
+    const payload = (await response.json()) as { code?: string };
+    expect(payload.code).toBe('VERIFIED_AUTH_METHOD_REQUIRED');
+  });
+
+  it('accepte une session téléphone + PIN signée par le serveur', async () => {
+    const { baseUrl } = await startTestServer();
+    const response = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Firebase-ID-Token': 'phone-pin-token' },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-PHONE-PIN',
+        deviceId: 'DEV-PHONE-PIN',
+        ownerPhone: '+22670112233',
+        platform: 'android',
+      }),
+    });
+    expect(response.status).toBe(201);
+    const payload = (await response.json()) as { ok?: boolean; sync?: { status?: string } };
+    expect(payload.ok).toBe(true);
+    expect(payload.sync?.status).toBe('en_attente');
   });
 
   it('enregistre plusieurs boutiques APK, protège les jetons, contrôle les abonnements, suspend/réactive et révoque les appareils', async () => {
