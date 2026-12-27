@@ -74,7 +74,7 @@ export const INITIAL_SUBSCRIPTION: SubscriptionRecord = {
   planId: 'premium',
   status: 'Actif',
   startDate: '2026-11-01',
-  expirationDate: '2026-12-01',
+  expirationDate: '2026-12-31',
   autoRenew: false,
 };
 
@@ -82,7 +82,7 @@ export const INITIAL_SUBSCRIPTION_PAYMENTS: SubscriptionPayment[] = [
   {
     id: 'PAY-BF-9021',
     date: '2026-11-01',
-    planName: 'Formule Premium',
+    planName: 'Standard · 2 mois',
     amountFCFA: 5000,
     provider: 'Orange Money',
     reference: 'OM-261101-88412',
@@ -91,7 +91,7 @@ export const INITIAL_SUBSCRIPTION_PAYMENTS: SubscriptionPayment[] = [
   {
     id: 'PAY-BF-8410',
     date: '2026-10-01',
-    planName: 'Formule Standard',
+    planName: 'Standard · 1 mois',
     amountFCFA: 2500,
     provider: 'Moov Money',
     reference: 'MM-261001-33109',
