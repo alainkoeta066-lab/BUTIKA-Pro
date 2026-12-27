@@ -104,6 +104,7 @@ jobs:
         if: ((github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true) || github.event_name == 'push') && steps.api_config.outputs.configured == 'true'
         env:
           API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           ANDROID_GOOGLE_SERVICES_JSON_B64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_B64 }}
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
         run: |
@@ -112,7 +113,10 @@ jobs:
             echo "::error::VITE_API_BASE_URL doit pointer vers le serveur Cloud Run avant la compilation APK."
             exit 1
           fi
-          FIREBASE_CONFIG_B64="${ANDROID_GOOGLE_SERVICES_JSON_B64:-}"
+          FIREBASE_CONFIG_B64="${GOOGLE_SERVICES_JSON_BASE64:-}"
+          if [ -z "$FIREBASE_CONFIG_B64" ]; then
+            FIREBASE_CONFIG_B64="${ANDROID_GOOGLE_SERVICES_JSON_B64:-}"
+          fi
           if [ -z "$FIREBASE_CONFIG_B64" ]; then
             FIREBASE_CONFIG_B64="${GOOGLE_SERVICES_JSON_B64:-}"
           fi
