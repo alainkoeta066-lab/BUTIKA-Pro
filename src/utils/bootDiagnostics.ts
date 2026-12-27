@@ -41,17 +41,17 @@ export function sanitizeDiagnosticTrace(error: unknown): string {
   if (!raw) return 'Pile d’appel indisponible.';
   return raw
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[CLE_MASQUEE]')
-    .replace(/eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]*/g, '[JETON_MASQUE]')
-    .replace(/Bearer\\s+[0-9A-Za-z._~+/-]+=*/gi, 'Bearer [JETON_MASQUE]')
-    .replace(/([?&](?:token|key|apiKey|idToken|access_token|secret|password|pin)=)[^&\\s"'<>]+/gi, '$1[MASQUE]')
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[EMAIL_MASQUE]')
-    .replace(/(?:\\+?\\d[\\d\\s.-]{6,}\\d)/g, (match) => {
-      const digits = match.replace(/\\D/g, '');
+    .replace(/eyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]*/g, '[JETON_MASQUE]')
+    .replace(/Bearer\s+[0-9A-Za-z._~+/-]+=*/gi, 'Bearer [JETON_MASQUE]')
+    .replace(/([?&](?:token|key|apiKey|idToken|access_token|secret|password|pin)=)[^&\s"'<>]+/gi, '$1[MASQUE]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL_MASQUE]')
+    .replace(/(?:\+?\d[\d\s.-]{6,}\d)/g, (match) => {
+      const digits = match.replace(/\D/g, '');
       return digits.length >= 8 ? '[NUMERO_MASQUE]' : match;
     })
-    .split('\\n')
+    .split('\n')
     .slice(0, 14)
-    .join('\\n')
+    .join('\n')
     .slice(0, 1600);
 }
 
