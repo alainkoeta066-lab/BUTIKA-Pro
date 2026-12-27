@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// Ce test vérifie le pont Google natif, pas la disponibilité du service Firestore.
+// Évite d'initialiser Firebase/Firestore dans l'environnement unitaire Node.
+vi.mock('../../firebase', () => ({ auth: null }));
 import {
   CLOUD_FALLBACK_TO_LOCAL_MSG,
   GOOGLE_CLOUD_UNAVAILABLE_NON_BLOCKING_MSG,
