@@ -468,8 +468,8 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     ? ensurePublicPlatformConfig(adminFirestore).then((result) => {
         if (result === 'created') {
           console.info('[platform-config] platformConfig/public créé depuis les paramètres Admin enregistrés.');
-        } else if (result === 'settings_missing' || result === 'settings_invalid') {
-          console.warn('[platform-config] platformConfig/public reste absent : enregistrez les tarifs et paramètres depuis la Console Admin.');
+        } else if (result === 'created_from_defaults') {
+          console.warn('[platform-config] platformConfig/public créé avec les tarifs intégrés ; enregistrez les tarifs personnalisés depuis la Console Admin.');
         }
         return result;
       })
