@@ -342,22 +342,15 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
         onLoginCloudPhone?.();
         return;
       } catch (cloudErr) {
-        if (existingLocalAccounts.length === 0 || !onLoginLocalPhoneAccount) {
-          setAuthError(cloudErr instanceof Error ? cloudErr.message : 'Connexion téléphone + PIN impossible.');
-          return;
-        }
-      }
-      const res = await onLoginLocalPhoneAccount({
-        phoneRaw,
-        countryDialCode,
-        pin,
-      });
-      if (!res.ok) {
-        setAuthError(res.error);
+        // A failed central authentication must never silently open an autonomous local session.
+        // Legacy local shops remain available only through the explicit restore/migration flows.
+        setAuthError(
+          cloudErr instanceof Error
+            ? cloudErr.message
+            : 'Connexion téléphone + PIN impossible. Vérifiez Internet et réessayez.',
+        );
         return;
       }
-      setPin('');
-      setAuthSuccess('Connexion réussie. Ouverture de votre boutique…');
     });
   };
 
