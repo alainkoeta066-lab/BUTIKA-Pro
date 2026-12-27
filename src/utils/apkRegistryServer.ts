@@ -604,8 +604,20 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
   const handleRegister = async (req: HttpRequestLike, res: HttpResponseLike): Promise<void> => {
     const authUser = await options.authenticateMerchant(req, res);
     if (!authUser) return;
-    if (!authUser.emailVerified && !authUser.phoneNumber) {
-      res.status(401).json({ ok: false, code: 'UNVERIFIED_IDENTITY', error: 'Vérifiez votre adresse e-mail ou votre numéro de téléphone avant de créer une boutique.' });
+    const isVerifiedGoogleIdentity =
+      authUser.emailVerified === true && authUser.signInProvider === 'google.com';
+    const isVerifiedPhonePinIdentity =
+      Boolean(
+        authUser.phoneNumber &&
+        authUser.pinVerified === true &&
+        authUser.authMethod === 'phone_pin',
+      );
+    if (!isVerifiedGoogleIdentity && !isVerifiedPhonePinIdentity) {
+      res.status(401).json({
+        ok: false,
+        code: 'VERIFIED_AUTH_METHOD_REQUIRED',
+        error: 'Une session Google vérifiée ou une session téléphone + PIN validée par le serveur est obligatoire pour enregistrer une boutique.',
+      });
       return;
     }
     const now = nowMs();
