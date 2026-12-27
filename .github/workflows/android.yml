@@ -116,7 +116,7 @@ jobs:
             console.error('VITE_API_BASE_URL ne renvoie pas du JSON : cette adresse ne pointe pas vers le backend BOUTIKA (HTML reçu).');
             process.exit(1);
           }
-          if (health.ok !== true || health.service !== 'BOUTIKA-GESTION API' || health.firebaseConfigLoaded !== true || health.firebaseAdminInitialized !== true) {
+          if (health.ok !== true || health.service !== 'BOUTIKA-GESTION API' || health.firebaseConfigLoaded !== true || health.firebaseAdminInitialized !== true || health.firestoreAdminInitialized !== true) {
             console.error('API centrale répond mais sa configuration Firebase/serveur est incomplète.');
             process.exit(1);
           }
