@@ -70,13 +70,16 @@ describe('ensurePublicPlatformConfig', () => {
     expect(docs.get('platformConfig/public')).toEqual(existing);
   });
 
-  it('ne crée rien si le document settings est absent ou invalide', async () => {
+  it('publie les tarifs intégrés si settings est absent ou invalide', async () => {
     const missing = createFakeFirestore();
-    expect(await ensurePublicPlatformConfig(missing.db)).toBe('settings_missing');
-    expect(missing.docs.has('platformConfig/public')).toBe(false);
+    expect(await ensurePublicPlatformConfig(missing.db)).toBe('created_from_defaults');
+    const missingPublic = missing.docs.get('platformConfig/public');
+    expect(Array.isArray(missingPublic?.plans)).toBe(true);
+    expect((missingPublic?.plans as unknown[]).length).toBeGreaterThan(0);
+    expect(missingPublic?.updatedByUid).toBe('system-bootstrap');
 
     const invalid = createFakeFirestore({ 'platformConfig/settings': { plans: [] } });
-    expect(await ensurePublicPlatformConfig(invalid.db)).toBe('settings_invalid');
-    expect(invalid.docs.has('platformConfig/public')).toBe(false);
+    expect(await ensurePublicPlatformConfig(invalid.db)).toBe('created_from_defaults');
+    expect(Array.isArray(invalid.docs.get('platformConfig/public')?.plans)).toBe(true);
   });
 });
