@@ -37,8 +37,8 @@ jobs:
             echo "::error::Secrets GitHub manquants. Ajoutez ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS et ANDROID_KEY_PASSWORD dans Settings -> Secrets and variables -> Actions."
             exit 1
           fi
-          if [ -z "$API_BASE_URL" ]; then
-            echo "::error::La variable GitHub VITE_API_BASE_URL est obligatoire. Déployez le backend Cloud Run puis renseignez cette URL avant de signer un APK destiné aux boutiques."
+          if [[ "$API_BASE_URL" != https://* ]] || [[ "$API_BASE_URL" == *localhost* ]] || [[ "$API_BASE_URL" == *127.0.0.1* ]] || [[ "$API_BASE_URL" == *0.0.0.0* ]]; then
+            echo "::error::La variable GitHub VITE_API_BASE_URL doit être une URL HTTPS publique du serveur central (aucun localhost/IP locale/HTTP) avant de signer l'APK."
             exit 1
           fi
           if [ ! -f android/app/google-services.json ] && [ "$HAS_GSERVICES_SECRET" != "true" ]; then
