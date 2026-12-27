@@ -455,8 +455,9 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   if (isProductionRuntime && !process.env.ADMIN_SESSION_SECRET?.trim()) {
     throw new Error('ADMIN_SESSION_SECRET doit être configuré en production pour signer les sessions administrateur.');
   }
-  if (isProductionRuntime && !process.env.APK_REGISTRY_TOKEN_SECRET?.trim()) {
-    throw new Error('APK_REGISTRY_TOKEN_SECRET doit être configuré en production pour sécuriser les appareils enrôlés.');
+  const apkRegistryTokenSecret = process.env.APK_REGISTRY_TOKEN_SECRET?.trim() ?? '';
+  if (isProductionRuntime && apkRegistryTokenSecret.length < 32) {
+    throw new Error('Démarrage refusé : APK_REGISTRY_TOKEN_SECRET doit contenir au moins 32 caractères aléatoires en production.');
   }
 
   const firebaseCfg = loadFirebaseAppletConfig();
@@ -583,7 +584,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
         path.resolve(import.meta.dirname, '.boutika-apk-registry.json'),
     tokenSecret:
       registryOverrides.tokenSecret ||
-      process.env.APK_REGISTRY_TOKEN_SECRET?.trim() ||
+      apkRegistryTokenSecret ||
       undefined,
     authenticateOwnerSession: async (req, res) => {
       const ctx = await adminSecurity.authenticateOwnerSession(req, res);
