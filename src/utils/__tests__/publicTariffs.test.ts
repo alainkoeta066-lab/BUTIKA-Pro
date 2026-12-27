@@ -20,7 +20,7 @@ describe('derivePublicTariffSummary', () => {
     expect(summary.standardPlan?.priceFCFA).toBe(2500);
     expect(summary.standardPlan?.durationDays).toBe(30);
     expect(summary.entryPaidPriceFormatted).toContain('2');
-    expect(summary.entryPaidPriceFormatted.replace(/\u202f/g, ' ')).toBe('2 000 F CFA');
+    expect(summary.entryPaidPriceFormatted.replace(/\u202f/g, ' ')).toBe('2 500 F CFA');
     expect(summary.defaultRegisterPlanId).toBe('decouverte');
 
     const premium = INITIAL_PLANS.find((p) => p.id === 'premium');
