@@ -268,7 +268,7 @@ describe('shopTools realistic merchant Q&A (independent seed checks)', () => {
     const sub = answerQuestion("Quel est l'état de mon abonnement ?", snap);
     expect(sub.kind).toBe('answered');
     if (sub.kind === 'answered' && sub.result.ok) {
-      expect(sub.result.text).toContain('Formule Premium');
+      expect(sub.result.text).toContain('Formule Standard · 2 mois');
       expect(sub.result.text).toContain('5 jour(s) restant(s)');
     }
 
