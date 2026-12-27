@@ -23,12 +23,11 @@ service cloud.firestore {
     }
 
     function isVerifiedSignedIn() {
-      // A verified Google/email session or a server-issued Firebase custom token
-      // carrying pinVerified=true may access merchant data. A client cannot set
-      // this claim itself; only the trusted phone-PIN backend issues the token.
+      // Email verification or a server-issued phone-PIN custom token is required.
+      // The membership guards avoid reading absent claims from phone-only tokens.
       return isSignedIn() && (
-        request.auth.token.email_verified == true
-        || request.auth.token.pinVerified == true
+        (('email_verified' in request.auth.token) && request.auth.token.email_verified == true)
+        || (('pinVerified' in request.auth.token) && request.auth.token.pinVerified == true)
       );
     }
 
