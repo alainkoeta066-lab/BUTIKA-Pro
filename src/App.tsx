@@ -3551,6 +3551,23 @@ export default function App() {
       setCloudAuthError('Connectez-vous avec Google ou vérifiez votre numéro par SMS avant de créer votre boutique. La création locale autonome est désactivée.');
       return;
     }
+
+    // Défense en profondeur : ne pas accepter une simple session Firebase non vérifiée.
+    // Google exige un email vérifié ; le parcours téléphone exige le claim émis par le serveur.
+    let hasVerifiedPhonePinSession = false;
+    try {
+      const tokenResult = await authenticatedUser.getIdTokenResult();
+      hasVerifiedPhonePinSession =
+        tokenResult.claims.pinVerified === true &&
+        tokenResult.claims.authMethod === 'phone_pin';
+    } catch {
+      hasVerifiedPhonePinSession = false;
+    }
+    if (!authenticatedUser.emailVerified && !hasVerifiedPhonePinSession) {
+      setCloudAuthError('Votre identité n’est pas encore vérifiée. Terminez la vérification Google ou téléphone + PIN avant de créer la boutique.');
+      return;
+    }
+
     if (authenticatedUser.phoneNumber) {
       const verifiedPhone = authenticatedUser.phoneNumber.replace(/\D/g, '');
       const submittedPhone = params.boutique.phone.replace(/\D/g, '');
