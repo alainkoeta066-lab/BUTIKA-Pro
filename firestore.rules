@@ -69,6 +69,13 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.ownerUid == request.auth.uid;
     }
 
+    function isActiveBoutiqueOwner(boutiqueId) {
+      return isBoutiqueOwner(boutiqueId)
+        && get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.subscriptionStatus == 'Actif'
+        && ('accessStatus' in get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data)
+        && get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.accessStatus in ['ESSAI_ACTIF', 'ABONNEMENT_ACTIF'];
+    }
+
     function boutiqueOwnerUid(boutiqueId) {
       return get(/databases/$(database)/documents/boutiques/$(boutiqueId)).data.ownerUid;
     }
@@ -1086,7 +1093,7 @@ service cloud.firestore {
         allow get: if isValidId(productId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
         allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(productId)
-          && isBoutiqueOwner(boutiqueId)
+          && isActiveBoutiqueOwner(boutiqueId)
           && isValidProduct(incoming())
           && incoming().id == productId
           && incoming().boutiqueId == boutiqueId
@@ -1094,7 +1101,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
         allow update: if isValidId(productId)
           && isValidProduct(incoming())
-          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && (isActiveBoutiqueOwner(boutiqueId) || isAdmin())
           && incoming().id == existing().id
           && incoming().boutiqueId == existing().boutiqueId
           && incoming().ownerUid == existing().ownerUid
@@ -1105,14 +1112,14 @@ service cloud.firestore {
             'costPrice', 'sellingPrice', 'wholesalePrice', 'wholesaleMinQty',
             'quantity', 'alertThreshold', 'updatedAt'
           ]);
-        allow delete: if isValidId(productId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow delete: if isValidId(productId) && (isActiveBoutiqueOwner(boutiqueId) || isAdmin());
       }
 
       match /movements/{movementId} {
         allow get: if isValidId(movementId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
         allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(movementId)
-          && isBoutiqueOwner(boutiqueId)
+          && isActiveBoutiqueOwner(boutiqueId)
           && isValidStockMovement(incoming())
           && incoming().id == movementId
           && incoming().boutiqueId == boutiqueId
@@ -1125,7 +1132,7 @@ service cloud.firestore {
         allow get: if isValidId(saleId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
         allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(saleId)
-          && isBoutiqueOwner(boutiqueId)
+          && isActiveBoutiqueOwner(boutiqueId)
           && isValidSale(incoming())
           && incoming().id == saleId
           && incoming().boutiqueId == boutiqueId
@@ -1134,7 +1141,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
         allow update: if isValidId(saleId)
           && isValidSale(incoming())
-          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && (isActiveBoutiqueOwner(boutiqueId) || isAdmin())
           && (existing().status != 'Annulée' || isAdmin())
           && incoming().id == existing().id
           && incoming().boutiqueId == existing().boutiqueId
@@ -1149,7 +1156,7 @@ service cloud.firestore {
         allow get: if isValidId(orderId) && isBoutiqueOwner(boutiqueId);
         allow list: if isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(orderId)
-          && isBoutiqueOwner(boutiqueId)
+          && isActiveBoutiqueOwner(boutiqueId)
           && isValidOrder(incoming())
           && incoming().id == orderId
           && incoming().boutiqueId == boutiqueId
@@ -1158,7 +1165,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
         allow update: if isValidId(orderId)
           && isValidOrder(incoming())
-          && isBoutiqueOwner(boutiqueId)
+          && isActiveBoutiqueOwner(boutiqueId)
           && !(existing().status in ['Livrée', 'Annulée'])
           && incoming().id == existing().id
           && incoming().boutiqueId == existing().boutiqueId
@@ -1173,7 +1180,7 @@ service cloud.firestore {
         allow get: if isValidId(clientId) && isBoutiqueOwner(boutiqueId);
         allow list: if isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid;
         allow create: if isValidId(clientId)
-          && isBoutiqueOwner(boutiqueId)
+          && isActiveBoutiqueOwner(boutiqueId)
           && isValidClient(incoming())
           && incoming().id == clientId
           && incoming().boutiqueId == boutiqueId
@@ -1198,7 +1205,7 @@ service cloud.firestore {
         allow get: if isValidId(expenseId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
         allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(expenseId)
-          && isBoutiqueOwner(boutiqueId)
+          && isActiveBoutiqueOwner(boutiqueId)
           && isValidExpense(incoming())
           && incoming().id == expenseId
           && incoming().boutiqueId == boutiqueId
@@ -1211,7 +1218,7 @@ service cloud.firestore {
         allow get: if isValidId(memoryId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
         allow list: if isSuperAdmin() || (isVerifiedSignedIn() && resource.data.ownerUid == request.auth.uid);
         allow create: if isValidId(memoryId)
-          && isBoutiqueOwner(boutiqueId)
+          && isActiveBoutiqueOwner(boutiqueId)
           && isValidMemory(incoming())
           && incoming().id == memoryId
           && incoming().boutiqueId == boutiqueId
@@ -1220,7 +1227,7 @@ service cloud.firestore {
           && incoming().updatedAt == request.time;
         allow update: if isValidId(memoryId)
           && isValidMemory(incoming())
-          && (isBoutiqueOwner(boutiqueId) || isAdmin())
+          && (isActiveBoutiqueOwner(boutiqueId) || isAdmin())
           && incoming().id == existing().id
           && incoming().boutiqueId == existing().boutiqueId
           && incoming().ownerUid == existing().ownerUid
@@ -1229,7 +1236,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'content', 'archived', 'updatedAtStr', 'updatedAt'
           ]);
-        allow delete: if isValidId(memoryId) && (isBoutiqueOwner(boutiqueId) || isAdmin());
+        allow delete: if isValidId(memoryId) && (isActiveBoutiqueOwner(boutiqueId) || isAdmin());
       }
 
       match /subscriptionPayments/{paymentId} {
@@ -1710,7 +1717,7 @@ service cloud.firestore {
         && isValidRegisteredDevice(incoming())
         && incoming().deviceId == deviceId
         && incoming().ownerUid == request.auth.uid
-        && isBoutiqueOwner(incoming().boutiqueId)
+        && isActiveBoutiqueOwner(incoming().boutiqueId)
         && incoming().revoked == false
         && !('revokedAt' in incoming())
         && !('revokedReason' in incoming())
@@ -1732,6 +1739,7 @@ service cloud.firestore {
           )
           || (
             existing().ownerUid == request.auth.uid
+            && isActiveBoutiqueOwner(existing().boutiqueId)
             && incoming().revoked == existing().revoked
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'boutiqueName', 'deviceName', 'platform', 'appVersion',
@@ -1793,7 +1801,7 @@ service cloud.firestore {
           && incoming().receiptId == receiptId
           && incoming().commandId == commandId
           && incoming().ownerUid == request.auth.uid
-          && isBoutiqueOwner(incoming().boutiqueId)
+          && isActiveBoutiqueOwner(incoming().boutiqueId)
           && incoming().receiptId == incoming().boutiqueId + '_' + incoming().deviceId
           && incoming().executedAt == request.time;
         allow update, delete: if false;
