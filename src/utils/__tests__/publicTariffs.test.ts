@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INITIAL_PLANS } from '../../data/boutikaSeed';
+import { normalizeOfficialPlans } from '../../data/initialPlans';
 import {
   MAX_PLATFORM_PLANS,
   derivePublicTariffSummary,
@@ -16,7 +17,7 @@ describe('derivePublicTariffSummary', () => {
     expect(summary.trialAvailable).toBe(true);
     expect(summary.trialDays).toBe(2);
     expect(summary.trialMaxDailySales).toBe(100);
-    expect(summary.standardPlan?.priceFCFA).toBe(2000);
+    expect(summary.standardPlan?.priceFCFA).toBe(2500);
     expect(summary.standardPlan?.durationDays).toBe(30);
     expect(summary.entryPaidPriceFormatted).toContain('2');
     expect(summary.entryPaidPriceFormatted.replace(/\u202f/g, ' ')).toBe('2 000 F CFA');
@@ -25,14 +26,17 @@ describe('derivePublicTariffSummary', () => {
     const premium = INITIAL_PLANS.find((p) => p.id === 'premium');
     const business = INITIAL_PLANS.find((p) => p.id === 'business');
     expect(premium?.priceFCFA).toBe(5000);
-    expect(premium?.durationDays).toBe(30);
+    expect(premium?.durationDays).toBe(60);
     expect(business?.priceFCFA).toBe(10000);
-    expect(business?.durationDays).toBe(30);
+    expect(business?.durationDays).toBe(150);
 
     expect(formatPlanDurationLabel(2)).toBe('2 jours');
     expect(formatPlanDurationLabel(30)).toBe('1 mois');
     expect(formatPlanDurationLabel(60)).toBe('2 mois');
     expect(formatPlanDurationLabel(150)).toBe('5 mois');
+    expect(normalizeOfficialPlans([{ ...INITIAL_PLANS[1], priceFCFA: 2000, durationDays: 45 }])[1]).toMatchObject({
+      id: 'standard', name: 'Standard · 1 mois', priceFCFA: 2500, durationDays: 30,
+    });
   });
 
   it('reflects dynamic Admin updates to standard price, trial duration, and daily limit', () => {
