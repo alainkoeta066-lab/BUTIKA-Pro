@@ -1630,14 +1630,17 @@ export async function createCloudBoutique(params: {
   startDate: string;
   expirationDate: string;
   skipDuplicateCheck?: boolean;
+  beforeCommit?: (boutiqueId: string) => Promise<void>;
 }): Promise<string> {
-  const { user, boutiqueInput, plan, provider, startDate, expirationDate, skipDuplicateCheck } =
+  const { user, boutiqueInput, plan, provider, startDate, expirationDate, skipDuplicateCheck, beforeCommit } =
     params;
 
   // Empêche la création d'un doublon vide si ce compte Google possède déjà une boutique Cloud
   if (!skipDuplicateCheck) {
     const existingBoutiqueId = await findExistingMerchantBoutiqueId(user.uid);
     if (existingBoutiqueId) {
+      // Le registre central doit confirmer l'appareil avant toute ouverture ou création de boutique.
+      await beforeCommit?.(existingBoutiqueId);
       return existingBoutiqueId;
     }
   }
@@ -1822,6 +1825,10 @@ export async function createCloudBoutique(params: {
     batch.set(doc(db, 'adminPayments', txId), adminPaymentPayload);
     await batch.commit();
   };
+
+  // Enrôler d'abord la boutique et l'appareil auprès du serveur central.
+  // Les documents Firestore ne sont écrits qu'après confirmation du registre.
+  await beforeCommit?.(boutiqueId);
 
   try {
     await commitAll();
