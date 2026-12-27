@@ -1,4 +1,4 @@
-import { formatFCFA } from '../data/boutikaSeed';
+import { formatFCFA } from './formatFCFA.ts';
 import type { PlanId, SubscriptionPlan } from '../types/boutika';
 
 export const MAX_PLATFORM_PLANS = 10;
