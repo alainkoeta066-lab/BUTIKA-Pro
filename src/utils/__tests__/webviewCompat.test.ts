@@ -1,4 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('firebase/firestore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('firebase/firestore')>();
+  const testDb = { __testFirestore: true };
+  return {
+    ...actual,
+    initializeFirestore: () => testDb,
+    getFirestore: () => testDb,
+  };
+});
 import { parseChromeMajor } from '../webviewCompat';
 
 describe('webviewCompat — parseChromeMajor', () => {
