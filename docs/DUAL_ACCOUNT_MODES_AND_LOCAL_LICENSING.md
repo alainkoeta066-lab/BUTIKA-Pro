@@ -1,72 +1,82 @@
-# BOUTIKA-Pro — dual onboarding and local subscription specification
+# BOUTIKA-Pro — authentification centralisée et fonctionnement hors ligne
 
-Status: implementation contract for branch `feat/local-mode-google-onboarding-2026-12-27`.
+Statut : contrat fonctionnel de référence. Ce document remplace toute interprétation autorisant la création d'une nouvelle boutique autonome, sans identité vérifiée ni registre central.
 
-## Product decision
+## Décision produit non négociable
 
-New merchants choose one of two explicit account modes. The modes must never silently fall back into one another.
+BOUTIKA-Pro propose deux méthodes d'authentification commerçant, mais **un seul processus d'enregistrement central** :
 
-### A. Google / supervised mode
-- Start the native Firebase Google sign-in flow from inside the Android app (Android account chooser / native credential flow); do not open an external browser unless the platform requires a documented fallback.
-- Require a Firebase authenticated user and a verified Google email.
-- Do not create a local account when Google sign-in, Firebase initialization, network access, or server enrollment fails.
-- Create the shop through the central server and wait for confirmed server registration before entering the merchant workspace.
-- Record the Firebase UID, verified email, shop ID, device ID, registration timestamp, and enrollment status in the central registry. Never send passwords, OAuth access tokens, or ID tokens to the Admin Console as profile data. ID tokens may only be sent over TLS to authenticate API requests.
-- The Admin Console supervises this mode.
+1. **Google** : authentification Firebase avec un compte Google dont l'adresse est vérifiée.
+2. **Téléphone + PIN** : vérification initiale du numéro par OTP Firebase, définition du PIN côté serveur, puis émission d'une session Firebase personnalisée portant le claim serveur `pinVerified`.
 
-### B. Local / independent mode
-- Restore the existing isolated local-account capability; do not require Firebase, Google, SMS, or a server for initial local account creation.
-- Use the existing `createLocalPhoneAccount` / isolated-shop database service and the existing local PIN hashing/lockout implementation.
-- Explicitly label the account as local and do not register it in the central shop/device registry.
-- Do not fall back to local mode automatically after a failed Google sign-in.
-- A local account must not receive paid access merely because the user selected a paid plan during registration.
+Aucune nouvelle boutique ne peut être créée comme compte local autonome. Une panne Internet, Firebase, Google, SMS ou du serveur ne doit jamais déclencher de création locale de secours.
 
-## Local subscriptions and activation
+## Parcours d'inscription
 
-Plans:
-- Standard: 2,000 F CFA / 30 days.
-- Premium: 5,000 F CFA / 30 days.
-- Business: 10,000 F CFA / 30 days.
-- Optional discovery trial: 2 days, only if explicitly retained in product configuration.
+Pour les deux méthodes :
 
-For a paid local plan:
-1. Create the local shop in a pending-activation state.
-2. Display the administrator's configured Orange Money contact number and clear instructions to call after payment. Do not hardcode a personal phone number in source code.
-3. The administrator issues a one-time activation code for the exact plan and shop after checking payment.
-4. The app validates a signed, shop-bound, plan-bound, time-bounded licence. The signing private key must never be embedded in the APK; only a public verification key may ship in the app. Never store reusable plan passwords or plaintext master codes in the APK.
-5. Activation lasts 30 days from the validated activation time. Renewal requires a new licence/code.
-6. When the subscription expires, block write/paid operations but preserve read-only access and encrypted export/backup. Never delete merchant data because of expiry.
+1. L'utilisateur s'authentifie avec Google ou téléphone + OTP.
+2. Le téléphone + PIN est validé par le backend ; le PIN n'est jamais enregistré en clair dans l'application.
+3. L'application transmet les données de boutique au service central par HTTPS, avec le jeton Firebase approprié.
+4. Le serveur vérifie l'identité, l'unicité et les droits, puis crée/réutilise de manière idempotente le dossier boutique et l'appareil dans le registre central.
+5. La boutique apparaît dans la Console Admin avec le statut **en attente**.
+6. L'accès commercial n'est ouvert qu'après approbation explicite de l'administrateur et activation valide de l'essai ou de l'abonnement.
 
-The activation design must include replay protection and must reject a code issued for another shop, plan, or validity period. If offline validation cannot securely enforce one-time use, document that limitation and require periodic online redemption or signed licence state.
+Si une étape échoue, l'inscription reste inachevée : aucun compte local autonome, aucune boutique fantôme, aucune auto-activation et aucun doublon au nouvel essai.
 
-## Expiry and updates
-- Local mode stores subscription state and expiry locally and checks it at startup and before every protected write operation.
-- Expired local mode: read-only viewing and export remain available; create/update/delete sales, products, stock, expenses, orders, and other paid operations are blocked with a renewal screen.
-- Local mode does not receive remote admin commands or automatic remote feature updates.
-- Show a non-blocking reminder at a reasonable interval that new features and updates may be available by contacting the administrator.
-- Security updates must not be withheld solely because the account is local.
+## Fonctionnement local après approbation
 
-## Existing-code findings to address
-- `src/services/localMerchantAuth.ts` already contains `createLocalPhoneAccount`, isolated shop persistence, PIN hashing, and login lockout. The registration UI currently does not expose this creation path.
-- `AuthAndBillingFlow.handleRegisterSubmit` currently rejects registration unless Google or Firebase phone authentication has succeeded.
-- `App.tsx.handleCompleteOnboarding` currently rejects any new shop without a Firebase authenticated user. A distinct local creation callback is required; do not weaken the Google/server enrollment guard to make local registration work.
-- The current local account creation service marks the selected subscription as active. This must be changed before wiring it to paid local signup, otherwise paid access would be granted without administrator validation.
-- Current Google error messages show Firebase initialization/auth failure. Diagnose Firebase app initialization, native plugin availability, Android OAuth client configuration, SHA-1/SHA-256 fingerprints, and native account chooser behavior independently of local mode.
+Après l'enregistrement central et l'approbation :
 
-## Required test matrix
+- Les ventes, produits, stocks, dépenses et autres opérations courantes peuvent fonctionner hors ligne selon les règles de synchronisation.
+- Les données locales restent rattachées au même identifiant de boutique, au propriétaire Firebase et à l'appareil enregistré.
+- Les changements effectués hors ligne sont marqués comme non synchronisés jusqu'à leur confirmation par le serveur.
+- La reconnexion synchronise les opérations autorisées ; elle ne crée pas une nouvelle boutique.
+- L'application ne doit jamais présenter une opération locale comme validée par la Console avant l'accusé de réception du serveur.
 
-1. Google sign-in success -> verified Firebase identity -> central enrollment confirmed -> Admin Console registry entry.
-2. Google sign-in cancelled/failed or Firebase unavailable -> visible diagnostic; no local account and no shop created.
-3. Server enrollment unavailable -> no success screen and no duplicate shop; retry is idempotent.
-4. Local signup with no Firebase/network -> isolated local account and shop created; no central registry entry.
-5. Local paid signup -> pending activation; all paid writes remain blocked until a valid licence is redeemed.
-6. Wrong plan, wrong shop, expired, malformed, tampered, and replayed activation licences -> rejected.
-7. Valid Standard/Premium/Business licence -> correct plan and exactly 30-day validity.
-8. Expired local plan -> read-only access and export work; all protected writes are blocked; no data deletion.
-9. Local update reminder appears at configured interval; no remote update or admin supervision is implied.
-10. Existing local login, backup restore, and legacy migration continue to work.
+## PIN et sécurité de session
 
-## Delivery guardrails
-- Work on this feature branch only; do not modify `main`, merge, or deploy Cloud Run as part of this change.
-- Keep Google and local account flows isolated.
-- Do not publish a new APK until CI passes and the two signup paths plus expiry behavior have been tested.
+- Le numéro est vérifié initialement par OTP Firebase.
+- Le PIN doit contenir de 6 à 12 chiffres et être haché côté serveur avec sel aléatoire et secret serveur.
+- Le PIN ne doit apparaître ni dans Firestore, ni dans les journaux, ni dans la Console Admin.
+- Les tentatives sont limitées côté serveur ; le verrouillage ne dépend pas uniquement du téléphone.
+- Le serveur émet un jeton Firebase personnalisé avec le claim `pinVerified` après validation.
+- Les deux méthodes doivent aboutir à une identité Firebase vérifiée et au même contrôle central des boutiques.
+
+## Abonnement, activation et expiration
+
+- Le choix d'une formule pendant l'inscription ne donne aucun droit d'accès.
+- L'essai ou l'abonnement est accordé/validé par l'administrateur ou par le processus de paiement serveur autorisé.
+- Le téléphone ne peut ni changer le statut, ni prolonger la date, ni s'accorder un essai.
+- L'état d'accès et son échéance proviennent du serveur et sont mis en cache localement pour appliquer les droits hors ligne.
+- À expiration ou suspension, les opérations protégées d'écriture sont bloquées. La consultation en lecture seule et l'export chiffré restent disponibles.
+- Aucune donnée commerciale ne doit être supprimée en raison d'une expiration ou d'une suspension.
+
+## Anciennes boutiques locales et migration
+
+Les anciennes boutiques locales déjà présentes sur certains appareils ne constituent pas une méthode d'inscription nouvelle.
+
+- Elles restent accessibles uniquement par les parcours explicites de récupération/restauration ou de migration.
+- Une migration vers le registre central exige une identité Firebase vérifiée, une preuve de propriété et l'approbation serveur.
+- Une erreur de connexion Cloud ne doit jamais ouvrir silencieusement une session locale.
+- Les sauvegardes chiffrées doivent rester exportables et restaurables selon le processus de vérification prévu.
+
+## Critères de recette obligatoires
+
+1. Google réussi -> email vérifié -> enrôlement central confirmé -> boutique et appareil visibles dans la Console Admin.
+2. Google annulé/échoué -> diagnostic visible ; aucune boutique créée localement.
+3. OTP téléphone réussi -> PIN enregistré côté serveur -> session Firebase `pinVerified` -> enrôlement central confirmé.
+4. Échec OTP, PIN, Firebase, réseau ou API -> aucune création locale de secours.
+5. Enrôlement central interrompu -> aucune entrée locale considérée comme boutique enregistrée ; reprise idempotente sans doublon.
+6. Boutique en attente -> toutes les opérations commerciales protégées sont refusées.
+7. Approbation Admin -> accès accordé selon l'état d'abonnement serveur.
+8. Fonctionnement hors ligne après approbation -> opérations locales conservées et synchronisation correctement signalée.
+9. Expiration/suspension -> écritures bloquées, lecture seule et export conservés.
+10. Ancienne boutique locale -> restauration/migration explicite uniquement ; aucune conversion silencieuse en nouveau compte autonome.
+
+## Garde-fous de livraison
+
+- Ne pas modifier directement `main`.
+- Ne pas fusionner ni déployer le backend dans le cadre de cette étape.
+- Ne pas publier d'APK avant CI verte, configuration Firebase réelle vérifiée et recette sur appareil Android.
+- Ne jamais embarquer de secret serveur, de PIN maître ou de clé privée de signature dans l'APK.
