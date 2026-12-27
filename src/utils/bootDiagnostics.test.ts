@@ -37,7 +37,7 @@ describe('diagnostics de démarrage', () => {
 
   it('limite la taille de la pile copiée', () => {
     const error = new Error('failure');
-    error.stack = Array.from({ length: 30 }, (_, index) => \`at frame\${index}\`).join('\n');
+    error.stack = Array.from({ length: 30 }, (_, index) => 'at frame' + index).join('\n');
     expect(sanitizeDiagnosticTrace(error).length).toBeLessThanOrEqual(1600);
     expect(sanitizeDiagnosticTrace(error).split('\n').length).toBeLessThanOrEqual(14);
   });
