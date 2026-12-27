@@ -83,9 +83,13 @@ jobs:
         env:
           API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: |
-          if [[ "$API_BASE_URL" != https://* ]] || [[ "$API_BASE_URL" == *localhost* ]] || [[ "$API_BASE_URL" == *127.0.0.1* ]] || [[ "$API_BASE_URL" == *0.0.0.0* ]] || [[ "$API_BASE_URL" =~ ^https://ais-(dev|pre)-.*\.run\.app/?$ ]]; then
+          if [ -z "$API_BASE_URL" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::VITE_API_BASE_URL absent, invalide ou dirigée vers un hôte AI Studio de prévisualisation : les contrôles Web continueront, mais aucun APK ne sera compilé. Utilisez l'URL du vrai service backend Cloud Run."
+            echo "::warning::VITE_API_BASE_URL absente : les contrôles Web continueront, mais aucun APK ne sera compilé."
+          elif [[ "$API_BASE_URL" != https://* ]] || [[ "$API_BASE_URL" == *localhost* ]] || [[ "$API_BASE_URL" == *127.0.0.1* ]] || [[ "$API_BASE_URL" == *0.0.0.0* ]] || [[ "$API_BASE_URL" =~ ^https://ais-(dev|pre)-.*\.run\.app/?$ ]]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::error::VITE_API_BASE_URL est invalide ou pointe vers un hôte AI Studio de prévisualisation. Configurez l'URL HTTPS du vrai service backend Cloud Run."
+            exit 1
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
