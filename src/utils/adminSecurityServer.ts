@@ -38,7 +38,7 @@ export const DEFAULT_NO_IAM_CAPABILITIES: AdminIamCapabilities = {
   limitations: [
     'Mode sans IAM actif : verifyIdToken(token) vérifie la signature RSA et l’expiration localement sans verifyIdToken(token, true) (vérification de révocation Firebase en temps réel inactive).',
     'Écriture automatique des Custom Claims (platformOwner / role) indisponible sans rôle IAM Firebase Auth Admin.',
-    'Le serveur accède à Firestore via REST avec le Bearer ID Token du propriétaire soumis aux règles firestore.rules (pas d’accès privilège firebase-admin/firestore).',
+    'Le registre APK et le hash du Code Maître utilisent Firebase Admin Firestore lorsque le compte de service Cloud Run est configuré ; les autres opérations admin restent soumises aux contrôles Firebase ID Token et règles Firestore.',
   ],
   requiredIamRolesForFullAdminSdk: [
     'roles/firebaseauth.viewer (vérification révocation temps réel)',
@@ -68,10 +68,15 @@ export interface AdminSecurityEvent {
   detail: string;
 }
 
-interface PersistedPasscodeRecord {
+export interface PersistedPasscodeRecord {
   salt: string;
   hash: string;
   updatedAt: string;
+}
+
+export interface AdminPasscodeStorage {
+  load(): Promise<PersistedPasscodeRecord | null>;
+  save(record: PersistedPasscodeRecord): Promise<void>;
 }
 
 export interface AdminSessionPayload {
@@ -106,6 +111,7 @@ export interface AdminSecurityManagerOptions {
   onSecurityEvent?: (event: AdminSecurityEvent) => void;
   envPasscode?: string;
   sessionSecret?: string;
+  passcodeStorage?: AdminPasscodeStorage;
   stateFilePath?: string;
   sessionTtlMs?: number;
   inactivityTimeoutMs?: number;
@@ -267,8 +273,42 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
   );
   let activeWritablePath = stateFilePath;
   let memoryPasscodeRecord: PersistedPasscodeRecord | null = null;
+  let storagePasscodeRecord: PersistedPasscodeRecord | null = null;
+  let passcodeStorageLoaded = false;
+  let passcodeStorageLoadPromise: Promise<boolean> | null = null;
+
+  const ensurePasscodeStorageLoaded = async (): Promise<boolean> => {
+    if (!options.passcodeStorage || passcodeStorageLoaded) return true;
+    if (passcodeStorageLoadPromise) return passcodeStorageLoadPromise;
+    passcodeStorageLoadPromise = (async () => {
+      try {
+        storagePasscodeRecord = await options.passcodeStorage!.load();
+        if (storagePasscodeRecord) {
+          memoryPasscodeRecord = storagePasscodeRecord;
+        } else {
+          // One-time migration: if an older persistent deployment still has the
+          // local hash file, copy the salted hash to Firestore before relying on it.
+          const legacyRecord = readPersistedRecord();
+          if (legacyRecord) {
+            await options.passcodeStorage!.save(legacyRecord);
+            storagePasscodeRecord = legacyRecord;
+            memoryPasscodeRecord = legacyRecord;
+            console.info('[admin-security] Ancien hash du Code Maître migré vers Firestore.');
+          }
+        }
+        passcodeStorageLoaded = true;
+        return true;
+      } catch (err) {
+        console.error('[admin-security] Lecture du code maître dans Firestore impossible:', err);
+        passcodeStorageLoadPromise = null;
+        return false;
+      }
+    })();
+    return passcodeStorageLoadPromise;
+  };
 
   const readPersistedRecord = (): PersistedPasscodeRecord | null => {
+    if (storagePasscodeRecord) return storagePasscodeRecord;
     const candidates =
       activeWritablePath === stateFilePath ? [stateFilePath, tmpFallbackPath] : [activeWritablePath];
     for (const filePath of candidates) {
@@ -295,7 +335,7 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
     return memoryPasscodeRecord;
   };
 
-  const writePersistedRecord = (passcode: string): PersistedPasscodeRecord => {
+  const writePersistedRecord = async (passcode: string): Promise<PersistedPasscodeRecord> => {
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = hashPasscodeWithSalt(passcode, salt);
     const record: PersistedPasscodeRecord = {
@@ -303,6 +343,14 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
       hash,
       updatedAt: new Date(now()).toISOString(),
     };
+    if (options.passcodeStorage) {
+      await options.passcodeStorage.save(record);
+      memoryPasscodeRecord = record;
+      storagePasscodeRecord = record;
+      passcodeStorageLoaded = true;
+      return record;
+    }
+
     memoryPasscodeRecord = record;
     const serialized = JSON.stringify(record, null, 2);
     try {
@@ -325,11 +373,14 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
 
   const getDiagnostics = (): AdminServerDiagnostics => {
     const runtime = options.getRuntimeDiagnostics?.() ?? {};
-    const passcodeSource: 'env' | 'local-vault' | 'unconfigured' = hasEnvPasscode
-      ? 'env'
-      : readPersistedRecord() !== null
-        ? 'local-vault'
-        : 'unconfigured';
+    const passcodeSource: 'env' | 'local-vault' | 'firestore' | 'unconfigured' =
+      storagePasscodeRecord !== null
+        ? 'firestore'
+        : readPersistedRecord() !== null
+          ? 'local-vault'
+          : hasEnvPasscode
+            ? 'env'
+            : 'unconfigured';
     return {
       firebaseConfigLoaded: runtime.firebaseConfigLoaded ?? true,
       firebaseAdminInitialized: runtime.firebaseAdminInitialized ?? true,
@@ -356,12 +407,10 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
 
   const verifyMasterPasscode = (candidate: string): boolean => {
     if (!candidate || candidate.length < ADMIN_PASSCODE_MIN_LENGTH) return false;
-    if (hasEnvPasscode) {
-      return constantTimeStringEqual(candidate, envPasscodeRaw);
-    }
     const stored = readPersistedRecord();
-    if (!stored) return false;
-    return verifyPasscodeAgainstRecord(candidate, stored);
+    if (stored) return verifyPasscodeAgainstRecord(candidate, stored);
+    if (hasEnvPasscode) return constantTimeStringEqual(candidate, envPasscodeRaw);
+    return false;
   };
 
   const isActiveSessionAlive = (session: ActiveAdminSession | null, currentTime: number): boolean => {
@@ -874,6 +923,15 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
       return;
     }
 
+    if (!(await ensurePasscodeStorageLoaded())) {
+      res.status(503).json({
+        ok: false,
+        code: 'ADMIN_SECURITY_STORAGE_UNAVAILABLE',
+        error: 'Le stockage sécurisé du Code Maître est temporairement indisponible.',
+      });
+      return;
+    }
+
     pruneExpiredActiveSession();
 
     res.status(200).json({
@@ -909,6 +967,14 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
     handleStatus: async (req: HttpRequestLike, res: HttpResponseLike): Promise<void> => {
       const user = await authenticateOwnerFirebase(req, res);
       if (!user) return;
+      if (!(await ensurePasscodeStorageLoaded())) {
+        res.status(503).json({
+          ok: false,
+          code: 'ADMIN_SECURITY_STORAGE_UNAVAILABLE',
+          error: 'Le stockage sécurisé du Code Maître est temporairement indisponible.',
+        });
+        return;
+      }
 
       pruneExpiredActiveSession();
       const adminHeader = getHeaderSingle(req.headers, 'x-admin-session');
@@ -923,7 +989,7 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
         ownerAuthorized: true,
         ownerEmail,
         passcodeConfigured: isPasscodeConfigured(),
-        passcodeSource: hasEnvPasscode ? 'env' : 'local-vault',
+        passcodeSource: getDiagnostics().passcodeSource,
         sessionActive: currentSessionValid,
         anotherSessionActive:
           !currentSessionValid && isActiveSessionAlive(activeSession, now()),
@@ -938,6 +1004,14 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
       await withSessionLock(async () => {
         const user = await authenticateOwnerFirebase(req, res);
         if (!user) return;
+        if (!(await ensurePasscodeStorageLoaded())) {
+          res.status(503).json({
+            ok: false,
+            code: 'ADMIN_SECURITY_STORAGE_UNAVAILABLE',
+            error: 'Le stockage sécurisé du Code Maître est temporairement indisponible.',
+          });
+          return;
+        }
 
         if (hasEnvPasscode || readPersistedRecord() !== null) {
           res.status(409).json({
@@ -969,7 +1043,12 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
           activeSession = null;
         }
 
-        writePersistedRecord(passcode);
+        try {
+          await writePersistedRecord(passcode);
+        } catch {
+          res.status(503).json({ ok: false, code: 'ADMIN_SECURITY_STORAGE_UNAVAILABLE', error: 'Impossible de sauvegarder le Code Maître dans Firestore.' });
+          return;
+        }
         const session = signAdminSession(user);
         pushEvent({
           type: 'PASSCODE_CONFIGURED',
@@ -992,6 +1071,14 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
       await withSessionLock(async () => {
         const user = await authenticateOwnerFirebase(req, res);
         if (!user) return;
+        if (!(await ensurePasscodeStorageLoaded())) {
+          res.status(503).json({
+            ok: false,
+            code: 'ADMIN_SECURITY_STORAGE_UNAVAILABLE',
+            error: 'Le stockage sécurisé du Code Maître est temporairement indisponible.',
+          });
+          return;
+        }
 
         const lock = getLockoutState(user.uid);
         if (lock.locked) {
@@ -1102,6 +1189,14 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
       await withSessionLock(async () => {
         const user = await authenticateOwnerFirebase(req, res);
         if (!user) return;
+        if (!(await ensurePasscodeStorageLoaded())) {
+          res.status(503).json({
+            ok: false,
+            code: 'ADMIN_SECURITY_STORAGE_UNAVAILABLE',
+            error: 'Le stockage sécurisé du Code Maître est temporairement indisponible.',
+          });
+          return;
+        }
 
         const adminHeader = getHeaderSingle(req.headers, 'x-admin-session');
         const sessionCheck = verifyAdminSessionToken(adminHeader, user);
@@ -1156,7 +1251,12 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
           return;
         }
 
-        writePersistedRecord(newPasscode);
+        try {
+          await writePersistedRecord(newPasscode);
+        } catch {
+          res.status(503).json({ ok: false, code: 'ADMIN_SECURITY_STORAGE_UNAVAILABLE', error: 'Impossible de sauvegarder le nouveau Code Maître dans Firestore.' });
+          return;
+        }
         revokedJtis.add(sessionCheck.payload.jti);
         if (activeSession) {
           revokedJtis.add(activeSession.jti);

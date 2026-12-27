@@ -153,6 +153,66 @@ describe('adminSecurityServer', () => {
     expect(eventsAfterLogout.statusCode).toBe(401);
   });
 
+  it('conserve le Code Maître modifié dans un stockage partagé entre redémarrages', async () => {
+    const storedRecord: {
+      current: { salt: string; hash: string; updatedAt: string } | null;
+    } = { current: null };
+    const passcodeStorage = {
+      load: async () => storedRecord.current,
+      save: async (record: { salt: string; hash: string; updatedAt: string }) => {
+        storedRecord.current = record;
+      },
+    };
+    const ownerOptions = {
+      verifyIdToken: async () => ({
+        uid: 'uid-owner-storage',
+        email: 'alainkoeta066@gmail.com',
+        emailVerified: true,
+      }),
+      sessionSecret: 'shared-test-secret',
+      passcodeStorage,
+    };
+
+    const firstManager = createAdminSecurityManager(ownerOptions);
+    const setupRes = createMockRes();
+    await firstManager.handleSetupPasscode(
+      { headers: { authorization: 'Bearer owner-tok' }, body: { passcode: 'CodeInitial#2026' } },
+      setupRes,
+    );
+    expect(setupRes.statusCode).toBe(200);
+    expect(storedRecord.current?.hash).not.toContain('CodeInitial#2026');
+
+    const changeRes = createMockRes();
+    await firstManager.handleChangePasscode(
+      {
+        headers: {
+          authorization: 'Bearer owner-tok',
+          'x-admin-session': String(setupRes.body.token),
+        },
+        body: { currentPasscode: 'CodeInitial#2026', newPasscode: 'CodeModifie#2027' },
+      },
+      changeRes,
+    );
+    expect(changeRes.statusCode).toBe(200);
+    expect(changeRes.body.code).toBe('PASSCODE_CHANGED');
+
+    const restartedManager = createAdminSecurityManager(ownerOptions);
+    const oldCodeRes = createMockRes();
+    await restartedManager.handleVerify(
+      { headers: { authorization: 'Bearer owner-tok' }, body: { passcode: 'CodeInitial#2026' } },
+      oldCodeRes,
+    );
+    expect(oldCodeRes.statusCode).toBe(403);
+
+    const newCodeRes = createMockRes();
+    await restartedManager.handleVerify(
+      { headers: { authorization: 'Bearer owner-tok' }, body: { passcode: 'CodeModifie#2027' } },
+      newCodeRes,
+    );
+    expect(newCodeRes.statusCode).toBe(200);
+    expect(typeof newCodeRes.body.token).toBe('string');
+  });
+
   it('verrouille après 5 codes Maître erronés (anti brute-force)', async () => {
     let clock = 1_700_000_000_000;
     const manager = createAdminSecurityManager({

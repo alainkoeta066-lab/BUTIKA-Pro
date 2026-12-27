@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/firebase/firebase-tools/master/schema/firebase-config.json",
+  "firestore": [
+    {
+      "database": "ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d",
+      "rules": "firestore.rules"
+    }
+  ]
+}

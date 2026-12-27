@@ -56,36 +56,45 @@ function isValidAuthInstance(candidate: unknown, expectedApp: FirebaseApp): cand
 }
 
 function createFirebaseApp(): FirebaseApp {
+  if (!hasValidFirebaseConfig()) {
+    const reason = 'Configuration Firebase absente ou invalide (projectId / apiKey).';
+    firestoreInitError = reason;
+    authInitError = reason;
+    throw new Error(reason);
+  }
+
   try {
     const existing = typeof getApps === 'function' ? getApps() : [];
-    if (existing.length > 0 && isValidFirebaseApp(existing[0])) {
-      return existing[0];
-    }
-    if (!hasValidFirebaseConfig()) {
-      const reason = 'Configuration Firebase absente ou invalide (projectId / apiKey).';
-      firestoreInitError = reason;
-      authInitError = reason;
-      if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-        console.warn('[firebase]', reason);
-      }
-      return {} as FirebaseApp;
-    }
+    const matchingApp = existing.find(
+      (candidate) =>
+        isValidFirebaseApp(candidate) &&
+        candidate.options.projectId === firebaseConfig.projectId &&
+        candidate.options.apiKey === firebaseConfig.apiKey,
+    );
+    if (matchingApp && isValidFirebaseApp(matchingApp)) return matchingApp;
     return initializeApp(firebaseConfig);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     firestoreInitError = reason;
     authInitError = reason;
-    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-      console.warn('[firebase] Initialisation de l’application Firebase impossible :', reason);
-    }
-    return {} as FirebaseApp;
+    console.error('[firebase] Initialisation de l’application Firebase impossible :', reason);
+    throw new Error(`FirebaseApp indisponible : ${reason}`);
   }
 }
 
 const app = createFirebaseApp();
 
 export function isFirestoreServiceAvailable(): boolean {
-  return firestoreInitError === null;
+  if (firestoreInitError !== null) return false;
+  try {
+    // This SDK-level check rejects plain objects, stale service instances and
+    // Firestore objects created by an incompatible SDK copy before any caller uses doc().
+    doc(db, '__boutika_runtime_check__', '__probe__');
+    return true;
+  } catch (err) {
+    firestoreInitError = err instanceof Error ? err.message : String(err);
+    return false;
+  }
 }
 
 export function getFirestoreInitError(): string | null {
@@ -130,8 +139,28 @@ function canUseWebStorage(kind: 'localStorage' | 'sessionStorage'): boolean {
   }
 }
 
+function assertFirestoreInstance(candidate: unknown, databaseId: string): Firestore {
+  try {
+    doc(candidate as Firestore, '__boutika_runtime_check__', '__probe__');
+    return candidate as Firestore;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(`Instance Firestore invalide pour la base "${databaseId}" : ${detail}`);
+  }
+}
+
 function createFirestoreInstance(): Firestore {
-  const databaseId = firebaseConfig.firestoreDatabaseId;
+  if (!isValidFirebaseApp(app)) {
+    const reason = 'FirebaseApp invalide : initialisation Firestore refusée.';
+    firestoreInitError = reason;
+    throw new Error(reason);
+  }
+
+  const configuredDatabaseId =
+    typeof firebaseConfig.firestoreDatabaseId === 'string'
+      ? firebaseConfig.firestoreDatabaseId.trim()
+      : '';
+  const databaseId = configuredDatabaseId || '(default)';
   const hasIdb = canUseIndexedDb();
   const hasBc = canUseBroadcastChannel();
   const isBrowser =
@@ -145,7 +174,7 @@ function createFirestoreInstance(): Firestore {
 
   if (hasIdb && hasBc) {
     try {
-      return initializeFirestore(
+      return assertFirestoreInstance(initializeFirestore(
         app,
         {
           localCache: persistentLocalCache({
@@ -154,52 +183,50 @@ function createFirestoreInstance(): Firestore {
           ...transportSettings,
         },
         databaseId,
-      );
+      ), databaseId);
     } catch {
-      // Poursuit vers la persistance mono-onglet (WebView Android ancienne sans BroadcastChannel)
+      // Repli vers la persistance mono-onglet, notamment pour les anciennes WebView Android.
     }
   }
 
   if (hasIdb) {
     try {
-      return initializeFirestore(
+      return assertFirestoreInstance(initializeFirestore(
         app,
         {
           localCache: persistentLocalCache({}),
           ...transportSettings,
         },
         databaseId,
-      );
+      ), databaseId);
     } catch {
-      // Poursuit vers le cache mémoire
+      // Repli vers le cache mémoire.
     }
   }
 
   try {
-    return initializeFirestore(
+    return assertFirestoreInstance(initializeFirestore(
       app,
       {
         ...transportSettings,
       },
       databaseId,
-    );
-  } catch {
+    ), databaseId);
+  } catch (initializationError) {
     try {
-      return getFirestore(app, databaseId);
-    } catch {
-      try {
-        return getFirestore(app);
-      } catch (fallbackErr) {
-        firestoreInitError =
-          fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
-        if (typeof console !== 'undefined' && typeof console.warn === 'function') {
-          console.warn(
-            '[firebase] Service Firestore indisponible dans cet environnement, bascule en mode dégradé :',
-            firestoreInitError,
-          );
-        }
-        return {} as Firestore;
-      }
+      // Récupère exclusivement la base demandée : jamais de bascule implicite vers (default).
+      return assertFirestoreInstance(getFirestore(app, databaseId), databaseId);
+    } catch (fallbackError) {
+      firestoreInitError =
+        fallbackError instanceof Error
+          ? fallbackError.message
+          : initializationError instanceof Error
+            ? initializationError.message
+            : String(fallbackError);
+      console.error('[firebase] Firestore indisponible :', firestoreInitError);
+      throw new Error(
+        'Firestore indisponible pour la base "' + databaseId + '" : ' + firestoreInitError,
+      );
     }
   }
 }

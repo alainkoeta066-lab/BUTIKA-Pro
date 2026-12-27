@@ -5,6 +5,7 @@ export interface BootDiagnosticPayload {
   title: string;
   explanation: string;
   sanitizedMessage: string;
+  technicalTrace: string;
   environment: string;
   reportText: string;
 }
@@ -33,6 +34,25 @@ export function sanitizeDiagnosticText(raw: unknown): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 320);
+}
+
+export function sanitizeDiagnosticTrace(error: unknown): string {
+  const raw = error instanceof Error && typeof error.stack === 'string' ? error.stack : '';
+  if (!raw) return 'Pile d’appel indisponible.';
+  return raw
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[CLE_MASQUEE]')
+    .replace(/eyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]*/g, '[JETON_MASQUE]')
+    .replace(/Bearer\s+[0-9A-Za-z._~+/-]+=*/gi, 'Bearer [JETON_MASQUE]')
+    .replace(/([?&](?:token|key|apiKey|idToken|access_token|secret|password|pin)=)[^&\s"'<>]+/gi, '$1[MASQUE]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL_MASQUE]')
+    .replace(/(?:\+?\d[\d\s.-]{6,}\d)/g, (match) => {
+      const digits = match.replace(/\D/g, '');
+      return digits.length >= 8 ? '[NUMERO_MASQUE]' : match;
+    })
+    .split('\n')
+    .slice(0, 14)
+    .join('\n')
+    .slice(0, 1600);
 }
 
 export function createDiagnosticId(sanitizedMessage: string): string {
@@ -88,6 +108,7 @@ export function buildBootDiagnosticPayload(
   const sanitizedMessage = sanitizeDiagnosticText(error) || 'Erreur de démarrage inconnue.';
   const diagnosticId = createDiagnosticId(sanitizedMessage);
   const environment = detectEnvironmentLabel();
+  const technicalTrace = sanitizeDiagnosticTrace(error);
   const stage = options?.stage ? sanitizeDiagnosticText(options.stage) : 'render';
   const explanation = formatSimpleFrenchExplanation(sanitizedMessage, options?.isModuleLoadError);
   const reportText = [
@@ -96,6 +117,7 @@ export function buildBootDiagnosticPayload(
     `Étape : ${stage}`,
     `Environnement : ${environment}`,
     `Détail technique : ${sanitizedMessage}`,
+    `Pile d’appel :\n${technicalTrace}`,
   ].join('\n');
 
   return {
@@ -103,6 +125,7 @@ export function buildBootDiagnosticPayload(
     title: 'BOUTIKA AI rencontre un problème de démarrage',
     explanation,
     sanitizedMessage,
+    technicalTrace,
     environment,
     reportText,
   };

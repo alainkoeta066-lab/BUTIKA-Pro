@@ -78,7 +78,7 @@ export function isDeveloperWorkspaceUrl(raw?: string | null): boolean {
 
     if (BLOCKED_DEV_HOSTS.has(host)) return true;
     if (host.endsWith('.aistudio.google.com')) return true;
-    if (/^ais-dev-[a-z0-9.-]+\.run\.app$/i.test(host)) return true;
+    if (/^ais-(dev|pre)-[a-z0-9.-]+\.run\.app$/i.test(host)) return true;
 
     if (host === 'github.com' || host === 'www.github.com') {
       // Autorise uniquement les liens publics de release / téléchargement APK sur GitHub

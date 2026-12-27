@@ -622,7 +622,7 @@ export interface AdminServerDiagnostics {
   activeSessionEnforced: boolean;
   inactivityTimeoutMinutes: number;
   maxSessionMinutes: number;
-  passcodeSource: 'env' | 'local-vault' | 'unconfigured';
+  passcodeSource: 'env' | 'local-vault' | 'firestore' | 'unconfigured';
   lastCheckedAt: string;
 }
 

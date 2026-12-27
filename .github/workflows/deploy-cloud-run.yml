@@ -1,0 +1,154 @@
+name: Deploy backend to Cloud Run
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_deploy:
+        description: "Tape yes pour autoriser le déploiement"
+        required: true
+        default: "no"
+        type: choice
+        options:
+          - "no"
+          - "yes"
+
+permissions:
+  contents: read
+  id-token: write
+  actions: write
+
+concurrency:
+  group: boutika-cloud-run-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm_deploy == 'yes' && github.ref == 'refs/heads/fix/firestore-startup-guard-2026-12-27' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Authenticate to Google Cloud using Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Setup gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Validate deployment configuration
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          CLOUD_RUN_REGION: ${{ vars.CLOUD_RUN_REGION }}
+          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
+          ADMIN_OWNER_EMAIL: ${{ vars.ADMIN_OWNER_EMAIL }}
+          ADMIN_OWNER_UID: ${{ vars.ADMIN_OWNER_UID }}
+        run: |
+          set -euo pipefail
+          for name in GCP_PROJECT_ID CLOUD_RUN_REGION CLOUD_RUN_SERVICE CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT ADMIN_OWNER_EMAIL; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::GitHub Actions variable $name is missing."
+              exit 1
+            fi
+          done
+          if [ -z "${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}" ] || [ -z "${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}" ]; then
+            echo "::error::Configure GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT."
+            exit 1
+          fi
+          FIREBASE_PROJECT_ID="$(node -e "const c=require('./firebase-applet-config.json'); process.stdout.write(String(c.projectId || ''))")"
+          if [ "$FIREBASE_PROJECT_ID" != "$GCP_PROJECT_ID" ]; then
+            echo "::error::Projet Firebase ($FIREBASE_PROJECT_ID) différent de GCP_PROJECT_ID ($GCP_PROJECT_ID). Déploiement refusé pour éviter d'écrire les règles dans un autre projet."
+            exit 1
+          fi
+
+      - name: Déployer les règles Firestore de la base BOUTIKA
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          npx --yes firebase-tools@latest deploy \
+            --only firestore:ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d \
+            --project "$GCP_PROJECT_ID" \
+            --non-interactive
+
+      - name: Deploy API and web assets to Cloud Run
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          CLOUD_RUN_REGION: ${{ vars.CLOUD_RUN_REGION }}
+          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
+          ADMIN_OWNER_EMAIL: ${{ vars.ADMIN_OWNER_EMAIL }}
+          ADMIN_OWNER_UID: ${{ vars.ADMIN_OWNER_UID }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ENV_VARS="NODE_ENV=production,ADMIN_OWNER_EMAIL=${ADMIN_OWNER_EMAIL}"
+          if [ -n "${ADMIN_OWNER_UID:-}" ]; then
+            ENV_VARS="${ENV_VARS},ADMIN_OWNER_UID=${ADMIN_OWNER_UID}"
+          fi
+
+          gcloud run deploy "${CLOUD_RUN_SERVICE}" \
+            --source . \
+            --project "${GCP_PROJECT_ID}" \
+            --region "${CLOUD_RUN_REGION}" \
+            --service-account "${CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT}" \
+            --allow-unauthenticated \
+            --max-instances 1 \
+            --memory 1Gi \
+            --cpu 1 \
+            --timeout 300 \
+            --update-env-vars "${ENV_VARS}" \
+            --update-secrets "ADMIN_SESSION_SECRET=ADMIN_SESSION_SECRET:latest,APK_REGISTRY_TOKEN_SECRET=APK_REGISTRY_TOKEN_SECRET:latest,GEMINI_API_KEY=GEMINI_API_KEY:latest,MERCHANT_PIN_PEPPER=MERCHANT_PIN_PEPPER:latest" \
+            --remove-env-vars ADMIN_MASTER_PASSCODE
+
+          SERVICE_URL="$(gcloud run services describe "${CLOUD_RUN_SERVICE}" --project "${GCP_PROJECT_ID}" --region "${CLOUD_RUN_REGION}" --format='value(status.url)')"
+          echo "Cloud Run service URL: ${SERVICE_URL}"
+          curl --fail --silent --show-error --retry 10 --retry-delay 5 --retry-all-errors --max-time 20 "${SERVICE_URL}/api/health" -o "$RUNNER_TEMP/boutika-cloud-run-health.json"
+          node - "$RUNNER_TEMP/boutika-cloud-run-health.json" <<'NODE'
+          const fs = require('node:fs');
+          const health = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const requiredModes = ['firestore'];
+          if (
+            health.ok !== true ||
+            health.service !== 'BOUTIKA-GESTION API' ||
+            health.firebaseConfigLoaded !== true ||
+            health.firebaseAdminInitialized !== true ||
+            health.firestoreAdminInitialized !== true ||
+            !requiredModes.includes(health.storeMode) ||
+            health.apkRegistryStoreMode !== 'firestore' ||
+            health.phonePinStoreMode !== 'firestore' ||
+            health.adminSecurityStoreMode !== 'firestore' ||
+            !['created', 'already_exists', 'created_from_defaults'].includes(health.platformConfigPublic)
+          ) {
+            console.error('Cloud Run est déployé mais les trois stockages Firestore ou platformConfig/public ne sont pas confirmés.');
+            console.error(JSON.stringify({
+              storeMode: health.storeMode,
+              apkRegistryStoreMode: health.apkRegistryStoreMode,
+              phonePinStoreMode: health.phonePinStoreMode,
+              adminSecurityStoreMode: health.adminSecurityStoreMode,
+              platformConfigPublic: health.platformConfigPublic,
+            }));
+            process.exit(1);
+          }
+          console.log('Cloud Run confirmé : registre APK, Téléphone + PIN, sécurité Admin et platformConfig/public sont persistants dans Firestore.');
+          NODE
+          gh variable set VITE_API_BASE_URL --body "${SERVICE_URL}" --repo "${GITHUB_REPOSITORY}"
+          echo "GitHub Actions variable VITE_API_BASE_URL updated to the verified Cloud Run backend URL."

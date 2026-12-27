@@ -1,6 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../firebase', () => ({
+  app: null,
+  auth: null,
+  db: null,
+  isFirestoreServiceAvailable: () => false,
+  getFirestoreInitError: () => 'Firestore disabled in isolated unit test',
+  isAuthServiceAvailable: () => false,
+  getAuthInitError: () => 'Auth disabled in isolated unit test',
+}));
 import {
   ALLOWED_REMOTE_COMMAND_TYPES,
   buildCommandReceiptId,
