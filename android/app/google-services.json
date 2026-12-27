@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "933004437311-k76kspk9git7qa6b66pshn2rqj7aq4pl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.boutika",
+            "certificate_hash": "acfa916374fd2240507e092e5615930b5e7cba4d"
+          }
+        },
+        {
           "client_id": "933004437311-rit0l0q8cfjnehojicc6p14fluvovfd8.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
