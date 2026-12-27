@@ -90,6 +90,24 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Vérifier que l'API centrale est réellement joignable
+        if: steps.api_config.outputs.configured == 'true'
+        env:
+          API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          HEALTH_URL="${API_BASE_URL%/}/api/health"
+          curl --fail --silent --show-error --retry 8 --retry-delay 5 --retry-all-errors --max-time 20 "$HEALTH_URL" -o "$RUNNER_TEMP/boutika-api-health.json"
+          node - "$RUNNER_TEMP/boutika-api-health.json" <<'NODE'
+          const fs = require('node:fs');
+          const health = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          if (health.ok !== true || health.service !== 'BOUTIKA-GESTION API' || health.firebaseConfigLoaded !== true || health.firebaseAdminInitialized !== true) {
+            console.error('API centrale répond mais sa configuration Firebase/serveur est incomplète.');
+            process.exit(1);
+          }
+          console.log('API centrale joignable ; Firebase Web et Firebase Admin sont initialisés.');
+          NODE
+
       - name: Construire le bundle web et vérifier les ressources
         env:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
