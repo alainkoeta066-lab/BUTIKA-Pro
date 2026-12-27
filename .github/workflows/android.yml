@@ -82,14 +82,16 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
+          # Gradle génère le keystore Debug lors de la première résolution de la variante.
+          ./gradlew signingReport > "$RUNNER_TEMP/boutika-signing-report.txt" 2>&1
           DEBUG_KEYSTORE="$(find "$HOME" -type f -name debug.keystore -print -quit)"
           if [ -z "$DEBUG_KEYSTORE" ]; then
-            echo "::warning::Keystore Debug non trouvé ; empreinte non vérifiée."
-            exit 0
+            echo "::error::Keystore Debug absent après ./gradlew signingReport ; impossible de valider Google Sign-In."
+            exit 1
           fi
-          if ! keytool -list -v -keystore "$DEBUG_KEYSTORE" -alias AndroidDebugKey -storepass android -keypass android > "$RUNNER_TEMP/boutika-debug-key.txt" 2>&1; then
-            echo "::warning::Impossible de lire le keystore Debug ; empreinte non vérifiée."
-            exit 0
+          if ! keytool -list -v -keystore "$DEBUG_KEYSTORE" -storepass android -keypass android > "$RUNNER_TEMP/boutika-debug-key.txt" 2>&1; then
+            echo "::error::Impossible de lire le keystore Debug généré par Gradle."
+            exit 1
           fi
           node - "$RUNNER_TEMP/boutika-debug-key.txt" "$GITHUB_STEP_SUMMARY" <<'NODE'
           const fs = require('node:fs');
