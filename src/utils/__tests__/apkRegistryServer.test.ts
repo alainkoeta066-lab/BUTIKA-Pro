@@ -59,7 +59,7 @@ async function startTestServer() {
     string,
     {
       uid: string;
-      email: string;
+      email?: string;
       emailVerified: boolean;
       role?: string;
       phoneNumber?: string;
