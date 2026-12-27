@@ -407,6 +407,10 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
+      // Keep Firebase modular packages on one component registry. The lockfile
+      // currently contains two @firebase/app versions (0.16.2 and 0.16.7);
+      // without deduplication Firestore may register on a different app instance.
+      dedupe: ['firebase', '@firebase/app', '@firebase/auth', '@firebase/firestore', '@firebase/component'],
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
       },
