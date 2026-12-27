@@ -21,7 +21,7 @@ describe('diagnostics de démarrage', () => {
     const error = new Error('failure');
     error.stack = [
       'Error: failure',
-      '    at call (https://example.test/?apiKey=AIzaSyD12345678901234567890)',
+      '    at call (AIzaSyD12345678901234567890 https://example.test/?apiKey=hiddenQueryValue)',
       '    at user (alain@example.com +226 70123456)',
     ].join('\n');
 
