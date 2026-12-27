@@ -54,3 +54,18 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
+
+      - name: Vérifier la présence de l'APK Debug
+        shell: bash
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH" || { echo "::error::APK Debug absent ou vide : $APK_PATH"; exit 1; }
+          ls -lh "$APK_PATH"
+
+      - name: Publier l'APK Debug comme artefact téléchargeable
+        uses: actions/upload-artifact@v6
+        with:
+          name: BOUTIKA-Pro-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -46,6 +46,8 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import {
   auth,
   db,
+  isFirestoreServiceAvailable,
+  onFirestoreServiceAvailable,
   handleFirestoreError,
   OperationType,
   SUPER_ADMIN_EMAIL,
@@ -966,6 +968,25 @@ export interface AdminCloudState {
   platformSettings: AiPlatformSettings | null;
 }
 
+function waitForFirestoreRecovery(
+  retrySubscription: () => Unsubscribe,
+  onUnavailable: () => void,
+): Unsubscribe {
+  let cancelled = false;
+  let innerUnsubscribe: Unsubscribe | null = null;
+  let stopWaiting: Unsubscribe = () => {};
+  stopWaiting = onFirestoreServiceAvailable(() => {
+    stopWaiting();
+    if (!cancelled) innerUnsubscribe = retrySubscription();
+  });
+  onUnavailable();
+  return () => {
+    cancelled = true;
+    stopWaiting();
+    innerUnsubscribe?.();
+  };
+}
+
 export function subscribeMerchantCloudData(
   ownerUid: string,
   onUpdate: (state: MerchantCloudState) => void,
@@ -984,6 +1005,16 @@ export function subscribeMerchantCloudData(
     expenses: [],
     memories: [],
   };
+  if (!isFirestoreServiceAvailable()) {
+    return waitForFirestoreRecovery(
+      () => subscribeMerchantCloudData(ownerUid, onUpdate),
+      () => {
+        current.loading = false;
+        current.error = 'Synchronisation Cloud indisponible : Firestore n’est pas initialisé. Nouvelle tentative automatique en cours ; les données locales restent accessibles.';
+        onUpdate({ ...current });
+      },
+    );
+  }
   const RECOVERY_DELAYS_MS = [800, 1800, 3200];
   let subUnsubs: Unsubscribe[] = [];
   let unsubBoutique: Unsubscribe | null = null;
@@ -1321,6 +1352,16 @@ export function subscribeAdminCloudData(onUpdate: (state: AdminCloudState) => vo
     plans: null,
     platformSettings: null,
   };
+  if (!isFirestoreServiceAvailable()) {
+    return waitForFirestoreRecovery(
+      () => subscribeAdminCloudData(onUpdate),
+      () => {
+        current.loading = false;
+        current.error = 'Console Cloud indisponible : Firestore n’est pas initialisé. Nouvelle tentative automatique en cours.';
+        onUpdate({ ...current });
+      },
+    );
+  }
   const RECOVERY_DELAYS_MS = [800, 1800, 3200];
   const errorsBySource: Record<string, string> = {};
   let activeUnsubs: Unsubscribe[] = [];
@@ -1852,6 +1893,9 @@ export async function markCloudBoutiqueExpired(boutiqueId: string): Promise<void
 export function subscribeAppRelease(
   onUpdate: (release: AppReleaseInfo | null) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    return waitForFirestoreRecovery(() => subscribeAppRelease(onUpdate), () => onUpdate(null));
+  }
   return onSnapshot(
     doc(db, 'appReleases', 'latest'),
     (snap) => {
@@ -1887,6 +1931,12 @@ export function subscribePublicPlatformConfig(
     paymentOperators?: PublicPaymentConfig | null;
   }) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    return waitForFirestoreRecovery(
+      () => subscribePublicPlatformConfig(onUpdate),
+      () => onUpdate({ plans: null, platformSettings: null, release: null, paymentOperators: null }),
+    );
+  }
   let publicLoaded = false;
 
   const unsubPublic = onSnapshot(
@@ -3124,6 +3174,15 @@ export function subscribeAdminSupportThreads(
   onUpdate: (threads: SupportThreadSummary[]) => void,
   onError?: (err: unknown) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    return waitForFirestoreRecovery(
+      () => subscribeAdminSupportThreads(onUpdate, onError),
+      () => {
+        onUpdate([]);
+        onError?.(new Error('Firestore indisponible. Nouvelle tentative automatique en cours.'));
+      },
+    );
+  }
   return onSnapshot(
     query(collection(db, 'supportThreads'), orderBy('updatedAt', 'desc'), limit(120)),
     (snap) => {
@@ -3144,6 +3203,12 @@ export function subscribeMerchantSupportThread(
   if (!cleanId) {
     onUpdate(null);
     return () => {};
+  }
+  if (!isFirestoreServiceAvailable()) {
+    return waitForFirestoreRecovery(
+      () => subscribeMerchantSupportThread(cleanId, onUpdate),
+      () => onUpdate(null),
+    );
   }
   return onSnapshot(
     doc(db, 'supportThreads', cleanId),
@@ -3171,6 +3236,15 @@ export function subscribeBoutiqueSupportMessages(params: {
   if (!cleanBoutiqueId) {
     params.onUpdate([]);
     return () => {};
+  }
+  if (!isFirestoreServiceAvailable()) {
+    return waitForFirestoreRecovery(
+      () => subscribeBoutiqueSupportMessages(params),
+      () => {
+        params.onUpdate([]);
+        params.onError?.(new Error('Firestore indisponible. Nouvelle tentative automatique en cours.'));
+      },
+    );
   }
 
   const colRef = collection(db, `boutiques/${cleanBoutiqueId}/supportMessages`);
@@ -3397,6 +3471,9 @@ function parsePaymentSettingsDoc(raw: DocumentData): PaymentSettingsRecord {
 export function subscribePublicPaymentConfig(
   onUpdate: (config: PublicPaymentConfig | null) => void,
 ): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    return waitForFirestoreRecovery(() => subscribePublicPaymentConfig(onUpdate), () => onUpdate(null));
+  }
   return onSnapshot(
     doc(db, 'paymentSettings', 'public'),
     (snap) => {
@@ -3426,6 +3503,16 @@ export function subscribeAdminPaymentSettings(params: {
   onHistory: (entries: PaymentSettingsHistoryEntry[]) => void;
   onError?: (err: unknown) => void;
 }): Unsubscribe {
+  if (!isFirestoreServiceAvailable()) {
+    return waitForFirestoreRecovery(
+      () => subscribeAdminPaymentSettings(params),
+      () => {
+        params.onSettings(createEmptyPaymentSettings());
+        params.onHistory([]);
+        params.onError?.(new Error('Firestore indisponible. Nouvelle tentative automatique en cours.'));
+      },
+    );
+  }
   const unsubCurrent = onSnapshot(
     doc(db, 'paymentSettings', 'current'),
     (snap) => {

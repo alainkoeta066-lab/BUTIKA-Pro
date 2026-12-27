@@ -131,6 +131,7 @@ function canUseWebStorage(kind: 'localStorage' | 'sessionStorage'): boolean {
 }
 
 function createFirestoreInstance(): Firestore {
+  if (isValidFirebaseApp(app)) firestoreInitError = null;
   const databaseId = firebaseConfig.firestoreDatabaseId;
   const hasIdb = canUseIndexedDb();
   const hasBc = canUseBroadcastChannel();
@@ -307,7 +308,91 @@ function createAuthInstance(): Auth | null {
   return null;
 }
 
-export const db = createFirestoreInstance();
+export let db: Firestore = createFirestoreInstance();
+
+type FirestoreReadyListener = () => void;
+const firestoreReadyListeners = new Set<FirestoreReadyListener>();
+let firestoreRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
+let firestoreRecoveryDelayMs = 2000;
+const FIRESTORE_RECOVERY_MAX_DELAY_MS = 120000;
+
+function notifyFirestoreReady(): void {
+  for (const listener of [...firestoreReadyListeners]) {
+    try {
+      listener();
+    } catch (error) {
+      console.warn('[firebase] Impossible de relancer un écouteur Cloud :', error);
+    }
+  }
+}
+
+export function onFirestoreServiceAvailable(listener: FirestoreReadyListener): () => void {
+  firestoreReadyListeners.add(listener);
+  if (isFirestoreServiceAvailable()) {
+    listener();
+  }
+  return () => firestoreReadyListeners.delete(listener);
+}
+
+async function attemptFirestoreRecovery(): Promise<void> {
+  firestoreRecoveryTimer = null;
+  if (isFirestoreServiceAvailable()) return;
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    scheduleFirestoreRecovery();
+    return;
+  }
+
+  if (!isValidFirebaseApp(app)) {
+    scheduleFirestoreRecovery();
+    return;
+  }
+
+  try {
+    const recovered = createFirestoreInstance();
+    if (!firestoreInitError && recovered && typeof recovered === 'object') {
+      db = recovered;
+      firestoreRecoveryDelayMs = 2000;
+      console.info('[firebase] Firestore rétabli ; reprise des abonnements Cloud.');
+      notifyFirestoreReady();
+      return;
+    }
+  } catch (error) {
+    firestoreInitError = error instanceof Error ? error.message : String(error);
+  }
+
+  scheduleFirestoreRecovery();
+}
+
+function scheduleFirestoreRecovery(): void {
+  if (firestoreRecoveryTimer || isFirestoreServiceAvailable()) return;
+  const delay = firestoreRecoveryDelayMs;
+  firestoreRecoveryDelayMs = Math.min(firestoreRecoveryDelayMs * 2, FIRESTORE_RECOVERY_MAX_DELAY_MS);
+  firestoreRecoveryTimer = setTimeout(() => {
+    void attemptFirestoreRecovery();
+  }, delay);
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => {
+    if (!isFirestoreServiceAvailable()) {
+      if (firestoreRecoveryTimer) clearTimeout(firestoreRecoveryTimer);
+      firestoreRecoveryTimer = null;
+      void attemptFirestoreRecovery();
+    }
+  });
+  window.addEventListener('pageshow', () => {
+    if (!isFirestoreServiceAvailable()) void attemptFirestoreRecovery();
+  });
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !isFirestoreServiceAvailable()) {
+      void attemptFirestoreRecovery();
+    }
+  });
+}
+if (!isFirestoreServiceAvailable()) scheduleFirestoreRecovery();
 export const auth: Auth | null = createAuthInstance();
 
 export enum OperationType {
