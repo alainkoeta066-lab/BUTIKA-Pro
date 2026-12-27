@@ -1,4 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../firebase', () => ({
+  app: null,
+  auth: null,
+  db: null,
+  isFirestoreServiceAvailable: () => false,
+  getFirestoreInitError: () => 'Firestore disabled in isolated unit test',
+  isAuthServiceAvailable: () => false,
+  getAuthInitError: () => 'Auth disabled in isolated unit test',
+}));
 import { INITIAL_PLANS } from '../../data/boutikaSeed';
 import {
   computeProgressiveLockoutMs,
