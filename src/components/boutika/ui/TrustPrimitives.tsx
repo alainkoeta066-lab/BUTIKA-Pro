@@ -166,8 +166,8 @@ export const TrustSyncBanner: React.FC<TrustSyncBannerProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           <AlertTriangle className="w-4 h-4 shrink-0" style={{ color: '#C34242' }} />
           <span>
-            <strong style={{ color: '#C34242' }}>Stockage local saturé :</strong> exportez une
-            sauvegarde de secours pour protéger vos données récentes.
+            <strong style={{ color: '#C34242' }}>Stockage durable indisponible :</strong> les données
+            récentes peuvent ne pas survivre à la fermeture de l’application. Exportez une sauvegarde maintenant.
           </span>
         </div>
         {onOpenSettings && (

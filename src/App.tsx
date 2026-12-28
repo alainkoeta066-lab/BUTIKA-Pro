@@ -177,6 +177,7 @@ import {
   migrateLegacyLocalShopIfNeeded,
   readSyncLocalSession,
   saveIsolatedShop,
+  isLocalShopStorageUsingMemoryFallback,
   setActiveLocalSession,
   updateShopBackupTimestamp,
   type PersistedIsolatedShop,
@@ -2296,7 +2297,9 @@ export default function App() {
           unsupportedQuestions: unsupportedQuestions.slice(0, 30),
         } satisfies PersistedLocalState);
 
-        setStorageWarning(!idbOk && !localStorageOk);
+        // The in-memory fallback is volatile even when the compact localStorage copy succeeds.
+        // Warn explicitly so the merchant exports a backup instead of assuming durable storage.
+        setStorageWarning(isLocalShopStorageUsingMemoryFallback() || (!idbOk && !localStorageOk));
       })();
     }, 500);
 
