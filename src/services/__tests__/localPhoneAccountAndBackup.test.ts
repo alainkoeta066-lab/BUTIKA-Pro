@@ -195,13 +195,49 @@ function makeRichShopBundle(shop: PersistedIsolatedShop): FullEncryptedShopBundl
   };
 }
 
-describe('BOUTIKA-GESTION — 13 scénarios comptes téléphone, stockage local isolé et sauvegarde chiffrée', () => {
+describe('BOUTIKA-GESTION — 14 scénarios comptes téléphone, stockage local isolé et sauvegarde chiffrée', () => {
   it('signale le repli mémoire volatil lorsque IndexedDB est indisponible', async () => {
     vi.stubGlobal('indexedDB', undefined);
     setLocalShopDbDriver(null);
 
     expect(isLocalShopStorageUsingMemoryFallback()).toBe(false);
     await getLocalShopDbDriver().listShops();
+    expect(isLocalShopStorageUsingMemoryFallback()).toBe(true);
+  });
+
+  it('bascule vers la mémoire si une transaction IndexedDB est annulée', async () => {
+    const fakeTransaction: any = {
+      objectStore: () => ({
+        getAll: () => {
+          const request: any = {};
+          queueMicrotask(() => {
+            request.result = [];
+            request.onsuccess?.(new Event('success'));
+            fakeTransaction.onerror?.(new Event('error'));
+            fakeTransaction.onabort?.(new Event('abort'));
+          });
+          return request;
+        },
+      }),
+    };
+    const fakeDatabase: any = {
+      objectStoreNames: { contains: () => true },
+      transaction: vi.fn(() => fakeTransaction),
+    };
+    vi.stubGlobal('indexedDB', {
+      open: vi.fn(() => {
+        const request: any = {};
+        queueMicrotask(() => {
+          request.result = fakeDatabase;
+          request.onsuccess?.(new Event('success'));
+        });
+        return request;
+      }),
+    });
+    setLocalShopDbDriver(null);
+
+    await getLocalShopDbDriver().listShops();
+
     expect(isLocalShopStorageUsingMemoryFallback()).toBe(true);
   });
 
