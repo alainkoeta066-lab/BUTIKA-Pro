@@ -188,18 +188,39 @@ function createIndexedDbDriver(fallback: LocalShopDbDriver): LocalShopDbDriver {
       return { usedIdb: false };
     }
     return new Promise((resolve) => {
-      try {
-        const tx = db.transaction(storeName, mode);
-        const store = tx.objectStore(storeName);
-        const req = run(store);
-        req.onsuccess = () => resolve({ usedIdb: true, value: req.result });
-        req.onerror = () => {
-          markMemoryFallback();
-          resolve({ usedIdb: false });
-        };
-      } catch {
+      let settled = false;
+      let requestValue: T;
+      let requestSucceeded = false;
+
+      const useFallback = () => {
+        if (settled) return;
+        settled = true;
         markMemoryFallback();
         resolve({ usedIdb: false });
+      };
+
+      try {
+        const tx = db.transaction(storeName, mode);
+        tx.oncomplete = () => {
+          if (settled) return;
+          if (!requestSucceeded) {
+            useFallback();
+            return;
+          }
+          settled = true;
+          resolve({ usedIdb: true, value: requestValue });
+        };
+        tx.onerror = () => markMemoryFallback();
+        tx.onabort = useFallback;
+
+        const req = run(tx.objectStore(storeName));
+        req.onsuccess = () => {
+          requestValue = req.result;
+          requestSucceeded = true;
+        };
+        req.onerror = () => markMemoryFallback();
+      } catch {
+        useFallback();
       }
     });
   };
