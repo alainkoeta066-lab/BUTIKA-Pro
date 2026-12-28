@@ -195,7 +195,7 @@ function makeRichShopBundle(shop: PersistedIsolatedShop): FullEncryptedShopBundl
   };
 }
 
-describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local isolé et sauvegarde chiffrée', () => {
+describe('BOUTIKA-GESTION — 13 scénarios comptes téléphone, stockage local isolé et sauvegarde chiffrée', () => {
   it('signale le repli mémoire volatil lorsque IndexedDB est indisponible', async () => {
     vi.stubGlobal('indexedDB', undefined);
     setLocalShopDbDriver(null);
