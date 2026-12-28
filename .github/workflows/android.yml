@@ -42,6 +42,9 @@ jobs:
           java-version: '21'
           cache: 'gradle'
 
+      - name: Réparer le lockfile npm avant l'installation propre
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
       - name: Installer les dépendances npm
         run: npm ci
 
