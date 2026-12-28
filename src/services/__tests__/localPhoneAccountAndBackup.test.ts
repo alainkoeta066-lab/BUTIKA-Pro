@@ -139,6 +139,8 @@ import {
 import {
   createMemoryLocalDbDriver,
   getActiveLocalSession,
+  getLocalShopDbDriver,
+  isLocalShopStorageUsingMemoryFallback,
   loadIsolatedShop,
   migrateLegacyLocalShopIfNeeded,
   saveIsolatedShop,
@@ -194,6 +196,15 @@ function makeRichShopBundle(shop: PersistedIsolatedShop): FullEncryptedShopBundl
 }
 
 describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local isolé et sauvegarde chiffrée', () => {
+  it('signale le repli mémoire volatil lorsque IndexedDB est indisponible', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    setLocalShopDbDriver(null);
+
+    expect(isLocalShopStorageUsingMemoryFallback()).toBe(false);
+    await getLocalShopDbDriver().listShops();
+    expect(isLocalShopStorageUsingMemoryFallback()).toBe(true);
+  });
+
   let driver: LocalShopDbDriver;
   let mockLocalStorage: Storage;
   const activeServers: http.Server[] = [];
