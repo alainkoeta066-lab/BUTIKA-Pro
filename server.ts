@@ -305,6 +305,10 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     maxRequests: 8,
     windowMs: 60 * 1000,
   });
+  const merchantAuthIpRateLimiter = createUidRateLimiter({
+    maxRequests: 30,
+    windowMs: 60 * 1000,
+  });
 
   let revocationCheckOperational = false;
   let revocationCheckSupported: boolean | null = null;
@@ -876,6 +880,18 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   // Double vérification de l'identité marchande : le client ne peut pas déclarer lui-même son UID ou son rôle.
   app.post('/api/auth/verify-merchant', async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
+    const ipKey = req.ip || req.socket.remoteAddress || 'unknown';
+    const ipRate = merchantAuthIpRateLimiter.consume(ipKey);
+    if (!ipRate.allowed) {
+      res.status(429).json({
+        ok: false,
+        code: 'AUTH_RATE_LIMITED',
+        retryAfterSeconds: ipRate.retryAfterSeconds,
+        error: 'Trop de tentatives depuis cette connexion. Patientez avant de réessayer.',
+      });
+      return;
+    }
+
     const authorization = req.headers.authorization;
     const tokenMatch = typeof authorization === 'string'
       ? authorization.match(/^Bearer\s+(.+)$/i)
@@ -906,7 +922,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       ? req.body as Record<string, unknown>
       : {};
     const expectedUid = typeof body.expectedUid === 'string' ? body.expectedUid.trim() : '';
-    if (!verifiedUser.uid || (expectedUid && expectedUid !== verifiedUser.uid)) {
+    if (!expectedUid || !verifiedUser.uid || expectedUid !== verifiedUser.uid) {
       res.status(403).json({
         ok: false,
         code: 'IDENTITY_MISMATCH',
