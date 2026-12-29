@@ -15,6 +15,7 @@ import { Capacitor } from '@capacitor/core';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { auth, testConnection } from './firebase';
+import { verifyFirebaseTokenWithCentralServer } from './services/emailPasswordAuth';
 import {
   type AdminCloudState,
   approveCloudAdminPayment,
@@ -1388,6 +1389,19 @@ export default function App() {
           return;
         }
 
+        const isPasswordProvider =
+          Array.isArray(user.providerData) &&
+          user.providerData.some((provider) => provider?.providerId === 'password');
+        if (isPasswordProvider) {
+          setMerchantCloud({
+            ...emptyMerchantCloudState(),
+            loading: false,
+            error:
+              'Votre compte e-mail est créé. Vérifiez le lien reçu par e-mail pour activer la synchronisation Cloud complète.',
+          });
+          return;
+        }
+
         void user
           .getIdTokenResult()
           .then((tokenResult) => {
@@ -1400,7 +1414,7 @@ export default function App() {
               ...emptyMerchantCloudState(),
               loading: false,
               error:
-                'Votre identité n’est pas encore vérifiée. Utilisez un compte Google vérifié ou validez votre numéro par SMS.',
+                'Votre identité n’est pas encore vérifiée. Utilisez Google ou votre adresse e-mail et mot de passe.',
             });
           })
           .catch(() => {
@@ -2436,10 +2450,10 @@ export default function App() {
     };
   }, [activeBoutique, activeSubscription]);
 
-  // Synchronisation automatique des boutiques APK locales vers le registre serveur central
-  // (visibilité temps réel dans la Console Admin, validation d'abonnement, suspension/révocation non destructive).
+  // Synchronisation automatique de TOUTES les boutiques authentifiées Firebase (Google, E-mail, Téléphone + PIN)
+  // vers le registre serveur central (visibilité temps réel dans la Console Admin, commandes à distance, révocation d'appareil).
   useEffect(() => {
-    if (!localDbReady || isCloudMerchantActive || surface !== 'merchant') {
+    if (!localDbReady || !firebaseUser || surface !== 'merchant') {
       return;
     }
     const boutiqueId = activeBoutique.id;
@@ -2505,7 +2519,7 @@ export default function App() {
           setApkEnforcement(null);
         }
 
-        if (sync.subscription.authoritative) {
+        if (sync.subscription.authoritative && !isCloudMerchantActive) {
           setSubscription((prev) => {
             const nextPlanId = plans.some((p) => p.id === sync.subscription.planId)
               ? (sync.subscription.planId as PlanId)
@@ -2576,6 +2590,7 @@ export default function App() {
     };
   }, [
     localDbReady,
+    firebaseUser,
     isCloudMerchantActive,
     surface,
     activeBoutique.id,
@@ -3578,11 +3593,32 @@ export default function App() {
   }, []);
 
   const handleMerchantFirebaseAuthenticated = useCallback(
-    async (user: User, _phoneE164?: string) => {
+    async (user: User, contextOrPhone?: string) => {
       setCloudAuthError(null);
       setCloudFallbackNotice(null);
       setFirebaseUser(user);
       setAuthReady(true);
+
+      const isPasswordProvider =
+        Array.isArray(user.providerData) &&
+        user.providerData.some((provider) => provider?.providerId === 'password');
+
+      if (!user.emailVerified && !user.phoneNumber && isPasswordProvider) {
+        setMerchantCloud({
+          ...emptyMerchantCloudState(),
+          loading: false,
+          error: null,
+        });
+        if (contextOrPhone === 'login') {
+          setAuthMode('login');
+          setSurface('onboarding');
+          return;
+        }
+        setAuthMode('register');
+        setSurface('onboarding');
+        return;
+      }
+
       startMerchantCloudSubscription(user.uid);
 
       try {
@@ -3606,13 +3642,41 @@ export default function App() {
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
     boutique: BoutiqueProfile;
     verifiedUser?: User;
-    authMethod?: 'google' | 'phone';
+    authMethod?: 'google' | 'email' | 'phone';
   }) => {
     const activeUser = params.verifiedUser ?? firebaseUser ?? auth?.currentUser ?? null;
     if (!activeUser) {
       throw new Error(
-        'Vérification Firebase requise : connectez-vous avec Google ou vérifiez votre numéro par SMS + PIN avant de créer votre boutique.',
+        'Vérification Firebase requise : connectez-vous avec Google ou avec votre adresse e-mail et mot de passe avant de créer votre boutique.',
       );
+    }
+
+    // 1. Double validation obligatoire du Firebase ID Token par le serveur central avant toute création
+    const idToken =
+      typeof activeUser.getIdToken === 'function' ? await activeUser.getIdToken(true) : '';
+    const isGoogleSignup =
+      params.authMethod === 'google' ||
+      (!params.authMethod &&
+        Array.isArray(activeUser.providerData) &&
+        activeUser.providerData.some((p) => p?.providerId === 'google.com'));
+    const serverCheck = await verifyFirebaseTokenWithCentralServer({
+      idToken,
+      expectedUid: activeUser.uid,
+      ...(isGoogleSignup
+        ? {
+            expectedProvider: 'google.com' as const,
+            expectedEmail: activeUser.email || undefined,
+            requireEmailVerified: true,
+          }
+        : params.authMethod === 'email'
+          ? {
+              expectedProvider: 'password' as const,
+              expectedEmail: activeUser.email || undefined,
+            }
+          : {}),
+    });
+    if (serverCheck.ok === false) {
+      throw new Error(serverCheck.error);
     }
 
     const plan = plans.find((p) => p.id === params.planId) || plans[1] || plans[0];
@@ -3624,48 +3688,101 @@ export default function App() {
     setCloudAuthError(null);
     setCloudFallbackNotice(null);
 
-    const createdBoutiqueId = await createCloudBoutique({
-      user: activeUser,
-      boutiqueInput: {
-        ownerUid: activeUser.uid,
-        name: params.boutique.name,
-        logoPreset: params.boutique.logoPreset,
-        ownerName: params.boutique.ownerName,
-        phone: params.boutique.phone,
-        city: params.boutique.city,
-        address: params.boutique.address || params.boutique.city,
-        openingHours: params.boutique.openingHours || '08h00 - 20h00',
-        category: params.boutique.category || 'Commerce général',
-        acceptedPayments:
-          params.boutique.acceptedPayments && params.boutique.acceptedPayments.length > 0
-            ? params.boutique.acceptedPayments
-            : ['Espèces', 'Orange Money', 'Moov Money', 'Crédit client'],
-        currency: params.boutique.currency || 'F CFA',
-        accountMode: 'google',
+    let finalBoutiqueId = params.boutique.id;
+    const canWriteFirestoreDirectly =
+      activeUser.emailVerified === true || Boolean(activeUser.phoneNumber);
+
+    if (canWriteFirestoreDirectly) {
+      finalBoutiqueId = await createCloudBoutique({
+        user: activeUser,
+        boutiqueInput: {
+          ownerUid: activeUser.uid,
+          name: params.boutique.name,
+          logoPreset: params.boutique.logoPreset,
+          ownerName: params.boutique.ownerName,
+          phone: params.boutique.phone,
+          city: params.boutique.city,
+          address: params.boutique.address || params.boutique.city,
+          openingHours: params.boutique.openingHours || '08h00 - 20h00',
+          category: params.boutique.category || 'Commerce général',
+          acceptedPayments:
+            params.boutique.acceptedPayments && params.boutique.acceptedPayments.length > 0
+              ? params.boutique.acceptedPayments
+              : ['Espèces', 'Orange Money', 'Moov Money', 'Crédit client'],
+          currency: params.boutique.currency || 'F CFA',
+          accountMode: 'google',
+          createdAt: start,
+        },
+        plan,
+        provider: params.provider,
+        startDate: start,
+        expirationDate: exp,
+      });
+    }
+
+    // 2. Enregistrement central obligatoire du compte, de l'appareil et de la boutique
+    const centralSync = await syncLocalShopWithServer({
+      boutique: {
+        ...params.boutique,
+        id: finalBoutiqueId,
         createdAt: start,
       },
-      plan,
-      provider: params.provider,
-      startDate: start,
-      expirationDate: exp,
+      subscription: {
+        planId: plan.id,
+        status: 'En attente de paiement',
+        startDate: start,
+        expirationDate: exp,
+        autoRenew: false,
+      },
     });
+    if (centralSync.ok === false) {
+      throw new Error(
+        centralSync.error ||
+          'Enregistrement auprès du serveur central impossible. Votre boutique n’a pas été confirmée.',
+      );
+    }
+    if (centralSync.sync.boutiqueId !== finalBoutiqueId) {
+      throw new Error(
+        'Incohérence détectée lors de la confirmation serveur de la boutique. Réessayez.',
+      );
+    }
 
     setFirebaseUser(activeUser);
-    startMerchantCloudSubscription(activeUser.uid);
+    if (canWriteFirestoreDirectly) {
+      startMerchantCloudSubscription(activeUser.uid);
+    }
 
-    // Enregistrement complémentaire non bloquant dans le registre central des appareils / événements
+    const methodLabel =
+      params.authMethod === 'email'
+        ? 'E-mail / Mot de passe'
+        : params.authMethod === 'phone'
+          ? 'Téléphone + PIN'
+          : 'Google';
+
+    // Journalisation complémentaire non bloquante
     void postPlatformEvent({
-      boutiqueId: createdBoutiqueId,
+      boutiqueId: finalBoutiqueId,
       boutiqueName: params.boutique.name,
       type: 'shop_created',
       severity: 'info',
-      message: `Nouvelle boutique enregistrée (${params.authMethod === 'phone' ? 'Téléphone + PIN' : 'Google'})`,
+      message: `Nouvelle boutique enregistrée (${methodLabel})`,
     }).catch(() => {});
 
     clearPendingGoogleAuthDraft();
-    initPendingPostSignupGoal(createdBoutiqueId);
-    enterMerchantSurface('cloud');
-    setMerchantSection('dashboard');
+    initPendingPostSignupGoal(finalBoutiqueId);
+    if (canWriteFirestoreDirectly) {
+      enterMerchantSurface('cloud');
+      setMerchantSection('dashboard');
+    } else {
+      setBoutique((prev) => ({
+        ...prev,
+        ...params.boutique,
+        id: finalBoutiqueId,
+        createdAt: start,
+      }));
+      enterMerchantSurface('local', true);
+      setMerchantSection('dashboard');
+    }
   };
 
   const handleUpdateBoutique = (next: BoutiqueProfile) => {
@@ -5306,8 +5423,24 @@ export default function App() {
             initialPlanId={authPlanId}
             plans={plans}
             initialBoutique={boutique}
-            cloudUserEmail={firebaseUser?.emailVerified ? (firebaseUser.email ?? null) : null}
-            cloudUserName={firebaseUser?.emailVerified ? (firebaseUser.displayName ?? null) : null}
+            cloudUserEmail={
+              firebaseUser?.email &&
+              (firebaseUser.emailVerified ||
+                firebaseUser.providerData?.some((p) => p?.providerId === 'password'))
+                ? firebaseUser.email
+                : null
+            }
+            cloudUserEmailVerified={Boolean(firebaseUser?.emailVerified)}
+            cloudUserAuthMethod={
+              firebaseUser?.providerData?.some((p) => p?.providerId === 'google.com')
+                ? 'google'
+                : firebaseUser?.providerData?.some((p) => p?.providerId === 'password')
+                  ? 'email'
+                  : firebaseUser?.phoneNumber
+                    ? 'phone'
+                    : null
+            }
+            cloudUserName={firebaseUser?.displayName ?? null}
             cloudUserPhone={firebaseUser?.phoneNumber ?? null}
             hasCloudBoutique={Boolean(merchantCloud.boutique)}
             cloudBoutiqueLoading={firebaseUser !== null && merchantCloud.loading}
@@ -5316,6 +5449,7 @@ export default function App() {
             cloudAuthBusy={cloudAuthBusy}
             onBackToPublic={exitToPublicSurface}
             onGoogleAuthenticated={handleMerchantFirebaseAuthenticated}
+            onEmailAuthenticated={handleMerchantFirebaseAuthenticated}
             onPhonePinAuthenticated={handleMerchantFirebaseAuthenticated}
             onCompleteOnboarding={handleCompleteOnboarding}
             onLoginExisting={() => enterMerchantSurface('local')}

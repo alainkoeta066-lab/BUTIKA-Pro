@@ -16,6 +16,20 @@ import { normalizePhoneWithCountry } from '../utils/phoneCountry';
 export const MIN_MERCHANT_PIN_LENGTH = 6;
 export const MAX_MERCHANT_PIN_LENGTH = 12;
 
+/**
+ * Drapeau de préparation Firebase Phone Authentication (SMS).
+ * Doit rester à `false` tant que le fournisseur Téléphone n'est pas activé et configuré
+ * dans Firebase Console (plan Blaze + SHA-1/SHA-256 + domaines autorisés).
+ */
+export const PHONE_SMS_AUTH_ENABLED = false;
+
+export const PHONE_SMS_COMING_SOON_MESSAGE =
+  'La vérification par numéro de téléphone (SMS) sera bientôt disponible. Utilisez Google ou votre adresse e-mail et mot de passe pour le moment.';
+
+export function isPhoneSmsAuthEnabled(): boolean {
+  return PHONE_SMS_AUTH_ENABLED;
+}
+
 export function validateMerchantPin(
   pin: string,
 ): { valid: true; pin: string } | { valid: false; error: string } {
@@ -165,6 +179,9 @@ export async function requestMerchantPhoneOtp(params: {
   recaptchaContainerId?: string;
   resendCode?: boolean;
 }): Promise<{ ok: true; data: MerchantPhoneOtpResult } | { ok: false; error: string }> {
+  if (!isPhoneSmsAuthEnabled()) {
+    return { ok: false, error: PHONE_SMS_COMING_SOON_MESSAGE };
+  }
   const phoneCheck = normalizePhoneWithCountry(params.phoneRaw, params.countryDialCode ?? '+226');
   if (phoneCheck.ok === false) {
     return { ok: false, error: phoneCheck.error };

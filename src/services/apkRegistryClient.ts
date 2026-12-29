@@ -57,6 +57,8 @@ export interface ApkShopAdminView {
   shopName: string;
   ownerName: string;
   ownerPhoneMasked: string;
+  ownerEmailMasked?: string;
+  authProvider?: 'google' | 'email' | 'phone_pin';
   ownerPhotoDataUrl?: string;
   city: string;
   category: string;

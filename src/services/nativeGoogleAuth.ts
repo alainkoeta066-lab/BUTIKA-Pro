@@ -121,10 +121,17 @@ export async function signInWithNativeGoogle(loginHint?: string): Promise<Native
       throw mapNativeGoogleError(err);
     }
 
-    if (userCredential.user.emailVerified !== true) {
+    const hasGoogleProvider =
+      !Array.isArray(userCredential.user.providerData) ||
+      userCredential.user.providerData.length === 0 ||
+      userCredential.user.providerData.some((p) => p?.providerId === 'google.com');
+    const cleanEmail =
+      typeof userCredential.user.email === 'string' ? userCredential.user.email.trim() : '';
+
+    if (userCredential.user.emailVerified !== true || !cleanEmail.includes('@') || !hasGoogleProvider) {
       await signOut(auth).catch(() => {});
       throw Object.assign(
-        new Error('Votre adresse Google n’est pas vérifiée. Utilisez un compte Google vérifié.'),
+        new Error('Votre compte Google n’a pas pu être vérifié (adresse e-mail vérifiée Google requise).'),
         { code: 'auth/unverified-email' },
       );
     }
@@ -132,7 +139,7 @@ export async function signInWithNativeGoogle(loginHint?: string): Promise<Native
     return {
       user: userCredential.user,
       uid: userCredential.user.uid,
-      email: userCredential.user.email,
+      email: cleanEmail,
       emailVerified: true,
       displayName: userCredential.user.displayName,
       photoUrl: userCredential.user.photoURL,
@@ -148,10 +155,17 @@ export async function signInWithNativeGoogle(loginHint?: string): Promise<Native
     ? await signInWithPopup(auth, provider, browserPopupRedirectResolver)
     : await signInWithPopup(auth, provider);
 
-  if (userCredential.user.emailVerified !== true) {
+  const hasGoogleProvider =
+    !Array.isArray(userCredential.user.providerData) ||
+    userCredential.user.providerData.length === 0 ||
+    userCredential.user.providerData.some((p) => p?.providerId === 'google.com');
+  const cleanEmail =
+    typeof userCredential.user.email === 'string' ? userCredential.user.email.trim() : '';
+
+  if (userCredential.user.emailVerified !== true || !cleanEmail.includes('@') || !hasGoogleProvider) {
     await signOut(auth).catch(() => {});
     throw Object.assign(
-      new Error('Votre adresse Google n’est pas vérifiée. Utilisez un compte Google vérifié.'),
+      new Error('Votre compte Google n’a pas pu être vérifié (adresse e-mail vérifiée Google requise).'),
       { code: 'auth/unverified-email' },
     );
   }
@@ -159,7 +173,7 @@ export async function signInWithNativeGoogle(loginHint?: string): Promise<Native
   return {
     user: userCredential.user,
     uid: userCredential.user.uid,
-    email: userCredential.user.email,
+    email: cleanEmail,
     emailVerified: true,
     displayName: userCredential.user.displayName,
     photoUrl: userCredential.user.photoURL,

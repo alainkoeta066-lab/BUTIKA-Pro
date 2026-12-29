@@ -256,8 +256,7 @@ export async function consumeGoogleRedirectResult(
 }
 
 /**
- * Désactivé pour les commerçants : les boutiques utilisent exclusivement
- * l'authentification locale Numéro de téléphone + Code PIN personnel.
+ * Authentification Google Firebase pour les commerçants (Web popup ou Android Credential Manager).
  */
 export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
   const res = await signInWithNativeGoogle(emailHint);
@@ -438,17 +437,41 @@ export function formatAuthErrorFr(error: unknown): string {
   ) {
     return 'Erreur de configuration OAuth Firebase : vérifiez le domaine autorisé et l’URI de redirection https://strong-gearbox-c3bk6.firebaseapp.com/__/auth/handler dans Google Cloud / Firebase Console.';
   }
+  if (code.includes('email-already-in-use')) {
+    return 'Un compte existe déjà avec cette adresse e-mail. Connectez-vous ou réinitialisez votre mot de passe.';
+  }
+  if (code.includes('invalid-email')) {
+    return 'Adresse e-mail invalide. Vérifiez le format (ex. nom@exemple.com).';
+  }
+  if (code.includes('wrong-password')) {
+    return 'Mot de passe incorrect. Vérifiez votre saisie ou utilisez « Mot de passe oublié ».';
+  }
+  if (code.includes('user-not-found')) {
+    return 'Aucun compte trouvé avec cette adresse e-mail. Créez un compte pour commencer.';
+  }
+  if (code.includes('weak-password')) {
+    return 'Mot de passe trop court. Choisissez au moins 6 caractères.';
+  }
+  if (code.includes('missing-password')) {
+    return 'Veuillez saisir votre mot de passe.';
+  }
+  if (code.includes('password-mismatch')) {
+    return 'Les deux mots de passe ne correspondent pas.';
+  }
+  if (code.includes('too-many-requests')) {
+    return 'Trop de tentatives récentes. Patientez quelques minutes avant de réessayer.';
+  }
   if (code.includes('operation-not-allowed')) {
-    return 'La connexion Google n’est pas encore activée dans Firebase Console → Authentication → Méthode de connexion.';
+    return 'Cette méthode de connexion n’est pas encore activée dans Firebase Console → Authentication → Méthodes de connexion.';
   }
   if (code.includes('invalid-credential')) {
-    return 'Les informations d’authentification Google sont invalides ou expirées. Recommencez la connexion avec votre compte Google.';
+    return 'Identifiants invalides ou expirés (e-mail, mot de passe ou session Google). Vérifiez vos informations puis réessayez.';
   }
   if (code.includes('account-exists-with-different-credential')) {
     return 'Un compte existe déjà avec cette adresse e-mail via une autre méthode de connexion. Utilisez le même mode de connexion que lors de votre inscription.';
   }
   if (code.includes('user-disabled')) {
-    return 'Ce compte Google est désactivé dans Firebase Authentication.';
+    return 'Ce compte est désactivé dans Firebase Authentication. Contactez le support BOUTIKA-Pro.';
   }
   if (code.includes('resource-exhausted') || lowerMessage.includes('quota')) {
     return 'Le service Cloud est temporairement saturé. Patientez une minute puis réessayez.';
@@ -464,9 +487,9 @@ export function formatAuthErrorFr(error: unknown): string {
     rawMessage.includes('Missing or insufficient permissions') ||
     lowerMessage.includes('permission-denied')
   ) {
-    return 'Permissions Firestore insuffisantes pour accéder à votre boutique Cloud. Vérifiez que votre adresse Google est bien vérifiée, déconnectez-vous puis reconnectez-vous.';
+    return 'Permissions Firestore insuffisantes pour accéder à votre boutique Cloud. Vérifiez que votre adresse e-mail est bien vérifiée, déconnectez-vous puis reconnectez-vous.';
   }
-  return rawMessage || 'Impossible de finaliser la connexion Google.';
+  return rawMessage || 'Impossible de finaliser l’authentification.';
 }
 
 function sanitizeId(raw: string, fallback: string): string {

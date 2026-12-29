@@ -11,6 +11,7 @@ import {
   FileKey2,
   Info,
   Lock,
+  Mail,
   MessageSquare,
   Phone,
   RefreshCw,
@@ -18,7 +19,6 @@ import {
   Store,
   Upload,
   UserPlus,
-  X,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
 import {
@@ -55,12 +55,19 @@ import {
 import { LOCAL_MODE_BACKUP_REMINDER } from '../../services/nativeGoogleAuth';
 import { signInWithGoogleCloud, formatAuthErrorFr } from '../../services/boutikaCloud';
 import {
+  MIN_EMAIL_PASSWORD_LENGTH,
+  requestPasswordResetCloud,
+  resendVerificationEmailCloud,
+  signInWithEmailPasswordCloud,
+  signUpWithEmailPasswordCloud,
+  verifyFirebaseTokenWithCentralServer,
+} from '../../services/emailPasswordAuth';
+import {
   clearMerchantRecaptcha,
-  confirmMerchantPhoneOtpAndSetPin,
-  loginMerchantWithPhonePin,
+  isPhoneSmsAuthEnabled,
   MAX_MERCHANT_PIN_LENGTH,
   MIN_MERCHANT_PIN_LENGTH,
-  requestMerchantPhoneOtp,
+  PHONE_SMS_COMING_SOON_MESSAGE,
   validateMerchantPin,
 } from '../../services/merchantPhoneAuth';
 import { formatPlanDurationLabel } from '../../utils/publicTariffs';
@@ -74,10 +81,11 @@ export {
 };
 
 interface VerifiedIdentityState {
-  method: 'google' | 'phone';
+  method: 'google' | 'email' | 'phone';
   user: User;
   uid: string;
   label: string;
+  emailVerified?: boolean;
   phoneE164?: string;
 }
 
@@ -88,6 +96,8 @@ interface Props {
   plans: SubscriptionPlan[];
   initialBoutique: BoutiqueProfile;
   cloudUserEmail?: string | null;
+  cloudUserEmailVerified?: boolean;
+  cloudUserAuthMethod?: 'google' | 'email' | 'phone' | null;
   cloudUserName?: string | null;
   cloudUserPhone?: string | null;
   hasCloudBoutique?: boolean;
@@ -96,14 +106,15 @@ interface Props {
   onRetryCloudLookup?: () => void;
   cloudAuthBusy?: boolean;
   onBackToPublic: () => void;
-  onGoogleAuthenticated?: (user: User) => void | Promise<void>;
+  onGoogleAuthenticated?: (user: User, context?: string) => void | Promise<void>;
+  onEmailAuthenticated?: (user: User, context?: string) => void | Promise<void>;
   onPhonePinAuthenticated?: (user: User, phoneE164: string) => void | Promise<void>;
   onCompleteOnboarding: (params: {
     planId: PlanId;
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA';
     boutique: BoutiqueProfile;
     verifiedUser?: User;
-    authMethod?: 'google' | 'phone';
+    authMethod?: 'google' | 'email' | 'phone';
   }) => void | Promise<void>;
   onLoginExisting: () => void;
   existingLocalAccounts?: LocalPhoneAccountSummary[];
@@ -159,6 +170,8 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   plans,
   initialBoutique,
   cloudUserEmail,
+  cloudUserEmailVerified = false,
+  cloudUserAuthMethod = null,
   cloudUserName,
   cloudUserPhone,
   hasCloudBoutique,
@@ -168,11 +181,8 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   cloudAuthBusy = false,
   onBackToPublic,
   onGoogleAuthenticated,
-  onPhonePinAuthenticated,
+  onEmailAuthenticated,
   onCompleteOnboarding,
-  existingLocalAccounts = [],
-  onCreateLocalPhoneAccount,
-  onLoginLocalPhoneAccount,
   onRestoreLocalAccountFromBackup,
   onDirectShopReceived,
   onListLegacyShops,
@@ -181,34 +191,32 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   const [viewMode, setViewMode] = useState<AuthViewMode>(() =>
     initialStep === 'onboarding' || initialAuthMode === 'register' ? 'register' : 'login',
   );
+  const smsEnabled = isPhoneSmsAuthEnabled();
 
-  // Common phone + PIN states
-  const [countryDialCode, setCountryDialCode] = useState('+226');
-  const [phoneRaw, setPhoneRaw] = useState('');
-  const [pin, setPin] = useState('');
-  const [pinConfirm, setPinConfirm] = useState('');
-  const [showPin, setShowPin] = useState(false);
+  // Feedback global
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
 
+  // Email / Password states
+  const [emailInput, setEmailInput] = useState(cloudUserEmail || '');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [passwordConfirmInput, setPasswordConfirmInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordConfirm, setShowPasswordConfirm] = useState(false);
+  const [forgotPasswordMode, setForgotPasswordMode] = useState(false);
+  const [resetEmailSentTo, setResetEmailSentTo] = useState<string | null>(null);
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendFeedback, setResendFeedback] = useState<string | null>(null);
+
   // Google Auth states
-  const [googleEmailHint, setGoogleEmailHint] = useState('');
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [googleSuccess, setGoogleSuccess] = useState<string | null>(null);
   const [verifiedIdentity, setVerifiedIdentity] = useState<VerifiedIdentityState | null>(null);
 
-  // SMS OTP verification states (Screen B - Register)
-  const [otpSending, setOtpSending] = useState(false);
-  const [otpConfirming, setOtpConfirming] = useState(false);
-  const [otpVerificationId, setOtpVerificationId] = useState<string | null>(null);
-  const [otpSentToDisplay, setOtpSentToDisplay] = useState<string | null>(null);
-  const [otpCode, setOtpCode] = useState('');
-  const [smsError, setSmsError] = useState<string | null>(null);
-  const [smsSuccess, setSmsSuccess] = useState<string | null>(null);
-  const [phonePinVerifiedE164, setPhonePinVerifiedE164] = useState<string | null>(null);
-
-  // Register extra fields
+  // Register extra fields (boutique profile)
+  const [countryDialCode, setCountryDialCode] = useState('+226');
+  const [phoneRaw, setPhoneRaw] = useState('');
   const [ownerName, setOwnerName] = useState(cloudUserName || '');
   const [boutiqueName, setBoutiqueName] = useState('');
   const [city, setCity] = useState('');
@@ -297,42 +305,90 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     setAuthSuccess(null);
     setGoogleError(null);
     setGoogleSuccess(null);
-    setSmsError(null);
-    setSmsSuccess(null);
+    setResetEmailSentTo(null);
+    setResendFeedback(null);
     setRestoreError(null);
     setMigError(null);
   };
 
   const switchMode = (next: AuthViewMode) => {
     clearFeedback();
-    setPin('');
-    setPinConfirm('');
-    setOtpCode('');
+    setPasswordInput('');
+    setPasswordConfirmInput('');
+    setForgotPasswordMode(false);
     setViewMode(next);
   };
 
-  const handleGoogleSignIn = async () => {
-    if (googleAuthLoading || cloudAuthBusy) return;
-    setGoogleAuthLoading(true);
-    setGoogleError(null);
-    setGoogleSuccess(null);
-    setAuthError(null);
-    try {
-      const user = await signInWithGoogleCloud(googleEmailHint);
-      const label = user.email || user.displayName || 'Compte Google vérifié';
-      setVerifiedIdentity({
-        method: 'google',
-        user,
-        uid: user.uid,
-        label,
-      });
-      if (user.displayName && !ownerName.trim()) {
-        setOwnerName(user.displayName);
+  const verifyAndFinalizeIdentity = async (params: {
+    user: User;
+    method: 'google' | 'email';
+    label: string;
+    context: 'login' | 'register';
+    verificationEmailSent?: boolean;
+  }): Promise<boolean> => {
+    const idToken =
+      typeof params.user.getIdToken === 'function' ? await params.user.getIdToken(true) : '';
+    const serverCheck = await verifyFirebaseTokenWithCentralServer({
+      idToken,
+      expectedUid: params.user.uid,
+      expectedProvider: params.method === 'google' ? 'google.com' : 'password',
+      expectedEmail: params.user.email || undefined,
+      ...(params.method === 'google' ? { requireEmailVerified: true } : {}),
+    });
+    if (serverCheck.ok === false) {
+      if (params.method === 'google') {
+        setGoogleError(serverCheck.error);
+      } else {
+        setAuthError(serverCheck.error);
       }
-      setGoogleSuccess(`Identité Google vérifiée : ${label}.`);
+      return false;
+    }
+
+    setVerifiedIdentity({
+      method: params.method,
+      user: params.user,
+      uid: params.user.uid,
+      label: params.label,
+      emailVerified: serverCheck.emailVerified,
+    });
+    if (params.user.displayName && !ownerName.trim()) {
+      setOwnerName(params.user.displayName);
+    }
+
+    if (params.method === 'google') {
+      setGoogleSuccess(
+        `Double vérification réussie (${params.label}) : 1. Compte Google vérifié par Firebase · 2. Jeton validé par le serveur central.`,
+      );
       if (onGoogleAuthenticated) {
-        await onGoogleAuthenticated(user);
+        await onGoogleAuthenticated(params.user, params.context);
       }
+    } else {
+      const verifyHint = serverCheck.emailVerified
+        ? 'Adresse e-mail confirmée.'
+        : params.verificationEmailSent
+          ? 'Un lien de confirmation vient d’être envoyé à votre adresse e-mail.'
+          : 'Pensez à confirmer votre adresse e-mail pour activer la synchronisation Cloud complète.';
+      setAuthSuccess(`Identité validée par le serveur central (${params.label}). ${verifyHint}`);
+      if (onEmailAuthenticated) {
+        await onEmailAuthenticated(params.user, params.context);
+      }
+    }
+    return true;
+  };
+
+  const handleGoogleSignIn = async (context: 'login' | 'register') => {
+    if (googleAuthLoading || cloudAuthBusy || isPending) return;
+    setGoogleAuthLoading(true);
+    clearFeedback();
+    try {
+      const user = await signInWithGoogleCloud();
+      const label = user.email || user.displayName || 'Compte Google vérifié';
+      await verifyAndFinalizeIdentity({
+        user,
+        method: 'google',
+        label,
+        context,
+      });
     } catch (err: unknown) {
       setGoogleError(
         formatAuthErrorFr(err) ||
@@ -343,149 +399,96 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     }
   };
 
-  const handleSendSmsOtp = async () => {
-    if (otpSending || otpConfirming) return;
-    setSmsError(null);
-    setSmsSuccess(null);
-    setAuthError(null);
+  const handleEmailLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isPending || googleAuthLoading) return;
+    clearFeedback();
 
-    const phoneCheck = normalizePhoneWithCountry(phoneRaw, countryDialCode);
-    if (phoneCheck.ok === false) {
-      setSmsError(phoneCheck.error);
-      return;
-    }
-
-    setOtpSending(true);
-    try {
-      const res = await requestMerchantPhoneOtp({
-        phoneRaw,
-        countryDialCode,
-        recaptchaContainerId: 'boutika-phone-recaptcha',
-        resendCode: Boolean(otpVerificationId),
-      });
-      if (res.ok === false) {
-        setSmsError(res.error);
-        return;
+    await runWithMinDelay('email-login', async () => {
+      try {
+        const res = await signInWithEmailPasswordCloud({
+          email: emailInput,
+          password: passwordInput,
+        });
+        const ok = await verifyAndFinalizeIdentity({
+          user: res.user,
+          method: 'email',
+          label: res.email,
+          context: 'login',
+        });
+        if (ok) {
+          setPasswordInput('');
+        }
+      } catch (err: unknown) {
+        setAuthError(formatAuthErrorFr(err));
       }
-      setOtpVerificationId(res.data.verificationId);
-      setOtpSentToDisplay(res.data.phoneDisplay);
-      setSmsSuccess(
-        `Code SMS envoyé au ${res.data.phoneDisplay}. Saisissez le code à 6 chiffres et choisissez votre code PIN.`,
-      );
-    } finally {
-      setOtpSending(false);
-    }
+    });
   };
 
-  const handleConfirmSmsAndSetPin = async () => {
-    if (otpConfirming || !otpVerificationId) return;
-    setSmsError(null);
-    setSmsSuccess(null);
-    setAuthError(null);
+  const handleEmailSignupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isPending || googleAuthLoading) return;
+    clearFeedback();
 
-    const pinCheck = validateMerchantPin(pin);
-    if (pinCheck.valid === false) {
-      setSmsError(pinCheck.error);
-      return;
-    }
-    if (pinCheck.pin !== pinConfirm.trim()) {
-      setSmsError('Les deux saisies du code PIN ne correspondent pas.');
-      return;
-    }
-
-    setOtpConfirming(true);
-    try {
-      const res = await confirmMerchantPhoneOtpAndSetPin({
-        verificationId: otpVerificationId,
-        code: otpCode,
-        pin: pinCheck.pin,
-        pinConfirm: pinConfirm.trim(),
-        phoneRaw,
-        countryDialCode,
-      });
-      if (res.ok === false) {
-        setSmsError(res.error);
-        return;
+    await runWithMinDelay('email-signup', async () => {
+      try {
+        const res = await signUpWithEmailPasswordCloud({
+          email: emailInput,
+          password: passwordInput,
+          passwordConfirm: passwordConfirmInput,
+        });
+        const ok = await verifyAndFinalizeIdentity({
+          user: res.user,
+          method: 'email',
+          label: res.email,
+          context: 'register',
+          verificationEmailSent: res.verificationEmailSent,
+        });
+        if (ok) {
+          setPasswordInput('');
+          setPasswordConfirmInput('');
+        }
+      } catch (err: unknown) {
+        setAuthError(formatAuthErrorFr(err));
       }
-      setVerifiedIdentity({
-        method: 'phone',
-        user: res.data.user,
-        uid: res.data.uid,
-        label: res.data.phoneE164,
-        phoneE164: res.data.phoneE164,
-      });
-      setPhonePinVerifiedE164(res.data.phoneE164);
-      setPin('');
-      setPinConfirm('');
-      setOtpCode('');
-      setOtpVerificationId(null);
-      setSmsSuccess(
-        `Numéro ${res.data.phoneE164} vérifié par SMS et code PIN enregistré sur le serveur central. Complétez votre boutique ci-dessous.`,
-      );
-      if (onPhonePinAuthenticated) {
-        await onPhonePinAuthenticated(res.data.user, res.data.phoneE164);
-      }
-    } finally {
-      setOtpConfirming(false);
-    }
+    });
   };
 
-  const handleLoginSubmit = async (e: React.FormEvent) => {
+  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isPending) return;
     clearFeedback();
 
-    const phoneCheck = normalizePhoneWithCountry(phoneRaw, countryDialCode);
-    if (phoneCheck.ok === false) {
-      setAuthError(phoneCheck.error);
-      return;
-    }
-    const cleanPin = pin.trim();
-    if (
-      !/^\d+$/.test(cleanPin) ||
-      cleanPin.length < MIN_MERCHANT_PIN_LENGTH ||
-      cleanPin.length > MAX_MERCHANT_PIN_LENGTH
-    ) {
-      setAuthError(
-        `Votre code PIN doit contenir entre ${MIN_MERCHANT_PIN_LENGTH} et ${MAX_MERCHANT_PIN_LENGTH} chiffres.`,
-      );
-      return;
-    }
-
-    await runWithMinDelay('phone-pin-login', async () => {
-      const res = await loginMerchantWithPhonePin({
-        phoneRaw,
-        countryDialCode,
-        pin: cleanPin,
-      });
-      if (res.ok === false) {
-        if (onLoginLocalPhoneAccount) {
-          const localRes = await onLoginLocalPhoneAccount({
-            phoneRaw,
-            countryDialCode,
-            pin: cleanPin,
-          });
-          if (localRes.ok) {
-            setAuthSuccess('Connexion locale réussie. Ouverture de votre boutique…');
-            return;
-          }
-        }
-        setAuthError(res.error);
-        return;
-      }
-      setVerifiedIdentity({
-        method: 'phone',
-        user: res.data.user,
-        uid: res.data.uid,
-        label: res.data.phoneE164,
-        phoneE164: res.data.phoneE164,
-      });
-      setPin('');
-      setAuthSuccess('Connexion vérifiée par le serveur central. Ouverture de votre boutique…');
-      if (onPhonePinAuthenticated) {
-        await onPhonePinAuthenticated(res.data.user, res.data.phoneE164);
+    await runWithMinDelay('password-reset', async () => {
+      try {
+        const res = await requestPasswordResetCloud(emailInput);
+        setResetEmailSentTo(res.email);
+        setAuthSuccess(
+          `Si un compte existe pour ${res.email}, un lien de réinitialisation vient d’être envoyé par Firebase.`,
+        );
+      } catch (err: unknown) {
+        setAuthError(formatAuthErrorFr(err));
       }
     });
+  };
+
+  const handleResendVerificationEmail = async () => {
+    if (resendBusy) return;
+    setResendBusy(true);
+    setResendFeedback(null);
+    setAuthError(null);
+    try {
+      const sent = await resendVerificationEmailCloud(verifiedIdentity?.user ?? null);
+      if (sent) {
+        setResendFeedback('Lien de confirmation renvoyé. Vérifiez votre boîte de réception et vos courriers indésirables.');
+      } else {
+        setResendFeedback('Votre adresse e-mail est déjà vérifiée.');
+      }
+    } catch (err: unknown) {
+      setAuthError(formatAuthErrorFr(err));
+    } finally {
+      setResendBusy(false);
+    }
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
@@ -496,51 +499,8 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     const hasExternalVerifiedSession =
       Boolean(verifiedIdentity) || Boolean(cloudUserEmail) || Boolean(cloudUserPhone);
     if (!hasExternalVerifiedSession) {
-      if (onCreateLocalPhoneAccount && phoneRaw.trim() && pin.trim()) {
-        const pinCheck = validateMerchantPin(pin);
-        if (!pinCheck.valid) {
-          setAuthError(pinCheck.error);
-          return;
-        }
-        if (pinCheck.pin !== pinConfirm.trim()) {
-          setAuthError('Les deux saisies du code PIN ne correspondent pas.');
-          return;
-        }
-        if (!ownerName.trim()) {
-          setAuthError('Veuillez saisir votre nom et prénom.');
-          return;
-        }
-        if (!boutiqueName.trim()) {
-          setAuthError('Veuillez saisir le nom de votre boutique.');
-          return;
-        }
-        if (!city.trim()) {
-          setAuthError('Veuillez saisir votre ville.');
-          return;
-        }
-        await runWithMinDelay('cloud-register', async () => {
-          const res = await onCreateLocalPhoneAccount({
-            phoneRaw,
-            countryDialCode,
-            pin: pinCheck.pin,
-            pinConfirm: pinConfirm.trim(),
-            ownerName: ownerName.trim(),
-            boutiqueName: boutiqueName.trim(),
-            city: city.trim(),
-            address: address.trim(),
-            category: category.trim(),
-            logoPreset,
-            planId: selectedPlanId,
-            fallbackFromCloud: true,
-          });
-          if (!res.ok) {
-            setAuthError(res.error);
-          }
-        });
-        return;
-      }
       setAuthError(
-        'Vérifiez d’abord votre identité via Google ou via le code SMS Firebase + PIN avant de créer votre boutique.',
+        'Connectez-vous d’abord avec Google ou créez votre compte avec une adresse e-mail et un mot de passe.',
       );
       return;
     }
@@ -565,7 +525,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     const displayPhone =
       phoneCheck.ok
         ? phoneCheck.display
-        : phonePinVerifiedE164 || cloudUserPhone || phoneRaw.trim() || '+226 00 00 00 00';
+        : cloudUserPhone || phoneRaw.trim() || '+226 00 00 00 00';
 
     await runWithMinDelay('cloud-register', async () => {
       try {
@@ -588,7 +548,10 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
           provider: 'Orange Money',
           boutique: newBoutique,
           verifiedUser: verifiedIdentity?.user,
-          authMethod: verifiedIdentity?.method ?? (cloudUserEmail ? 'google' : 'phone'),
+          authMethod:
+            verifiedIdentity?.method ??
+            cloudUserAuthMethod ??
+            (cloudUserPhone ? 'phone' : 'email'),
         });
       } catch (err: unknown) {
         setAuthError(
@@ -744,94 +707,61 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     });
   };
 
-  const handlePrefillAccount = (acc: LocalPhoneAccountSummary) => {
-    const matched = PHONE_COUNTRY_OPTIONS.find((opt) =>
-      acc.phoneDisplay.replace(/\s+/g, '').startsWith(opt.dialCode),
-    );
-    if (matched) {
-      setCountryDialCode(matched.dialCode);
-      setPhoneRaw(
-        acc.phoneDisplay.replace(/\s+/g, '').slice(matched.dialCode.length),
-      );
-    } else {
-      setPhoneRaw(acc.phoneDisplay);
-    }
-    setPin('');
-    setAuthError(null);
-  };
-
   const activeVerifiedLabel =
     verifiedIdentity?.label || cloudUserEmail || cloudUserPhone || null;
+  const activeEmailVerified =
+    verifiedIdentity?.emailVerified ?? cloudUserEmailVerified;
 
-  const renderGoogleAuthCard = (title: string) => (
-    <div className="rounded-xl border border-[#D4DFE9] bg-[#F8FAFC] p-4 space-y-3">
-      <div className="space-y-1">
-        <label className="block text-xs font-semibold text-[#0B1F33]">
-          {title}
-        </label>
-        <input
-          type="email"
-          value={googleEmailHint}
-          onChange={(e) => setGoogleEmailHint(e.target.value)}
-          placeholder="Ex. commercant@gmail.com (indication facultative)"
-          autoComplete="email"
-          className="w-full px-3 py-2 min-h-[42px] text-xs rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-        />
-        <p className="text-[11px] text-[#5A6B7C]">
-          Pré-remplit uniquement la sélection de compte Google (ne remplace pas la vérification OAuth officielle).
-        </p>
-      </div>
-      {verifiedIdentity?.method === 'google' || cloudUserEmail ? (
-        <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] p-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-[#15803D] text-white flex items-center justify-center font-bold text-xs shrink-0">
-              {(verifiedIdentity?.label || cloudUserEmail || 'G')[0].toUpperCase()}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-[#15803D]">Compte Google vérifié</p>
-              <p className="text-[11px] font-mono text-[#5A6B7C] truncate">
-                {verifiedIdentity?.label || cloudUserEmail}
-              </p>
-            </div>
-          </div>
-          <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" />
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => void handleGoogleSignIn()}
-          disabled={googleAuthLoading || cloudAuthBusy}
-          className="w-full py-2.5 px-4 min-h-[46px] rounded-xl border border-[#D4DFE9] bg-white hover:bg-[#EDF4FC] text-xs font-semibold text-[#0B1F33] flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-        >
-          {googleAuthLoading || cloudAuthBusy ? (
-            <>
-              <ValidationSpinner size="sm" />
-              <span>Ouverture du sélecteur Google…</span>
-            </>
-          ) : (
-            <>
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z" />
-                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.95H1.2v3.14C3.21 21.36 7.31 24 12 24z" />
-                <path fill="#FBBC05" d="M5.28 14.25c-.25-.72-.38-1.49-.38-2.25s.13-1.53.38-2.25V6.61H1.2C.44 8.15 0 9.89 0 12s.44 3.85 1.2 5.39l4.08-3.14z" />
-                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.21 2.64 1.2 6.61l4.08 3.14c.95-2.84 3.6-4.95 6.72-4.95z" />
-              </svg>
-              <span>Continuer avec Google</span>
-            </>
-          )}
-        </button>
-      )}
+  const renderGoogleButton = (context: 'login' | 'register') => (
+    <div className="space-y-2.5">
+      <button
+        type="button"
+        onClick={() => void handleGoogleSignIn(context)}
+        disabled={googleAuthLoading || cloudAuthBusy || isPending}
+        className="w-full py-3 px-4 min-h-[48px] rounded-xl border border-[#C9A44B]/70 bg-white hover:bg-[#FFFDF5] text-sm font-semibold text-[#0B1F33] shadow-xs flex items-center justify-center gap-2.5 transition-colors disabled:opacity-60"
+      >
+        {googleAuthLoading || cloudAuthBusy ? (
+          <>
+            <ValidationSpinner size="sm" />
+            <span>Connexion Google en cours…</span>
+          </>
+        ) : (
+          <>
+            <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.95H1.2v3.14C3.21 21.36 7.31 24 12 24z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.28 14.25c-.25-.72-.38-1.49-.38-2.25s.13-1.53.38-2.25V6.61H1.2C.44 8.15 0 9.89 0 12s.44 3.85 1.2 5.39l4.08-3.14z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.21 2.64 1.2 6.61l4.08 3.14c.95-2.84 3.6-4.95 6.72-4.95z"
+              />
+            </svg>
+            <span>Continuer avec Google</span>
+          </>
+        )}
+      </button>
+
       {googleError && (
         <div
           role="alert"
-          className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start gap-2"
+          className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start gap-2"
         >
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{googleError}</span>
         </div>
       )}
+
       {googleSuccess && !googleError && (
-        <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3 py-2 text-xs text-[#15803D] font-medium flex items-center gap-2">
+        <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#15803D] font-medium flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{googleSuccess}</span>
         </div>
@@ -839,23 +769,99 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     </div>
   );
 
+  const renderOrSeparator = () => (
+    <div className="relative flex items-center justify-center py-0.5">
+      <div className="border-t border-[#DCE4ED] w-full" />
+      <span className="bg-white px-3 text-[11px] font-bold tracking-wider text-[#5A6B7C] uppercase whitespace-nowrap">
+        OU
+      </span>
+      <div className="border-t border-[#DCE4ED] w-full" />
+    </div>
+  );
+
+  const renderDisabledSmsOption = (label: string) => (
+    <div className="space-y-1.5">
+      <button
+        type="button"
+        disabled
+        aria-disabled="true"
+        data-testid="sms-auth-disabled-button"
+        title={PHONE_SMS_COMING_SOON_MESSAGE}
+        className="w-full py-2.5 px-3.5 min-h-[46px] rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-[#64748B] text-xs font-semibold flex items-center justify-between gap-2 cursor-not-allowed opacity-85"
+      >
+        <span className="inline-flex items-center gap-2 min-w-0 text-left">
+          <MessageSquare className="w-4 h-4 shrink-0 text-[#94A3B8]" />
+          <span className="truncate">{label}</span>
+        </span>
+        <span className="shrink-0 px-2 py-0.5 rounded-md bg-[#0B1F33] text-[#DFBE6D] text-[10px] font-bold whitespace-nowrap">
+          Bientôt disponible
+        </span>
+      </button>
+      {!smsEnabled && (
+        <p className="text-[11px] text-[#64748B] text-center leading-snug">
+          L’authentification par SMS sera activée prochainement. Aucun SMS n’est envoyé pour le moment.
+        </p>
+      )}
+    </div>
+  );
+
+  const renderVerifiedBanner = () =>
+    activeVerifiedLabel ? (
+      <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] p-3.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-[#0B1F33] text-[#DFBE6D] flex items-center justify-center font-bold text-xs shrink-0">
+              {activeVerifiedLabel[0].toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-[#15803D]">
+                Identité Firebase validée par le serveur
+              </p>
+              <p className="text-[11px] font-mono text-[#0B1F33] truncate">
+                {activeVerifiedLabel}
+              </p>
+            </div>
+          </div>
+          <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" />
+        </div>
+        {cloudUserEmail && !activeEmailVerified && (
+          <div className="pt-2 border-t border-[#A7D9C0]/70 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#0F2336]">
+            <span>
+              Vérifiez votre boîte e-mail pour activer la synchronisation Cloud complète.
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleResendVerificationEmail()}
+              disabled={resendBusy}
+              className="font-semibold text-[#0B1F33] underline hover:text-[#1D5CA4] disabled:opacity-60"
+            >
+              {resendBusy ? 'Envoi…' : 'Renvoyer le lien'}
+            </button>
+          </div>
+        )}
+        {resendFeedback && (
+          <p className="text-[11px] font-medium text-[#15803D]">{resendFeedback}</p>
+        )}
+      </div>
+    ) : null;
+
   return (
-    <div className="min-h-screen bg-[#F1F5F9] text-[#0F2336] flex flex-col">
+    <div className="min-h-screen bg-[#0B1F33] text-[#0F2336] flex flex-col">
       <div id="boutika-phone-recaptcha" />
-      <header className="bg-white border-b border-[#DCE4ED] sticky top-0 z-20">
+      <header className="bg-[#0B1F33] border-b border-white/10 sticky top-0 z-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBackToPublic}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#5A6B7C] hover:text-[#0B1F33] min-h-[44px]"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-white/85 hover:text-[#DFBE6D] min-h-[44px]"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" />
             <span>Accueil</span>
           </button>
-          <BoutikaLogo />
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#1D5CA4]">
+          <BoutikaLogo dark />
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#DFBE6D]">
             <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Serveur Central &amp; Cloud Firebase</span>
+            <span className="hidden sm:inline">Authentification sécurisée</span>
           </div>
         </div>
       </header>
@@ -881,195 +887,257 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
           {/* ÉCRAN A : CONNEXION */}
           {viewMode === 'login' && (
-            <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 sm:p-7 space-y-5">
+            <div className="rounded-2xl border border-[#DFBE6D]/30 bg-white shadow-lg p-5 sm:p-7 space-y-5">
               <div className="text-center space-y-2">
                 <div className="flex justify-center">
                   <BoutiqueEmblem preset="midnight-seal" size="md" />
                 </div>
                 <h1 className="text-xl font-display font-bold text-[#0B1F33]">
-                  Connexion à ma boutique
+                  Connexion à BOUTIKA-Pro
                 </h1>
                 <p className="text-xs text-[#5A6B7C] leading-relaxed">
-                  Connectez-vous avec votre compte Google vérifié ou votre numéro de téléphone + code PIN personnel (6 à 12 chiffres).
+                  Connectez-vous avec Google ou votre adresse e-mail et mot de passe. Connexion Internet requise.
                 </p>
               </div>
 
-              {existingLocalAccounts.length > 0 && (
-                <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3 space-y-2">
-                  <p className="text-[11px] font-semibold text-[#0B1F33]">
-                    Boutiques enregistrées sur cet appareil :
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {existingLocalAccounts.map((acc) => (
-                      <button
-                        key={acc.accountId}
-                        type="button"
-                        onClick={() => handlePrefillAccount(acc)}
-                        className="text-left px-3 py-1.5 rounded-lg border border-[#D4DFE9] bg-white hover:border-[#1D5CA4] text-xs transition-colors"
-                      >
-                        <span className="block font-semibold text-[#0B1F33]">{acc.boutiqueName}</span>
-                        <span className="block font-mono text-[11px] text-[#5A6B7C]">
-                          {acc.phoneDisplay}
-                        </span>
-                      </button>
-                    ))}
+              {renderGoogleButton('login')}
+
+              {renderOrSeparator()}
+
+              {forgotPasswordMode ? (
+                <form
+                  onSubmit={(e) => void handleForgotPasswordSubmit(e)}
+                  className="space-y-4"
+                >
+                  <div className="rounded-xl border border-[#D4DFE9] bg-[#F8FAFC] p-3.5 text-xs text-[#0F2336] leading-relaxed">
+                    Saisissez l’adresse e-mail associée à votre compte. Firebase vous enverra un lien officiel pour choisir un nouveau mot de passe.
                   </div>
-                </div>
-              )}
 
-              {renderGoogleAuthCard('Adresse e-mail Google (facultatif)')}
-
-              <div className="relative flex items-center justify-center">
-                <div className="border-t border-[#DCE4ED] w-full" />
-                <span className="bg-white px-3 text-[11px] font-medium text-[#5A6B7C] whitespace-nowrap">
-                  ou Téléphone + PIN
-                </span>
-                <div className="border-t border-[#DCE4ED] w-full" />
-              </div>
-
-              <form onSubmit={(e) => void handleLoginSubmit(e)} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                    Numéro de téléphone *
-                  </label>
-                  <div className="flex gap-2">
-                    <select
-                      aria-label="Indicatif du pays"
-                      value={countryDialCode}
-                      onChange={(e) => setCountryDialCode(e.target.value)}
-                      className="w-28 shrink-0 px-2.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                  <div>
+                    <label
+                      htmlFor="boutika-reset-email"
+                      className="block text-xs font-semibold text-[#0F2336] mb-1.5"
                     >
-                      {PHONE_COUNTRY_OPTIONS.map((opt) => (
-                        <option key={opt.code} value={opt.dialCode}>
-                          {opt.dialCode} {opt.code}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="relative flex-1 min-w-0">
-                      <Phone className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
+                      Adresse e-mail *
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
                       <input
-                        type="tel"
-                        inputMode="tel"
-                        autoComplete="tel-national"
+                        id="boutika-reset-email"
+                        type="email"
+                        inputMode="email"
+                        autoComplete="email"
                         required
-                        value={phoneRaw}
+                        value={emailInput}
                         onChange={(e) => {
-                          setPhoneRaw(e.target.value);
+                          setEmailInput(e.target.value);
                           if (authError) setAuthError(null);
                         }}
-                        placeholder="Ex. 70 12 34 56"
-                        className="w-full pl-9 pr-3 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                        placeholder="ex. commercant@exemple.com"
+                        className="w-full pl-9 pr-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
                       />
                     </div>
                   </div>
-                </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                    Code PIN personnel *
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
-                    <input
-                      type={showPin ? 'text' : 'password'}
-                      inputMode="numeric"
-                      autoComplete="current-password"
-                      required
-                      minLength={MIN_MERCHANT_PIN_LENGTH}
-                      maxLength={MAX_MERCHANT_PIN_LENGTH}
-                      value={pin}
-                      onChange={(e) => {
-                        setPin(e.target.value.replace(/\D/g, ''));
-                        if (authError) setAuthError(null);
-                      }}
-                      placeholder="Votre code PIN (6 à 12 chiffres)"
-                      className="w-full pl-9 pr-12 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPin((v) => !v)}
-                      aria-label={showPin ? 'Masquer le code PIN' : 'Afficher le code PIN'}
-                      className="absolute right-1 top-0.5 min-w-[42px] min-h-[42px] flex items-center justify-center text-[#5A6B7C] hover:text-[#0B1F33]"
+                  {authError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start gap-2"
                     >
-                      {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-
-                {authError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed"
-                  >
-                    {authError}
-                  </div>
-                )}
-
-                {authSuccess && (
-                  <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#15803D] font-medium flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{authSuccess}</span>
-                  </div>
-                )}
-
-                {cloudBoutiqueLoading && (
-                  <div className="rounded-xl border border-[#D4DFE9] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#1D5CA4] flex items-center gap-2">
-                    <ValidationSpinner size="sm" />
-                    <span>Recherche de votre boutique sur Firebase…</span>
-                  </div>
-                )}
-
-                {activeVerifiedLabel && !hasCloudBoutique && !cloudBoutiqueLoading && (
-                  <div className="rounded-xl border border-[#B5E2E3] bg-[#EBF7F7] px-3.5 py-2.5 text-xs text-[#0B1F33] flex items-center justify-between gap-2">
-                    <span>
-                      Aucune boutique liée à <strong>{activeVerifiedLabel}</strong>.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => switchMode('register')}
-                      className="shrink-0 font-semibold text-[#1D5CA4] hover:underline"
-                    >
-                      Créer
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={isPending || cloudBoutiqueLoading}
-                  className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
-                >
-                  {isPendingKey('phone-pin-login') ? (
-                    <>
-                      <ValidationSpinner size="sm" />
-                      <span>Vérification auprès du serveur…</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Se connecter</span>
-                    </>
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{authError}</span>
+                    </div>
                   )}
-                </button>
-              </form>
+
+                  {resetEmailSentTo && authSuccess && (
+                    <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#15803D] font-medium flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{authSuccess}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isPending}
+                    className="w-full py-3 min-h-[48px] text-sm font-semibold text-[#0B1F33] bg-[#DFBE6D] hover:bg-[#C9A44B] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
+                  >
+                    {isPendingKey('password-reset') ? (
+                      <>
+                        <ValidationSpinner size="sm" />
+                        <span>Envoi du lien de réinitialisation…</span>
+                      </>
+                    ) : (
+                      <span>Envoyer le lien de réinitialisation</span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotPasswordMode(false);
+                      setAuthError(null);
+                      setAuthSuccess(null);
+                      setResetEmailSentTo(null);
+                    }}
+                    className="w-full text-xs font-semibold text-[#0B1F33] hover:underline min-h-[38px]"
+                  >
+                    ← Retour à la connexion
+                  </button>
+                </form>
+              ) : (
+                <form
+                  onSubmit={(e) => void handleEmailLoginSubmit(e)}
+                  className="space-y-4"
+                >
+                  <div>
+                    <label
+                      htmlFor="boutika-login-email"
+                      className="block text-xs font-semibold text-[#0F2336] mb-1.5"
+                    >
+                      Adresse e-mail *
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
+                      <input
+                        id="boutika-login-email"
+                        type="email"
+                        inputMode="email"
+                        autoComplete="email"
+                        required
+                        value={emailInput}
+                        onChange={(e) => {
+                          setEmailInput(e.target.value);
+                          if (authError) setAuthError(null);
+                        }}
+                        placeholder="ex. commercant@exemple.com"
+                        className="w-full pl-9 pr-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label
+                        htmlFor="boutika-login-password"
+                        className="block text-xs font-semibold text-[#0F2336]"
+                      >
+                        Mot de passe *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearFeedback();
+                          setForgotPasswordMode(true);
+                        }}
+                        className="text-xs font-semibold text-[#0B1F33] hover:text-[#C9A44B] hover:underline"
+                      >
+                        Mot de passe oublié ?
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
+                      <input
+                        id="boutika-login-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        required
+                        value={passwordInput}
+                        onChange={(e) => {
+                          setPasswordInput(e.target.value);
+                          if (authError) setAuthError(null);
+                        }}
+                        placeholder="Votre mot de passe"
+                        className="w-full pl-9 pr-12 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                        className="absolute right-1 top-0.5 min-w-[42px] min-h-[42px] flex items-center justify-center text-[#5A6B7C] hover:text-[#0B1F33]"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {authError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start gap-2"
+                    >
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{authError}</span>
+                    </div>
+                  )}
+
+                  {authSuccess && (
+                    <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#15803D] font-medium flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{authSuccess}</span>
+                    </div>
+                  )}
+
+                  {cloudBoutiqueLoading && (
+                    <div className="rounded-xl border border-[#D4DFE9] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#0B1F33] flex items-center gap-2">
+                      <ValidationSpinner size="sm" />
+                      <span>Recherche de votre boutique sur le serveur…</span>
+                    </div>
+                  )}
+
+                  {activeVerifiedLabel && !hasCloudBoutique && !cloudBoutiqueLoading && (
+                    <div className="rounded-xl border border-[#DFBE6D] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#0B1F33] flex items-center justify-between gap-2">
+                      <span>
+                        Aucune boutique liée à <strong>{activeVerifiedLabel}</strong>.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => switchMode('register')}
+                        className="shrink-0 font-semibold text-[#0B1F33] underline"
+                      >
+                        Configurer
+                      </button>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isPending || googleAuthLoading || cloudBoutiqueLoading}
+                    className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#17324D] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
+                  >
+                    {isPendingKey('email-login') ? (
+                      <>
+                        <ValidationSpinner size="sm" />
+                        <span>Connexion et vérification…</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-4 h-4 text-[#DFBE6D]" />
+                        <span>Se connecter</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
+
+              {renderDisabledSmsOption('Se connecter avec un numéro (SMS)')}
 
               <div className="pt-4 border-t border-[#DCE4ED] space-y-2.5 text-center">
                 <button
                   type="button"
                   onClick={() => switchMode('register')}
-                  className="w-full py-2.5 min-h-[44px] text-xs font-semibold text-[#1D5CA4] bg-[#EBF7F7] hover:bg-[#DCF0F0] rounded-xl border border-[#B5E2E3] transition-colors inline-flex items-center justify-center gap-2"
+                  className="w-full py-2.5 min-h-[44px] text-xs font-semibold text-[#0B1F33] bg-[#FFFBEB] hover:bg-[#FEF3C7] rounded-xl border border-[#DFBE6D]/80 transition-colors inline-flex items-center justify-center gap-2"
                 >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Créer un compte commerçant</span>
+                  <UserPlus className="w-4 h-4 text-[#0B1F33]" />
+                  <span>Pas encore de compte ? Créer mon compte</span>
                 </button>
 
                 <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1">
                   <button
                     type="button"
                     onClick={() => switchMode('restore')}
-                    className="text-xs font-semibold text-[#1D5CA4] hover:underline inline-flex items-center gap-1.5 min-h-[36px]"
+                    className="text-xs font-semibold text-[#0B1F33] hover:underline inline-flex items-center gap-1.5 min-h-[36px]"
                   >
-                    <Upload className="w-3.5 h-3.5" />
+                    <Upload className="w-3.5 h-3.5 text-[#C9A44B]" />
                     <span>Restaurer ma boutique</span>
                   </button>
                   <button
@@ -1091,441 +1159,375 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
           {/* ÉCRAN B : INSCRIPTION D'UN NOUVEAU COMMERÇANT */}
           {viewMode === 'register' && (
-            <div className="rounded-xl border border-[#DCE4ED] bg-white shadow-xs p-5 sm:p-7 space-y-5">
+            <div className="rounded-2xl border border-[#DFBE6D]/30 bg-white shadow-lg p-5 sm:p-7 space-y-5">
               <div className="space-y-1.5">
-                <p className="text-xs font-semibold text-[#1D5CA4]">
-                  Inscription Commerçant · Google ou SMS Firebase + PIN
+                <p className="text-xs font-bold tracking-wide text-[#C9A44B] uppercase">
+                  Inscription commerçant
                 </p>
                 <h1 className="text-xl font-display font-bold text-[#0B1F33]">
-                  Créer mon compte commerçant
+                  Créer mon compte BOUTIKA-Pro
                 </h1>
                 <p className="text-xs text-[#5A6B7C] leading-relaxed">
-                  Vérifiez votre identité avec Google ou avec votre numéro de téléphone (SMS Firebase + code PIN de 6 à 12 chiffres), puis enregistrez votre boutique sur le serveur central.
+                  {activeVerifiedLabel
+                    ? 'Votre identité est validée par le serveur central. Complétez maintenant les informations de votre boutique.'
+                    : 'Choisissez votre méthode de création de compte. Une connexion Internet est requise pour valider votre identité.'}
                 </p>
               </div>
 
-              <TrustCallout tone="info" icon={<Info className="w-4 h-4 shrink-0" />}>
-                <p className="text-xs leading-relaxed">
-                  Aucune boutique n’est créée sans authentification vérifiée par Firebase et enregistrement sécurisé dans la base centrale.
-                </p>
-              </TrustCallout>
+              {!activeVerifiedLabel ? (
+                <>
+                  {renderGoogleButton('register')}
 
-              {renderGoogleAuthCard('Option 1 — Adresse e-mail Google (facultatif)')}
+                  {renderOrSeparator()}
 
-              <div className="relative flex items-center justify-center">
-                <div className="border-t border-[#DCE4ED] w-full" />
-                <span className="bg-white px-3 text-[11px] font-medium text-[#5A6B7C] whitespace-nowrap">
-                  ou Option 2 : Téléphone (SMS Firebase) + PIN
-                </span>
-                <div className="border-t border-[#DCE4ED] w-full" />
-              </div>
-
-              <div className="rounded-xl border border-[#D4DFE9] bg-[#F8FAFC] p-4 space-y-3.5">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                    Numéro de téléphone (SMS Firebase) *
-                  </label>
-                  <div className="flex gap-2">
-                    <select
-                      aria-label="Indicatif du pays"
-                      value={countryDialCode}
-                      onChange={(e) => setCountryDialCode(e.target.value)}
-                      className="w-28 shrink-0 px-2.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    >
-                      {PHONE_COUNTRY_OPTIONS.map((opt) => (
-                        <option key={opt.code} value={opt.dialCode}>
-                          {opt.dialCode} {opt.code}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel-national"
-                      value={phoneRaw}
-                      onChange={(e) => {
-                        setPhoneRaw(e.target.value);
-                        if (smsError) setSmsError(null);
-                      }}
-                      placeholder="Ex. 70 12 34 56"
-                      className="flex-1 min-w-0 px-3.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    />
-                  </div>
-                </div>
-
-                {phonePinVerifiedE164 ? (
-                  <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] p-3 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#15803D]">
-                        Téléphone vérifié &amp; PIN enregistré
-                      </p>
-                      <p className="text-[11px] font-mono text-[#5A6B7C] truncate">
-                        {phonePinVerifiedE164}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPhonePinVerifiedE164(null);
-                          setVerifiedIdentity(null);
-                          setSmsSuccess(null);
-                          setSmsError(null);
-                        }}
-                        className="text-[11px] font-semibold text-[#1D5CA4] hover:underline px-1 py-0.5"
+                  <form
+                    onSubmit={(e) => void handleEmailSignupSubmit(e)}
+                    className="space-y-3.5"
+                  >
+                    <div>
+                      <label
+                        htmlFor="boutika-register-email"
+                        className="block text-xs font-semibold text-[#0F2336] mb-1.5"
                       >
-                        Modifier
-                      </button>
-                      <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" />
+                        Adresse e-mail *
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
+                        <input
+                          id="boutika-register-email"
+                          type="email"
+                          inputMode="email"
+                          autoComplete="email"
+                          required
+                          value={emailInput}
+                          onChange={(e) => {
+                            setEmailInput(e.target.value);
+                            if (authError) setAuthError(null);
+                          }}
+                          placeholder="ex. commercant@exemple.com"
+                          className="w-full pl-9 pr-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                        />
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void handleSendSmsOtp()}
-                      disabled={otpSending || otpConfirming}
-                      className="w-full py-2.5 px-4 min-h-[44px] rounded-xl border border-[#1D5CA4] bg-white hover:bg-[#EDF4FC] text-xs font-semibold text-[#1D5CA4] flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                    >
-                      {otpSending ? (
-                        <>
-                          <ValidationSpinner size="sm" />
-                          <span>Envoi du code SMS Firebase…</span>
-                        </>
-                      ) : (
-                        <>
-                          <MessageSquare className="w-4 h-4" />
-                          <span>
-                            {otpVerificationId
-                              ? 'Renvoyer le code SMS'
-                              : 'Envoyer le code de vérification SMS'}
-                          </span>
-                        </>
-                      )}
-                    </button>
 
-                    {otpVerificationId && (
-                      <div className="space-y-3 pt-2 border-t border-[#DCE4ED]">
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#0B1F33]">
-                          <p>
-                            Code envoyé à <strong className="font-mono">{otpSentToDisplay}</strong>.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOtpVerificationId(null);
-                              setOtpCode('');
-                              setPin('');
-                              setPinConfirm('');
-                              setSmsError(null);
-                            }}
-                            className="font-semibold text-[#1D5CA4] hover:underline"
-                          >
-                            Changer de numéro
-                          </button>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-semibold text-[#0F2336] mb-1">
-                            Code SMS reçu (6 chiffres) *
-                          </label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={6}
-                            value={otpCode}
-                            onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                void handleConfirmSmsAndSetPin();
-                              }
-                            }}
-                            placeholder="Ex. 123456"
-                            className="w-full px-3.5 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                          />
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-xs font-semibold text-[#0F2336] mb-1">
-                              Code PIN (6 à 12 chiffres) *
-                            </label>
-                            <div className="relative">
-                              <input
-                                type={showPin ? 'text' : 'password'}
-                                inputMode="numeric"
-                                autoComplete="new-password"
-                                minLength={MIN_MERCHANT_PIN_LENGTH}
-                                maxLength={MAX_MERCHANT_PIN_LENGTH}
-                                value={pin}
-                                onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    void handleConfirmSmsAndSetPin();
-                                  }
-                                }}
-                                placeholder="6 à 12 chiffres"
-                                className="w-full pl-3.5 pr-10 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setShowPin((v) => !v)}
-                                aria-label={showPin ? 'Masquer le code PIN' : 'Afficher le code PIN'}
-                                className="absolute right-1 top-0.5 min-w-[40px] min-h-[40px] flex items-center justify-center text-[#5A6B7C]"
-                              >
-                                {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                              </button>
-                            </div>
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-[#0F2336] mb-1">
-                              Confirmer le code PIN *
-                            </label>
-                            <div className="relative">
-                              <input
-                                type={showPin ? 'text' : 'password'}
-                                inputMode="numeric"
-                                autoComplete="new-password"
-                                minLength={MIN_MERCHANT_PIN_LENGTH}
-                                maxLength={MAX_MERCHANT_PIN_LENGTH}
-                                value={pinConfirm}
-                                onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ''))}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    void handleConfirmSmsAndSetPin();
-                                  }
-                                }}
-                                placeholder="Retapez le PIN"
-                                className="w-full pl-3.5 pr-10 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setShowPin((v) => !v)}
-                                aria-label={showPin ? 'Masquer le code PIN' : 'Afficher le code PIN'}
-                                className="absolute right-1 top-0.5 min-w-[40px] min-h-[40px] flex items-center justify-center text-[#5A6B7C]"
-                              >
-                                {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
+                    <div>
+                      <label
+                        htmlFor="boutika-register-password"
+                        className="block text-xs font-semibold text-[#0F2336] mb-1.5"
+                      >
+                        Mot de passe *
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
+                        <input
+                          id="boutika-register-password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          required
+                          minLength={MIN_EMAIL_PASSWORD_LENGTH}
+                          value={passwordInput}
+                          onChange={(e) => {
+                            setPasswordInput(e.target.value);
+                            if (authError) setAuthError(null);
+                          }}
+                          placeholder={`Minimum ${MIN_EMAIL_PASSWORD_LENGTH} caractères`}
+                          className="w-full pl-9 pr-12 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                        />
                         <button
                           type="button"
-                          onClick={() => void handleConfirmSmsAndSetPin()}
-                          disabled={otpConfirming}
-                          className="w-full py-2.5 px-4 min-h-[44px] rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-xs font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
+                          onClick={() => setShowPassword((v) => !v)}
+                          aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+                          className="absolute right-1 top-0.5 min-w-[42px] min-h-[42px] flex items-center justify-center text-[#5A6B7C] hover:text-[#0B1F33]"
                         >
-                          {otpConfirming ? (
-                            <>
-                              <ValidationSpinner size="sm" />
-                              <span>Vérification SMS &amp; enregistrement du PIN…</span>
-                            </>
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="boutika-register-password-confirm"
+                        className="block text-xs font-semibold text-[#0F2336] mb-1.5"
+                      >
+                        Confirmation du mot de passe *
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
+                        <input
+                          id="boutika-register-password-confirm"
+                          type={showPasswordConfirm ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          required
+                          minLength={MIN_EMAIL_PASSWORD_LENGTH}
+                          value={passwordConfirmInput}
+                          onChange={(e) => {
+                            setPasswordConfirmInput(e.target.value);
+                            if (authError) setAuthError(null);
+                          }}
+                          placeholder="Retapez votre mot de passe"
+                          className="w-full pl-9 pr-12 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPasswordConfirm((v) => !v)}
+                          aria-label={
+                            showPasswordConfirm
+                              ? 'Masquer la confirmation du mot de passe'
+                              : 'Afficher la confirmation du mot de passe'
+                          }
+                          className="absolute right-1 top-0.5 min-w-[42px] min-h-[42px] flex items-center justify-center text-[#5A6B7C] hover:text-[#0B1F33]"
+                        >
+                          {showPasswordConfirm ? (
+                            <EyeOff className="w-4 h-4" />
                           ) : (
-                            <>
-                              <ShieldCheck className="w-4 h-4" />
-                              <span>Valider le SMS &amp; définir mon PIN</span>
-                            </>
+                            <Eye className="w-4 h-4" />
                           )}
                         </button>
                       </div>
+                    </div>
+
+                    {authError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start gap-2"
+                      >
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{authError}</span>
+                      </div>
                     )}
-                  </>
-                )}
 
-                {smsError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start justify-between gap-2"
-                  >
-                    <div className="flex items-start gap-2 min-w-0">
-                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                      <span>{smsError}</span>
-                    </div>
+                    {authSuccess && (
+                      <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#15803D] font-medium flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{authSuccess}</span>
+                      </div>
+                    )}
+
                     <button
-                      type="button"
-                      aria-label="Fermer l’alerte"
-                      onClick={() => setSmsError(null)}
-                      className="text-[#B83737] hover:text-[#7A1D1D] shrink-0 p-0.5"
+                      type="submit"
+                      disabled={isPending || googleAuthLoading}
+                      className="w-full py-3 min-h-[48px] text-sm font-bold text-[#0B1F33] bg-[#DFBE6D] hover:bg-[#C9A44B] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
                     >
-                      <X className="w-4 h-4" />
+                      {isPendingKey('email-signup') ? (
+                        <>
+                          <ValidationSpinner size="sm" />
+                          <span>Création du compte et vérification…</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="w-4 h-4" />
+                          <span>Créer mon compte</span>
+                        </>
+                      )}
                     </button>
-                  </div>
-                )}
+                  </form>
 
-                {smsSuccess && !smsError && (
-                  <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3 py-2 text-xs text-[#15803D] font-medium flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{smsSuccess}</span>
-                  </div>
-                )}
-              </div>
+                  {renderDisabledSmsOption("S'inscrire avec un numéro de téléphone (SMS)")}
+                </>
+              ) : (
+                <>
+                  {renderVerifiedBanner()}
 
-              <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                    Nom et prénom du commerçant *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={ownerName}
-                    onChange={(e) => {
-                      setOwnerName(e.target.value);
-                      if (authError) setAuthError(null);
-                    }}
-                    placeholder="Ex. Aminata Traoré"
-                    className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                  />
-                </div>
+                  <TrustCallout tone="info" icon={<Info className="w-4 h-4 shrink-0" />}>
+                    <p className="text-xs leading-relaxed">
+                      Aucune boutique n’est confirmée sans validation finale de votre session et enregistrement par le serveur central.
+                    </p>
+                  </TrustCallout>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                      Nom de la boutique *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={boutiqueName}
-                      onChange={(e) => {
-                        setBoutiqueName(e.target.value);
-                        if (authError) setAuthError(null);
-                      }}
-                      placeholder="Ex. Boutique Wend-Panga"
-                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                      Ville *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={city}
-                      onChange={(e) => {
-                        setCity(e.target.value);
-                        if (authError) setAuthError(null);
-                      }}
-                      placeholder="Ex. Ouahigouya"
-                      className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-medium text-[#5A6B7C] mb-1.5">
-                      Quartier / adresse (facultatif)
-                    </label>
-                    <input
-                      type="text"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      placeholder="Ex. Marché central"
-                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-[#5A6B7C] mb-1.5">
-                      Activité (facultatif)
-                    </label>
-                    <input
-                      type="text"
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                      placeholder="Ex. Alimentation, Mode..."
-                      className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-                    />
-                  </div>
-                </div>
-
-                {plans.filter((p) => p.dashboardAccess).length > 0 && (
-                  <div>
-                    <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
-                      Formule de départ
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {plans
-                        .filter((p) => p.dashboardAccess)
-                        .map((plan) => {
-                          const active = selectedPlanId === plan.id;
-                          return (
-                            <button
-                              key={plan.id}
-                              type="button"
-                              onClick={() => setSelectedPlanId(plan.id)}
-                              className={`text-left px-3 py-2.5 rounded-xl border text-xs transition-colors ${
-                                active
-                                  ? 'border-[#1D5CA4] bg-[#EBF7F7] text-[#0B1F33]'
-                                  : 'border-[#DCE4ED] bg-white text-[#5A6B7C] hover:border-[#1D5CA4]'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-[#0B1F33]">{plan.name}</span>
-                                {active && <Check className="w-3.5 h-3.5 text-[#1D5CA4] shrink-0" />}
-                              </div>
-                              <p className="font-mono text-[11px] mt-0.5 text-[#1D5CA4]">
-                                {plan.priceFCFA === 0
-                                  ? `Gratuit · ${formatPlanDurationLabel(plan.durationDays)} (1re inscription · 1 seule fois)`
-                                  : `${formatFCFA(plan.priceFCFA)} / ${formatPlanDurationLabel(plan.durationDays)}`}
-                              </p>
-                            </button>
-                          );
-                        })}
+                  <form onSubmit={(e) => void handleRegisterSubmit(e)} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
+                        Nom et prénom du commerçant *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={ownerName}
+                        onChange={(e) => {
+                          setOwnerName(e.target.value);
+                          if (authError) setAuthError(null);
+                        }}
+                        placeholder="Ex. Aminata Traoré"
+                        className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                      />
                     </div>
-                  </div>
-                )}
 
-                {authError && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start gap-2"
-                  >
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{authError}</span>
-                  </div>
-                )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
+                          Nom de la boutique *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={boutiqueName}
+                          onChange={(e) => {
+                            setBoutiqueName(e.target.value);
+                            if (authError) setAuthError(null);
+                          }}
+                          placeholder="Ex. Boutique Wend-Panga"
+                          className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
+                          Ville *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={city}
+                          onChange={(e) => {
+                            setCity(e.target.value);
+                            if (authError) setAuthError(null);
+                          }}
+                          placeholder="Ex. Ouahigouya"
+                          className="w-full px-3.5 py-2.5 min-h-[46px] text-sm rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                        />
+                      </div>
+                    </div>
 
-                {authSuccess && (
-                  <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#15803D] font-medium flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{authSuccess}</span>
-                  </div>
-                )}
+                    <div>
+                      <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
+                        Numéro de téléphone de contact (facultatif)
+                      </label>
+                      <div className="flex gap-2">
+                        <select
+                          aria-label="Indicatif du pays"
+                          value={countryDialCode}
+                          onChange={(e) => setCountryDialCode(e.target.value)}
+                          className="w-28 shrink-0 px-2.5 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                        >
+                          {PHONE_COUNTRY_OPTIONS.map((opt) => (
+                            <option key={opt.code} value={opt.dialCode}>
+                              {opt.dialCode} {opt.code}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="relative flex-1 min-w-0">
+                          <Phone className="w-4 h-4 text-[#5A6B7C] absolute left-3 top-3.5" />
+                          <input
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="tel-national"
+                            value={phoneRaw}
+                            onChange={(e) => setPhoneRaw(e.target.value)}
+                            placeholder="Ex. 70 12 34 56"
+                            className="w-full pl-9 pr-3 py-2.5 min-h-[46px] text-sm font-mono rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                          />
+                        </div>
+                      </div>
+                    </div>
 
-                <button
-                  type="submit"
-                  disabled={
-                    isPending ||
-                    (!activeVerifiedLabel &&
-                      !verifiedIdentity &&
-                      !(onCreateLocalPhoneAccount && phoneRaw.trim() && pin.trim()))
-                  }
-                  className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#16794B] hover:bg-[#12623D] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
-                >
-                  {isPendingKey('cloud-register') ? (
-                    <>
-                      <ValidationSpinner size="sm" />
-                      <span>Enregistrement sur le serveur central…</span>
-                    </>
-                  ) : (
-                    <>
-                      <Store className="w-4 h-4" />
-                      <span>Créer ma boutique</span>
-                    </>
-                  )}
-                </button>
-              </form>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <div>
+                        <label className="block text-xs font-medium text-[#5A6B7C] mb-1.5">
+                          Quartier / adresse (facultatif)
+                        </label>
+                        <input
+                          type="text"
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          placeholder="Ex. Marché central"
+                          className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#5A6B7C] mb-1.5">
+                          Activité (facultatif)
+                        </label>
+                        <input
+                          type="text"
+                          value={category}
+                          onChange={(e) => setCategory(e.target.value)}
+                          placeholder="Ex. Alimentation, Mode..."
+                          className="w-full px-3.5 py-2.5 min-h-[44px] text-sm rounded-xl border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#C9A44B]"
+                        />
+                      </div>
+                    </div>
+
+                    {plans.filter((p) => p.dashboardAccess).length > 0 && (
+                      <div>
+                        <label className="block text-xs font-semibold text-[#0F2336] mb-1.5">
+                          Formule de départ
+                        </label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {plans
+                            .filter((p) => p.dashboardAccess)
+                            .map((plan) => {
+                              const active = selectedPlanId === plan.id;
+                              return (
+                                <button
+                                  key={plan.id}
+                                  type="button"
+                                  onClick={() => setSelectedPlanId(plan.id)}
+                                  className={`text-left px-3 py-2.5 rounded-xl border text-xs transition-colors ${
+                                    active
+                                      ? 'border-[#C9A44B] bg-[#FFFBEB] text-[#0B1F33]'
+                                      : 'border-[#DCE4ED] bg-white text-[#5A6B7C] hover:border-[#C9A44B]'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-[#0B1F33]">{plan.name}</span>
+                                    {active && <Check className="w-3.5 h-3.5 text-[#C9A44B] shrink-0" />}
+                                  </div>
+                                  <p className="font-mono text-[11px] mt-0.5 text-[#0B1F33]">
+                                    {plan.priceFCFA === 0
+                                      ? `Gratuit · ${formatPlanDurationLabel(plan.durationDays)} (1re inscription · 1 seule fois)`
+                                      : `${formatFCFA(plan.priceFCFA)} / ${formatPlanDurationLabel(plan.durationDays)}`}
+                                  </p>
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+
+                    {authError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3.5 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start gap-2"
+                      >
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{authError}</span>
+                      </div>
+                    )}
+
+                    {authSuccess && (
+                      <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#15803D] font-medium flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>{authSuccess}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={isPending}
+                      className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#17324D] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
+                    >
+                      {isPendingKey('cloud-register') ? (
+                        <>
+                          <ValidationSpinner size="sm" />
+                          <span>Enregistrement sur le serveur central…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Store className="w-4 h-4 text-[#DFBE6D]" />
+                          <span>Créer ma boutique</span>
+                        </>
+                      )}
+                    </button>
+                  </form>
+                </>
+              )}
 
               <div className="pt-4 border-t border-[#DCE4ED] text-center">
                 <button
                   type="button"
                   onClick={() => switchMode('login')}
-                  className="text-xs font-semibold text-[#1D5CA4] hover:underline min-h-[38px]"
+                  className="text-xs font-semibold text-[#0B1F33] hover:text-[#C9A44B] hover:underline min-h-[38px]"
                 >
-                  J’ai déjà un compte commerçant → Se connecter
+                  Vous avez déjà un compte ? Se connecter
                 </button>
               </div>
 

@@ -2099,7 +2099,10 @@ export const AdminConsoleView: React.FC<Props> = ({
                           <td className="py-3 px-4">
                             <p className="text-[#D5E1EC]">{shop.ownerName || '—'}</p>
                             <p className="text-xs font-mono text-[#9DB4CA]">
-                              {shop.ownerPhoneMasked || '—'}
+                              {shop.ownerPhoneMasked || shop.ownerEmailMasked || '—'}
+                              {shop.ownerPhoneMasked && shop.ownerEmailMasked
+                                ? ` · ${shop.ownerEmailMasked}`
+                                : ''}
                             </p>
                           </td>
                           <td className="py-3 px-4 font-mono">
@@ -2490,7 +2493,9 @@ export const AdminConsoleView: React.FC<Props> = ({
                             </span>
                           </div>
                           <p className="text-xs text-[#C6DAEE] truncate">
-                            {shop.ownerName || '—'} · {shop.city || '—'} · {shop.ownerPhoneMasked || '—'}
+                            {shop.ownerName || '—'} · {shop.city || '—'} ·{' '}
+                            {shop.ownerPhoneMasked || shop.ownerEmailMasked || '—'}
+                            {shop.authProvider === 'google' ? ' · Google' : ''}
                           </p>
                           <p className="text-[11px] font-mono text-[#9DB4CA]">
                             {shop.boutiqueId} · {shop.subscriptionPlanId.toUpperCase()} · {shop.devices.length}{' '}

@@ -60,6 +60,8 @@ export interface ApkShopRecord {
   ownerName: string;
   ownerPhoneMasked: string;
   ownerPhoneHash: string;
+  ownerEmailMasked?: string;
+  authProvider?: 'google' | 'email' | 'phone_pin';
   ownerUid?: string;
   ownerPhotoDataUrl?: string;
   city: string;
@@ -120,6 +122,8 @@ export interface PublicApkShopView {
   shopName: string;
   ownerName: string;
   ownerPhoneMasked: string;
+  ownerEmailMasked?: string;
+  authProvider?: 'google' | 'email' | 'phone_pin';
   ownerPhotoDataUrl?: string;
   city: string;
   category: string;
@@ -474,6 +478,8 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       shopName: shop.shopName,
       ownerName: shop.ownerName,
       ownerPhoneMasked: shop.ownerPhoneMasked,
+      ...(shop.ownerEmailMasked ? { ownerEmailMasked: shop.ownerEmailMasked } : {}),
+      ...(shop.authProvider ? { authProvider: shop.authProvider } : {}),
       ...(shop.ownerPhotoDataUrl ? { ownerPhotoDataUrl: shop.ownerPhotoDataUrl } : {}),
       city: shop.city,
       category: shop.category,
@@ -650,21 +656,38 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     const authUser = await options.authenticateMerchant(req, res);
     if (!authUser) return;
     const isVerifiedGoogleIdentity =
-      authUser.emailVerified === true && authUser.signInProvider === 'google.com';
+      authUser.emailVerified === true &&
+      authUser.signInProvider === 'google.com' &&
+      typeof authUser.email === 'string' &&
+      authUser.email.trim().includes('@');
+    const isVerifiedPasswordIdentity =
+      authUser.signInProvider === 'password' &&
+      typeof authUser.email === 'string' &&
+      authUser.email.trim().includes('@');
     const isVerifiedPhonePinIdentity =
       Boolean(
         (authUser.phoneNumber || authUser.phoneVerified === true) &&
         authUser.pinVerified === true &&
         authUser.authMethod === 'phone_pin',
       );
-    if (!isVerifiedGoogleIdentity && !isVerifiedPhonePinIdentity) {
+    if (!isVerifiedGoogleIdentity && !isVerifiedPasswordIdentity && !isVerifiedPhonePinIdentity) {
       res.status(401).json({
         ok: false,
         code: 'VERIFIED_AUTH_METHOD_REQUIRED',
-        error: 'Une session Google vérifiée ou une session téléphone + PIN validée par le serveur est obligatoire pour enregistrer une boutique.',
+        error:
+          'Une session Google vérifiée, une session e-mail/mot de passe Firebase ou une session téléphone + PIN validée par le serveur est obligatoire pour enregistrer une boutique.',
       });
       return;
     }
+    const verifiedAuthProvider: 'google' | 'email' | 'phone_pin' = isVerifiedGoogleIdentity
+      ? 'google'
+      : isVerifiedPasswordIdentity
+        ? 'email'
+        : 'phone_pin';
+    const ownerEmailMasked =
+      typeof authUser.email === 'string' && authUser.email.trim().includes('@')
+        ? maskEmailForAudit(authUser.email.trim())
+        : undefined;
     const now = nowMs();
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
     const boutiqueId = cleanText(body.boutiqueId, 128);
@@ -763,6 +786,12 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         }
         if (city) existingShop.city = city;
         if (category) existingShop.category = category;
+        if (ownerEmailMasked && !existingShop.ownerEmailMasked) {
+          existingShop.ownerEmailMasked = ownerEmailMasked;
+        }
+        if (!existingShop.authProvider) {
+          existingShop.authProvider = verifiedAuthProvider;
+        }
         if (!(await persistShop(boutiqueId))) {
         res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
         return;
@@ -809,6 +838,12 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       };
       existingShop.devices.push(newDevice);
       existingShop.lastSeenAt = nowIso;
+      if (ownerEmailMasked && !existingShop.ownerEmailMasked) {
+        existingShop.ownerEmailMasked = ownerEmailMasked;
+      }
+      if (!existingShop.authProvider) {
+        existingShop.authProvider = verifiedAuthProvider;
+      }
       appendAudit({
         action: 'shop_registered',
         boutiqueId,
@@ -848,6 +883,8 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       ownerName,
       ownerPhoneMasked,
       ownerPhoneHash,
+      ...(ownerEmailMasked ? { ownerEmailMasked } : {}),
+      authProvider: verifiedAuthProvider,
       ...(typeof body.ownerPhotoDataUrl === 'string' &&
       body.ownerPhotoDataUrl.length >= 32 &&
       body.ownerPhotoDataUrl.length <= 120_000 &&
@@ -879,9 +916,14 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       action: 'shop_registered',
       boutiqueId,
       actorUid: authUser.uid,
-      actorLabel: 'Commerçant authentifié Firebase',
-      reason: 'Première synchronisation boutique locale',
-      details: `${shopName} (${platform}, v=${appVersion})`,
+      actorLabel:
+        verifiedAuthProvider === 'google'
+          ? 'Commerçant vérifié Google'
+          : verifiedAuthProvider === 'email'
+            ? 'Commerçant Firebase E-mail'
+            : 'Commerçant vérifié Téléphone + PIN',
+      reason: 'Première synchronisation boutique centrale',
+      details: `${shopName} (${verifiedAuthProvider}, ${platform}, v=${appVersion})`,
     });
     if (!(await persistShop(boutiqueId))) {
         res.status(503).json({ ok: false, code: 'REGISTRY_WRITE_FAILED', error: 'Impossible de sauvegarder la modification dans le registre central. Réessayez.' });
@@ -948,6 +990,22 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     if (city) shop.city = city;
     const category = cleanText(body.category, 80);
     if (category) shop.category = category;
+    if (
+      !shop.ownerEmailMasked &&
+      typeof authUser.email === 'string' &&
+      authUser.email.trim().includes('@')
+    ) {
+      shop.ownerEmailMasked = maskEmailForAudit(authUser.email.trim());
+    }
+    if (!shop.authProvider) {
+      if (authUser.signInProvider === 'google.com' && authUser.emailVerified === true) {
+        shop.authProvider = 'google';
+      } else if (authUser.signInProvider === 'password') {
+        shop.authProvider = 'email';
+      } else if (authUser.authMethod === 'phone_pin') {
+        shop.authProvider = 'phone_pin';
+      }
+    }
     if (body.clearOwnerPhoto === true) {
       shop.ownerPhotoDataUrl = undefined;
     } else if (
@@ -1155,6 +1213,8 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
         s.shopName.toLowerCase().includes(search) ||
         s.ownerName.toLowerCase().includes(search) ||
         s.ownerPhoneMasked.toLowerCase().includes(search) ||
+        (s.ownerEmailMasked || '').toLowerCase().includes(search) ||
+        (s.authProvider || '').toLowerCase().includes(search) ||
         s.city.toLowerCase().includes(search)
       );
     });

@@ -1118,6 +1118,87 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     }
   });
 
+  app.post('/api/auth/verify-session', async (req: Request, res: Response) => {
+    const rawHeader = req.headers['x-firebase-id-token'];
+    const headerToken = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+      typeof authHeader === 'string' && authHeader.toLowerCase().startsWith('bearer ')
+        ? authHeader.slice(7).trim()
+        : '';
+    const idToken = (typeof headerToken === 'string' ? headerToken.trim() : '') || bearerToken;
+
+    if (!idToken) {
+      res.status(401).json({
+        ok: false,
+        code: 'MISSING_FIREBASE_TOKEN',
+        error: 'Jeton d’authentification Firebase manquant.',
+      });
+      return;
+    }
+
+    try {
+      const verified = await verifyIdToken(idToken);
+      const isGoogleVerified =
+        verified.signInProvider === 'google.com' &&
+        verified.emailVerified === true &&
+        typeof verified.email === 'string' &&
+        verified.email.trim().includes('@');
+      const isPasswordValid =
+        verified.signInProvider === 'password' &&
+        typeof verified.email === 'string' &&
+        verified.email.trim().includes('@');
+      const isPhonePinVerified = Boolean(
+        (verified.phoneNumber || verified.phoneVerified === true) &&
+          verified.pinVerified === true &&
+          verified.authMethod === 'phone_pin',
+      );
+
+      if (!isGoogleVerified && !isPasswordValid && !isPhonePinVerified) {
+        res.status(403).json({
+          ok: false,
+          code: 'VERIFIED_AUTH_METHOD_REQUIRED',
+          error:
+            'Utilisez un compte Google vérifié ou une adresse e-mail et mot de passe Firebase. La vérification par SMS sera bientôt disponible.',
+        });
+        return;
+      }
+
+      res.status(200).set('Cache-Control', 'no-store').json({
+        ok: true,
+        uid: verified.uid,
+        email: typeof verified.email === 'string' ? verified.email.trim() : undefined,
+        emailVerified: verified.emailVerified === true,
+        signInProvider: verified.signInProvider,
+        authMethod: isGoogleVerified
+          ? 'google'
+          : isPasswordValid
+            ? 'email'
+            : 'phone_pin',
+        doubleVerified: isGoogleVerified || isPhonePinVerified,
+        serverNowIso: new Date().toISOString(),
+      });
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'TOKEN_REVOKED') {
+        res.status(401).json({
+          ok: false,
+          code: 'TOKEN_REVOKED',
+          error: 'Votre session Firebase a été révoquée. Reconnectez-vous.',
+        });
+        return;
+      }
+      res.status(401).json({
+        ok: false,
+        code: 'INVALID_FIREBASE_TOKEN',
+        error: 'Impossible de vérifier votre session Firebase auprès du serveur central.',
+      });
+    }
+  });
+
   app.get('/api/billing/server-time', (_req: Request, res: Response) => {
     const serverNowMs = Date.now();
     res.status(200).set('Cache-Control', 'no-store').json({

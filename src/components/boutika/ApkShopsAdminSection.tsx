@@ -405,6 +405,14 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                       <div className="text-[11px] font-mono text-[#9CB4CA] mt-0.5 truncate">
                         {shop.boutiqueId} · {shop.ownerName}
                         {shop.ownerPhoneMasked ? ` · ${shop.ownerPhoneMasked}` : ''}
+                        {shop.ownerEmailMasked ? ` · ${shop.ownerEmailMasked}` : ''}
+                        {shop.authProvider === 'google'
+                          ? ' · Google'
+                          : shop.authProvider === 'email'
+                            ? ' · E-mail'
+                            : shop.authProvider === 'phone_pin'
+                              ? ' · Tél+PIN'
+                              : ''}
                       </div>
                     </div>
                   </div>
@@ -478,6 +486,26 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                 <div className="text-[#8CA6BF] text-[10px]">Téléphone</div>
                 <div className="text-white font-semibold mt-0.5">
                   {selectedShop.ownerPhoneMasked || '—'}
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#102438] p-2.5">
+                <div className="text-[#8CA6BF] text-[10px]">E-mail vérifié</div>
+                <div className="text-white font-semibold mt-0.5 truncate">
+                  {selectedShop.ownerEmailMasked || '—'}
+                </div>
+              </div>
+              <div className="rounded-xl bg-[#102438] p-2.5">
+                <div className="text-[#8CA6BF] text-[10px]">Connexion</div>
+                <div className="text-white font-semibold mt-0.5">
+                  {selectedShop.authProvider === 'google'
+                    ? 'Google vérifié'
+                    : selectedShop.authProvider === 'email'
+                      ? 'E-mail / mot de passe'
+                      : selectedShop.authProvider === 'phone_pin'
+                        ? 'Téléphone + PIN'
+                        : selectedShop.accountMode === 'firebase'
+                          ? 'Firebase'
+                          : 'Locale'}
                 </div>
               </div>
               <div className="rounded-xl bg-[#102438] p-2.5">
