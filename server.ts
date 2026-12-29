@@ -938,7 +938,8 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       typeof verifiedUser.email === 'string' &&
       verifiedUser.email.trim().length >= 3;
     const verifiedPhoneProvider =
-      provider === 'phone' &&
+      (provider === 'phone' ||
+        (provider === 'custom' && verifiedUser.authMethod === 'phone_pin')) &&
       typeof verifiedUser.phoneNumber === 'string' &&
       verifiedUser.phoneNumber.length >= 7 &&
       verifiedUser.pinVerified === true &&
