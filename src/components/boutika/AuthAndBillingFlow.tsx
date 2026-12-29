@@ -12,7 +12,6 @@ import {
   Info,
   Lock,
   Mail,
-  MessageSquare,
   Phone,
   RefreshCw,
   ShieldCheck,
@@ -64,10 +63,8 @@ import {
 } from '../../services/emailPasswordAuth';
 import {
   clearMerchantRecaptcha,
-  isPhoneSmsAuthEnabled,
   MAX_MERCHANT_PIN_LENGTH,
   MIN_MERCHANT_PIN_LENGTH,
-  PHONE_SMS_COMING_SOON_MESSAGE,
   validateMerchantPin,
 } from '../../services/merchantPhoneAuth';
 import { formatPlanDurationLabel } from '../../utils/publicTariffs';
@@ -191,7 +188,6 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   const [viewMode, setViewMode] = useState<AuthViewMode>(() =>
     initialStep === 'onboarding' || initialAuthMode === 'register' ? 'register' : 'login',
   );
-  const smsEnabled = isPhoneSmsAuthEnabled();
 
   // Feedback global
   const [authError, setAuthError] = useState<string | null>(null);
@@ -779,32 +775,6 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     </div>
   );
 
-  const renderDisabledSmsOption = (label: string) => (
-    <div className="space-y-1.5">
-      <button
-        type="button"
-        disabled
-        aria-disabled="true"
-        data-testid="sms-auth-disabled-button"
-        title={PHONE_SMS_COMING_SOON_MESSAGE}
-        className="w-full py-2.5 px-3.5 min-h-[46px] rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] text-[#64748B] text-xs font-semibold flex items-center justify-between gap-2 cursor-not-allowed opacity-85"
-      >
-        <span className="inline-flex items-center gap-2 min-w-0 text-left">
-          <MessageSquare className="w-4 h-4 shrink-0 text-[#94A3B8]" />
-          <span className="truncate">{label}</span>
-        </span>
-        <span className="shrink-0 px-2 py-0.5 rounded-md bg-[#0B1F33] text-[#DFBE6D] text-[10px] font-bold whitespace-nowrap">
-          Bientôt disponible
-        </span>
-      </button>
-      {!smsEnabled && (
-        <p className="text-[11px] text-[#64748B] text-center leading-snug">
-          L’authentification par SMS sera activée prochainement. Aucun SMS n’est envoyé pour le moment.
-        </p>
-      )}
-    </div>
-  );
-
   const renderVerifiedBanner = () =>
     activeVerifiedLabel ? (
       <div className="rounded-xl border border-[#A7D9C0] bg-[#ECFDF5] p-3.5 space-y-2">
@@ -1119,7 +1089,6 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 </form>
               )}
 
-              {renderDisabledSmsOption('Se connecter avec un numéro (SMS)')}
 
               <div className="pt-4 border-t border-[#DCE4ED] space-y-2.5 text-center">
                 <button
@@ -1322,7 +1291,6 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                     </button>
                   </form>
 
-                  {renderDisabledSmsOption("S'inscrire avec un numéro de téléphone (SMS)")}
                 </>
               ) : (
                 <>
