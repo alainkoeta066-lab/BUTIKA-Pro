@@ -55,13 +55,13 @@ jobs:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-          CLOUD_RUN_REGION: ${{ vars.CLOUD_RUN_REGION }}
+          CLOUD_RUN_REGION: europe-west2
           CLOUD_RUN_SERVICE: boutika-gestion-api
           CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
           ADMIN_OWNER_EMAIL: ${{ vars.ADMIN_OWNER_EMAIL }}
         run: |
           set -euo pipefail
-          for name in GCP_PROJECT_ID GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT CLOUD_RUN_REGION CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT ADMIN_OWNER_EMAIL; do
+          for name in GCP_PROJECT_ID GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT ADMIN_OWNER_EMAIL; do
             if [ -z "${!name:-}" ]; then
               echo "::error::GitHub Actions variable $name is missing."
               exit 1
