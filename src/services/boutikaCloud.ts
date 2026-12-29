@@ -283,11 +283,12 @@ async function verifyMerchantIdentityWithServer(
     user.emailVerified === true &&
     Boolean(user.email);
   const isVerifiedPhoneProvider =
-    (provider === 'phone' || provider === 'custom') &&
-    Boolean(user.phoneNumber) &&
-    tokenResult.claims.pinVerified === true &&
-    tokenResult.claims.phoneVerified === true &&
-    (provider === 'phone' || tokenResult.claims.authMethod === 'phone_pin');
+    (provider === 'phone' && Boolean(user.phoneNumber)) ||
+    (provider === 'custom' &&
+      Boolean(user.phoneNumber) &&
+      tokenResult.claims.pinVerified === true &&
+      tokenResult.claims.phoneVerified === true &&
+      tokenResult.claims.authMethod === 'phone_pin');
 
   if (!isVerifiedEmailProvider && !isVerifiedPhoneProvider) {
     throw Object.assign(
