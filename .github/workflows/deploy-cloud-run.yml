@@ -56,12 +56,12 @@ jobs:
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
           CLOUD_RUN_REGION: ${{ vars.CLOUD_RUN_REGION }}
-          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          CLOUD_RUN_SERVICE: boutika-gestion-api
           CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
           ADMIN_OWNER_EMAIL: ${{ vars.ADMIN_OWNER_EMAIL }}
         run: |
           set -euo pipefail
-          for name in GCP_PROJECT_ID GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT CLOUD_RUN_REGION CLOUD_RUN_SERVICE CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT ADMIN_OWNER_EMAIL; do
+          for name in GCP_PROJECT_ID GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT CLOUD_RUN_REGION CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT ADMIN_OWNER_EMAIL; do
             if [ -z "${!name:-}" ]; then
               echo "::error::GitHub Actions variable $name is missing."
               exit 1
@@ -143,7 +143,13 @@ jobs:
           printf '%s\n' '### Déploiement Cloud Run vérifié' >> "$GITHUB_STEP_SUMMARY"
           printf -- '- **URL HTTPS Cloud Run (`VITE_API_BASE_URL`)** : `%s`\n' "${SERVICE_URL}" >> "$GITHUB_STEP_SUMMARY"
 
-          curl --fail --silent --show-error --retry 10 --retry-delay 5 --retry-all-errors --max-time 20 "${SERVICE_URL}/api/health" -o "$RUNNER_TEMP/boutika-cloud-run-health.json"
+          HEALTH_HEADERS="$RUNNER_TEMP/boutika-cloud-run-health-headers.txt"
+          curl --fail --silent --show-error --retry 10 --retry-delay 5 --retry-all-errors --max-time 20 -D "$HEALTH_HEADERS" "${SERVICE_URL}/api/health" -o "$RUNNER_TEMP/boutika-cloud-run-health.json"
+          if ! grep -Eiq "^content-type: *application/json" "$HEALTH_HEADERS"; then
+            echo "::error::Le service Cloud Run BOUTIKA ne renvoie pas un Content-Type JSON sur /api/health."
+            head -c 500 "$RUNNER_TEMP/boutika-cloud-run-health.json" || true
+            exit 1
+          fi
           node - "$RUNNER_TEMP/boutika-cloud-run-health.json" <<'NODE'
           const fs = require('node:fs');
           const health = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
