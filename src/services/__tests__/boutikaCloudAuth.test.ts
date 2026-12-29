@@ -51,6 +51,7 @@ describe('boutikaCloud — Google Auth commerçant actif', () => {
       emailVerified: true,
       displayName: 'Commerçant Test',
       getIdToken: vi.fn(async () => 'merchant-id-token'),
+      getIdTokenResult: vi.fn(async () => ({ token: 'merchant-id-token', signInProvider: 'google.com', claims: {} })),
     };
     authMocks.signInWithPopup.mockResolvedValueOnce({ user: fakeUser });
     const originalFetch = globalThis.fetch;
@@ -68,7 +69,7 @@ describe('boutikaCloud — Google Auth commerçant actif', () => {
     try {
       const user = await signInWithGoogleCloud('commercant@gmail.com');
       expect(user).toEqual(fakeUser);
-      expect(fakeUser.getIdToken).toHaveBeenCalledWith(true);
+      expect(fakeUser.getIdTokenResult).toHaveBeenCalledWith(true);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('/api/auth/verify-merchant'),
@@ -94,6 +95,7 @@ describe('boutikaCloud — Google Auth commerçant actif', () => {
       email: 'refuse@gmail.com',
       emailVerified: true,
       getIdToken: vi.fn(async () => 'merchant-id-token'),
+      getIdTokenResult: vi.fn(async () => ({ token: 'merchant-id-token', signInProvider: 'google.com', claims: {} })),
     };
     authMocks.signInWithPopup.mockResolvedValueOnce({ user: fakeUser });
     authMocks.signOut.mockResolvedValueOnce(undefined);
