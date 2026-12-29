@@ -45,8 +45,9 @@ jobs:
             const u = new URL(process.env.API_BASE_URL);
             const h = u.hostname.toLowerCase();
             const privateV4 = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(h);
-            if (u.protocol !== "https:" || !h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "0.0.0.0" || h === "::1" || privateV4) {
-              console.error("::error::VITE_API_BASE_URL doit être une URL HTTPS publique, sans adresse locale ou privée.");
+            const isAiStudioPreview = /^ais-(dev|pre)-.*\.run\.app$/i.test(h);
+            if (u.protocol !== "https:" || !h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "0.0.0.0" || h === "::1" || privateV4 || isAiStudioPreview) {
+              console.error("::error::VITE_API_BASE_URL doit être l’URL HTTPS du vrai service Cloud Run (pas une adresse locale, privée ni une prévisualisation AI Studio ais-dev/ais-pre).");
               process.exit(1);
             }
           '

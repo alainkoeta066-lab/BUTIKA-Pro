@@ -151,6 +151,59 @@ describe('Double vérification Google & suivi à distance dans la Console Admin'
       doubleVerified: true,
     });
 
+    // 2b. Alias /api/auth/verify-merchant avec vérification stricte serveur
+    const verifyMerchantOk = await fetch(`${base}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Firebase-ID-Token': 'merchant-google-ok',
+      },
+      body: JSON.stringify({
+        expectedUid: 'merchant-google-1',
+        expectedProvider: 'google.com',
+        expectedEmail: 'fatima.commercant@gmail.com',
+      }),
+    });
+    expect(verifyMerchantOk.status).toBe(200);
+    expect(await verifyMerchantOk.json()).toMatchObject({
+      ok: true,
+      authMethod: 'google',
+      doubleVerified: true,
+    });
+
+    const uidMismatchRes = await fetch(`${base}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Firebase-ID-Token': 'merchant-google-ok',
+      },
+      body: JSON.stringify({ expectedUid: 'autre-uid' }),
+    });
+    expect(uidMismatchRes.status).toBe(403);
+    expect(await uidMismatchRes.json()).toMatchObject({ ok: false, code: 'UID_MISMATCH' });
+
+    const providerMismatchRes = await fetch(`${base}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Firebase-ID-Token': 'merchant-google-ok',
+      },
+      body: JSON.stringify({ expectedProvider: 'password' }),
+    });
+    expect(providerMismatchRes.status).toBe(403);
+    expect(await providerMismatchRes.json()).toMatchObject({ ok: false, code: 'PROVIDER_MISMATCH' });
+
+    const emailMismatchRes = await fetch(`${base}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Firebase-ID-Token': 'merchant-google-ok',
+      },
+      body: JSON.stringify({ expectedEmail: 'autre@gmail.com' }),
+    });
+    expect(emailMismatchRes.status).toBe(403);
+    expect(await emailMismatchRes.json()).toMatchObject({ ok: false, code: 'EMAIL_MISMATCH' });
+
     // 3. Enregistrement central boutique + appareil Android
     const regRes = await fetch(`${base}/api/apk/register`, {
       method: 'POST',

@@ -285,7 +285,11 @@ export async function verifyFirebaseTokenWithCentralServer(params: {
         Accept: 'application/json',
         'X-Firebase-ID-Token': token,
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify({
+        ...(params.expectedUid ? { expectedUid: params.expectedUid } : {}),
+        ...(params.expectedEmail ? { expectedEmail: params.expectedEmail } : {}),
+        ...(params.expectedProvider ? { expectedProvider: params.expectedProvider } : {}),
+      }),
     });
 
     const contentType = (res.headers.get('content-type') || '').toLowerCase();

@@ -1118,7 +1118,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     }
   });
 
-  app.post('/api/auth/verify-session', async (req: Request, res: Response) => {
+  const handleVerifySession = async (req: Request, res: Response): Promise<void> => {
     const rawHeader = req.headers['x-firebase-id-token'];
     const headerToken = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
     const authHeader = req.headers.authorization;
@@ -1137,17 +1137,21 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       return;
     }
 
+    const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const expectedUid = typeof body.expectedUid === 'string' ? body.expectedUid.trim() : '';
+    const expectedEmail = typeof body.expectedEmail === 'string' ? body.expectedEmail.trim().toLowerCase() : '';
+    const expectedProvider = typeof body.expectedProvider === 'string' ? body.expectedProvider.trim() : '';
+
     try {
       const verified = await verifyIdToken(idToken);
+      const cleanEmail = typeof verified.email === 'string' ? verified.email.trim() : undefined;
       const isGoogleVerified =
         verified.signInProvider === 'google.com' &&
         verified.emailVerified === true &&
-        typeof verified.email === 'string' &&
-        verified.email.trim().includes('@');
+        Boolean(cleanEmail && cleanEmail.includes('@'));
       const isPasswordValid =
         verified.signInProvider === 'password' &&
-        typeof verified.email === 'string' &&
-        verified.email.trim().includes('@');
+        Boolean(cleanEmail && cleanEmail.includes('@'));
       const isPhonePinVerified = Boolean(
         (verified.phoneNumber || verified.phoneVerified === true) &&
           verified.pinVerified === true &&
@@ -1164,10 +1168,37 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
         return;
       }
 
+      if (expectedUid && verified.uid !== expectedUid) {
+        res.status(403).json({
+          ok: false,
+          code: 'UID_MISMATCH',
+          error: 'L’UID Firebase vérifié ne correspond pas à la demande.',
+        });
+        return;
+      }
+
+      if (expectedProvider && verified.signInProvider !== expectedProvider) {
+        res.status(403).json({
+          ok: false,
+          code: 'PROVIDER_MISMATCH',
+          error: 'Le fournisseur d’authentification vérifié ne correspond pas à la méthode demandée.',
+        });
+        return;
+      }
+
+      if (expectedEmail && (!cleanEmail || cleanEmail.toLowerCase() !== expectedEmail)) {
+        res.status(403).json({
+          ok: false,
+          code: 'EMAIL_MISMATCH',
+          error: 'L’adresse e-mail vérifiée ne correspond pas à la demande.',
+        });
+        return;
+      }
+
       res.status(200).set('Cache-Control', 'no-store').json({
         ok: true,
         uid: verified.uid,
-        email: typeof verified.email === 'string' ? verified.email.trim() : undefined,
+        email: cleanEmail,
         emailVerified: verified.emailVerified === true,
         signInProvider: verified.signInProvider,
         authMethod: isGoogleVerified
@@ -1197,7 +1228,10 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
         error: 'Impossible de vérifier votre session Firebase auprès du serveur central.',
       });
     }
-  });
+  };
+
+  app.post('/api/auth/verify-session', handleVerifySession);
+  app.post('/api/auth/verify-merchant', handleVerifySession);
 
   app.get('/api/billing/server-time', (_req: Request, res: Response) => {
     const serverNowMs = Date.now();
