@@ -152,6 +152,19 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
       const data = write?.[1];
       return { exists: () => Boolean(data), data: () => data };
     });
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/auth/verify-merchant')) {
+        return Promise.resolve(new Response(JSON.stringify({
+          ok: true,
+          uid: 'uidNewMerchant01',
+          email: 'nouveau.marchand@gmail.com',
+          provider: 'google.com',
+          emailVerified: true,
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      return originalFetch(input, init);
+    }));
     onboardingMocks.getDocsMock.mockReset();
     onboardingMocks.getDocsMock.mockResolvedValue({ docs: [] });
     onboardingMocks.setDocMock.mockReset();
