@@ -261,18 +261,39 @@ export async function consumeGoogleRedirectResult(
  * Vérifie une seconde fois l'identité Google auprès du serveur central Firebase Admin.
  * Aucun parcours marchand ne continue si le serveur n'a pas confirmé le même UID/e-mail.
  */
-async function verifyMerchantGoogleIdentityWithServer(user: User): Promise<void> {
-  if (!user.uid || !user.email || user.emailVerified !== true) {
-    throw Object.assign(new Error('Un compte Google avec une adresse e-mail vérifiée est obligatoire.'), {
-      code: 'auth/unverified-email',
+async function verifyMerchantIdentityWithServer(
+  user: User,
+  requiredProvider?: string,
+): Promise<string> {
+  if (!user.uid) {
+    throw Object.assign(new Error('Identité Firebase absente.'), { code: 'auth/invalid-user' });
+  }
+
+  const tokenResult = await user.getIdTokenResult(true);
+  const idToken = tokenResult.token;
+  const provider = tokenResult.signInProvider || '';
+  if (!idToken || !provider || (requiredProvider && provider !== requiredProvider)) {
+    throw Object.assign(new Error('Le fournisseur Firebase ne correspond pas à la méthode de connexion sélectionnée.'), {
+      code: 'auth/invalid-user-token',
     });
   }
 
-  const idToken = await user.getIdToken(true);
-  if (!idToken) {
-    throw Object.assign(new Error('Firebase n’a pas fourni de jeton d’identité.'), {
-      code: 'auth/invalid-user-token',
-    });
+  const isVerifiedEmailProvider =
+    (provider === 'google.com' || provider === 'password') &&
+    user.emailVerified === true &&
+    Boolean(user.email);
+  const isVerifiedPhoneProvider =
+    (provider === 'phone' || provider === 'custom') &&
+    Boolean(user.phoneNumber) &&
+    tokenResult.claims.pinVerified === true &&
+    tokenResult.claims.phoneVerified === true &&
+    (provider === 'phone' || tokenResult.claims.authMethod === 'phone_pin');
+
+  if (!isVerifiedEmailProvider && !isVerifiedPhoneProvider) {
+    throw Object.assign(
+      new Error('Compte Google/e-mail vérifié ou compte téléphone déjà confirmé par le serveur requis.'),
+      { code: 'auth/unverified-identity' },
+    );
   }
 
   const apiBase = resolveApiBaseUrl();
@@ -296,7 +317,7 @@ async function verifyMerchantGoogleIdentityWithServer(user: User): Promise<void>
     });
   } catch {
     throw Object.assign(
-      new Error('Le serveur central est inaccessible. Votre inscription Google n’a pas été validée. Réessayez avec une connexion Internet.'),
+      new Error('Le serveur central est inaccessible. Votre inscription n’a pas été validée. Réessayez avec une connexion Internet.'),
       { code: 'auth/merchant-server-unavailable' },
     );
   }
@@ -310,26 +331,32 @@ async function verifyMerchantGoogleIdentityWithServer(user: User): Promise<void>
   }
 
   const payload = (await response.json().catch(() => null)) as
-    | { ok?: boolean; uid?: string; email?: string; provider?: string; emailVerified?: boolean; error?: string }
+    | { ok?: boolean; uid?: string; email?: string; provider?: string; emailVerified?: boolean; phoneVerified?: boolean; error?: string }
     | null;
   if (!response.ok || payload?.ok !== true) {
     throw Object.assign(
-      new Error(payload?.error || `Le serveur central a refusé la vérification Google (HTTP ${response.status}).`),
+      new Error(payload?.error || `Le serveur central a refusé la vérification de l’identité (HTTP ${response.status}).`),
       { code: 'auth/merchant-server-verification-failed' },
     );
   }
 
+  const emailMatches =
+    isVerifiedEmailProvider &&
+    payload.email?.trim().toLowerCase() === user.email?.trim().toLowerCase() &&
+    payload.emailVerified === true;
+  const phoneMatches = isVerifiedPhoneProvider && payload.phoneVerified === true;
   if (
     payload.uid !== user.uid ||
-    payload.email?.trim().toLowerCase() !== user.email.trim().toLowerCase() ||
-    payload.provider !== 'google.com' ||
-    payload.emailVerified !== true
+    payload.provider !== provider ||
+    (!emailMatches && !phoneMatches)
   ) {
     throw Object.assign(
-      new Error('La vérification serveur ne correspond pas au compte Google sélectionné. Déconnexion de sécurité effectuée.'),
+      new Error('La vérification serveur ne correspond pas au compte Firebase sélectionné. Déconnexion de sécurité effectuée.'),
       { code: 'auth/merchant-identity-mismatch' },
     );
   }
+
+  return idToken;
 }
 
 /**
@@ -339,7 +366,7 @@ async function verifyMerchantGoogleIdentityWithServer(user: User): Promise<void>
 export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
   const res = await signInWithNativeGoogle(emailHint);
   try {
-    await verifyMerchantGoogleIdentityWithServer(res.user);
+    await verifyMerchantIdentityWithServer(res.user, 'google.com');
     return res.user;
   } catch (error) {
     await signOutNativeGoogle().catch(() => {});
@@ -1643,21 +1670,15 @@ export async function createCloudBoutique(params: {
   const { user, boutiqueInput, plan, provider, startDate, expirationDate, skipDuplicateCheck } =
     params;
 
+  // Vérification serveur obligatoire au moment même de l'inscription (y compris après restauration de session).
+  await verifyMerchantIdentityWithServer(user);
+
   // Empêche la création d'un doublon vide si ce compte Google possède déjà une boutique Cloud
   if (!skipDuplicateCheck) {
     const existingBoutiqueId = await findExistingMerchantBoutiqueId(user.uid);
     if (existingBoutiqueId) {
       return existingBoutiqueId;
     }
-  }
-
-  // Rafraîchir le jeton avant toute écriture Cloud ; une erreur doit bloquer l'inscription.
-  if (!user.uid || (user.emailVerified !== true && !user.phoneNumber)) {
-    throw new Error('Identité Firebase non vérifiée : impossible de créer cette boutique.');
-  }
-  const registrationIdToken = await user.getIdToken(true);
-  if (!registrationIdToken) {
-    throw new Error('Jeton Firebase indisponible : inscription centrale refusée.');
   }
 
   const allowedPresets: ReadonlyArray<BoutiqueProfile['logoPreset']> = [
