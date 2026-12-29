@@ -8,12 +8,14 @@ const cloudMocks = vi.hoisted(() => {
   const batchCommitMock = vi.fn().mockResolvedValue(undefined);
   const signInWithPopupMock = vi.fn();
   const getDocsFromServerMock = vi.fn().mockResolvedValue({ empty: true, docs: [] });
+  const getDocFromServerMock = vi.fn();
 
   return {
     batchSetMock,
     batchCommitMock,
     signInWithPopupMock,
     getDocsFromServerMock,
+    getDocFromServerMock,
   };
 });
 
@@ -56,6 +58,7 @@ vi.mock('firebase/firestore', () => ({
   })),
   enableNetwork: vi.fn().mockResolvedValue(undefined),
   getDoc: vi.fn(),
+  getDocFromServer: cloudMocks.getDocFromServerMock,
   getDocs: vi.fn().mockResolvedValue({ empty: true, docs: [] }),
   getDocsFromServer: cloudMocks.getDocsFromServerMock,
   limit: vi.fn(),
@@ -216,6 +219,13 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
     vi.stubGlobal('localStorage', mockLocalStorage);
     resetGoogleAuthStateForTests();
     vi.clearAllMocks();
+    cloudMocks.getDocFromServerMock.mockImplementation(async (ref: { path?: string }) => {
+      const write = [...cloudMocks.batchSetMock.mock.calls].reverse().find(
+        ([target]) => (target as { path?: string })?.path === ref.path,
+      );
+      const data = write?.[1];
+      return { exists: () => Boolean(data), data: () => data };
+    });
   });
 
   afterEach(async () => {
@@ -241,6 +251,16 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
       photoURL: null,
     } as unknown as User;
     cloudMocks.signInWithPopupMock.mockResolvedValueOnce({ user: googleUser });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({
+        ok: true,
+        uid: 'uid-pc-merchant-01',
+        email: 'aminata.cloud@gmail.com',
+        provider: 'google.com',
+        emailVerified: true,
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )));
 
     const user = await signInWithGoogleCloud('aminata.cloud@gmail.com');
     expect(user.email).toBe('aminata.cloud@gmail.com');
