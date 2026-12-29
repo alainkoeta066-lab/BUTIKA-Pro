@@ -301,6 +301,10 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     maxRequests: 10,
     windowMs: 60 * 1000,
   });
+  const merchantAuthRateLimiter = createUidRateLimiter({
+    maxRequests: 8,
+    windowMs: 60 * 1000,
+  });
 
   let revocationCheckOperational = false;
   let revocationCheckSupported: boolean | null = null;
@@ -867,6 +871,92 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
         return null;
       }
     },
+  });
+
+  // Double vérification de l'identité marchande : le client ne peut pas déclarer lui-même son UID ou son rôle.
+  app.post('/api/auth/verify-merchant', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const authorization = req.headers.authorization;
+    const tokenMatch = typeof authorization === 'string'
+      ? authorization.match(/^Bearer\\s+(.+)$/i)
+      : null;
+    const idToken = tokenMatch?.[1]?.trim() || '';
+    if (!idToken) {
+      res.status(401).json({
+        ok: false,
+        code: 'AUTH_REQUIRED',
+        error: 'Jeton Firebase requis pour vérifier votre identité.',
+      });
+      return;
+    }
+
+    let verifiedUser: VerifiedFirebaseUser;
+    try {
+      verifiedUser = await verifyIdToken(idToken);
+    } catch {
+      res.status(401).json({
+        ok: false,
+        code: 'INVALID_FIREBASE_TOKEN',
+        error: 'Le serveur central a refusé le jeton Firebase (invalide, expiré ou révoqué).',
+      });
+      return;
+    }
+
+    const body = typeof req.body === 'object' && req.body !== null
+      ? req.body as Record<string, unknown>
+      : {};
+    const expectedUid = typeof body.expectedUid === 'string' ? body.expectedUid.trim() : '';
+    if (!verifiedUser.uid || (expectedUid && expectedUid !== verifiedUser.uid)) {
+      res.status(403).json({
+        ok: false,
+        code: 'IDENTITY_MISMATCH',
+        error: 'L’identité Firebase ne correspond pas au compte sélectionné sur cet appareil.',
+      });
+      return;
+    }
+
+    const provider = verifiedUser.signInProvider || '';
+    const verifiedEmailProvider =
+      (provider === 'google.com' || provider === 'password') &&
+      verifiedUser.emailVerified === true &&
+      typeof verifiedUser.email === 'string' &&
+      verifiedUser.email.trim().length >= 3;
+    const verifiedPhoneProvider =
+      provider === 'phone' &&
+      typeof verifiedUser.phoneNumber === 'string' &&
+      verifiedUser.phoneNumber.length >= 7 &&
+      verifiedUser.pinVerified === true &&
+      verifiedUser.phoneVerified === true;
+
+    if (!verifiedEmailProvider && !verifiedPhoneProvider) {
+      res.status(403).json({
+        ok: false,
+        code: 'MERCHANT_IDENTITY_NOT_VERIFIED',
+        error: 'Compte Google/e-mail vérifié ou compte téléphone déjà validé par le serveur requis.',
+      });
+      return;
+    }
+
+    const rate = merchantAuthRateLimiter.consume(verifiedUser.uid);
+    if (!rate.allowed) {
+      res.status(429).json({
+        ok: false,
+        code: 'AUTH_RATE_LIMITED',
+        retryAfterSeconds: rate.retryAfterSeconds,
+        error: 'Trop de vérifications rapprochées. Patientez avant de réessayer.',
+      });
+      return;
+    }
+
+    res.status(200).json({
+      ok: true,
+      uid: verifiedUser.uid,
+      ...(verifiedUser.email ? { email: verifiedUser.email } : {}),
+      provider,
+      emailVerified: verifiedUser.emailVerified === true,
+      phoneVerified: verifiedPhoneProvider,
+      verifiedAt: new Date().toISOString(),
+    });
   });
 
   app.post('/api/assistant', async (req: Request, res: Response) => {
