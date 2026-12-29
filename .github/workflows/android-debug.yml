@@ -225,19 +225,58 @@ jobs:
       - name: Synchroniser Capacitor Android
         run: npx cap sync android
 
-      - name: Préparer le keystore de signature Debug (si fourni en secret)
+      - name: Préparer et valider le keystore Debug stable
         shell: bash
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.android"
-          KEYSTORE_B64="${DEBUG_KEYSTORE_BASE64:-}"
-          if [ -n "$KEYSTORE_B64" ]; then
-            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$HOME/.android/debug.keystore"
-            echo "Keystore Debug injecté depuis le secret DEBUG_KEYSTORE_BASE64."
+          if [ -z "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            echo "::error::Secret DEBUG_KEYSTORE_BASE64 manquant. Ajoutez le keystore Debug stable de BOUTIKA afin que son SHA-1 reste identique entre les compilations."
+            exit 1
           fi
+          mkdir -p "$HOME/.android"
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$HOME/.android/debug.keystore"
+          test -s "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+
+          CERT_INFO="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android 2>&1)" || {
+            echo "::error::Le keystore Debug est invalide. Attendu : alias androiddebugkey et mot de passe android."
+            printf '%s\n' "$CERT_INFO"
+            exit 1
+          }
+          KEYSTORE_SHA1="$(printf '%s\n' "$CERT_INFO" | awk -F'SHA1:' '/SHA1:/ {gsub(/[^0-9A-Fa-f]/, "", $2); print tolower($2); exit}')"
+          if [ -z "$KEYSTORE_SHA1" ]; then
+            echo "::error::Impossible de lire le SHA-1 du keystore Debug."
+            exit 1
+          fi
+          echo "SHA-1 du keystore Debug stable : $KEYSTORE_SHA1"
+
+          KEYSTORE_SHA1="$KEYSTORE_SHA1" node <<'NODE'
+          const fs = require('node:fs');
+          const data = JSON.parse(fs.readFileSync('android/app/google-services.json', 'utf8'));
+          const client = (data.client || []).find(c => c?.client_info?.android_client_info?.package_name === 'com.boutika');
+          const registered = (client?.oauth_client || [])
+            .filter(o => o.client_type === 1 && o.android_info?.certificate_hash)
+            .map(o => String(o.android_info.certificate_hash).replace(/[^0-9a-f]/gi, '').toLowerCase());
+          if (!registered.includes(process.env.KEYSTORE_SHA1)) {
+            console.error('::error::Le SHA-1 du keystore Debug stable n’est pas enregistré dans google-services.json. Ajoutez-le dans Firebase Console pour com.boutika, puis remplacez GOOGLE_SERVICES_JSON_BASE64 par le fichier actualisé.');
+            process.exit(1);
+          }
+          console.log('SHA-1 du keystore Debug confirmé dans la configuration Firebase.');
+          NODE
+
+      - name: Vérifier que le serveur central Cloud Run est configuré
+        shell: bash
+        env:
+          EFFECTIVE_API_URL: ${{ env.EFFECTIVE_VITE_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${EFFECTIVE_API_URL:-}" ]; then
+            echo "::error::Compilation fonctionnelle bloquée : VITE_API_BASE_URL ne pointe vers aucun serveur Cloud Run public. Déployez boutika-gestion-api et configurez la variable GitHub VITE_API_BASE_URL avant de produire l’APK."
+            exit 1
+          fi
+          echo "Serveur central configuré : $EFFECTIVE_API_URL"
 
       - name: Compiler app-debug.apk avec Gradle
         working-directory: android
