@@ -85,6 +85,7 @@ jobs:
         run: |
           if [ -z "$API_BASE_URL" ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "api_base_url=" >> "$GITHUB_OUTPUT"
             echo "::warning::VITE_API_BASE_URL absente : les contrôles Web continueront, mais aucun APK ne sera compilé."
           elif [[ "$API_BASE_URL" != https://* ]] || [[ "$API_BASE_URL" == *localhost* ]] || [[ "$API_BASE_URL" == *127.0.0.1* ]] || [[ "$API_BASE_URL" == *0.0.0.0* ]] || [[ "$API_BASE_URL" =~ ^https://ais-(dev|pre)-.*\.run\.app/?$ ]]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
@@ -93,9 +94,6 @@ jobs:
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
             echo "api_base_url=$API_BASE_URL" >> "$GITHUB_OUTPUT"
-          fi
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Vérifier que l'API centrale est réellement joignable
