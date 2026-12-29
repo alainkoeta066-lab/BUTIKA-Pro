@@ -10,6 +10,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   getDocsFromServer,
   limit,
@@ -51,7 +52,8 @@ import {
   OperationType,
   SUPER_ADMIN_EMAIL,
 } from '../firebase';
-import { signInWithNativeGoogle } from './nativeGoogleAuth';
+import { signInWithNativeGoogle, signOutNativeGoogle } from './nativeGoogleAuth';
+import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 import { isNativeApp, isWebView } from '../utils/platformRuntime';
 import {
   collectAuthEnvironmentSnapshot,
@@ -256,12 +258,93 @@ export async function consumeGoogleRedirectResult(
 }
 
 /**
- * Désactivé pour les commerçants : les boutiques utilisent exclusivement
- * l'authentification locale Numéro de téléphone + Code PIN personnel.
+ * Vérifie une seconde fois l'identité Google auprès du serveur central Firebase Admin.
+ * Aucun parcours marchand ne continue si le serveur n'a pas confirmé le même UID/e-mail.
+ */
+async function verifyMerchantGoogleIdentityWithServer(user: User): Promise<void> {
+  if (!user.uid || !user.email || user.emailVerified !== true) {
+    throw Object.assign(new Error('Un compte Google avec une adresse e-mail vérifiée est obligatoire.'), {
+      code: 'auth/unverified-email',
+    });
+  }
+
+  const idToken = await user.getIdToken(true);
+  if (!idToken) {
+    throw Object.assign(new Error('Firebase n’a pas fourni de jeton d’identité.'), {
+      code: 'auth/invalid-user-token',
+    });
+  }
+
+  const apiBase = resolveApiBaseUrl();
+  if (isNativeApp() && !apiBase) {
+    throw Object.assign(
+      new Error('Serveur central non configuré dans cet APK. Définissez VITE_API_BASE_URL puis reconstruisez l’application.'),
+      { code: 'auth/merchant-server-unavailable' },
+    );
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ expectedUid: user.uid }),
+      cache: 'no-store',
+    });
+  } catch {
+    throw Object.assign(
+      new Error('Le serveur central est inaccessible. Votre inscription Google n’a pas été validée. Réessayez avec une connexion Internet.'),
+      { code: 'auth/merchant-server-unavailable' },
+    );
+  }
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (!contentType.includes('application/json') && !contentType.includes('+json')) {
+    throw Object.assign(
+      new Error(`Réponse invalide du serveur central (HTTP ${response.status}). L’inscription est bloquée par sécurité.`),
+      { code: 'auth/merchant-server-invalid-response' },
+    );
+  }
+
+  const payload = (await response.json().catch(() => null)) as
+    | { ok?: boolean; uid?: string; email?: string; provider?: string; emailVerified?: boolean; error?: string }
+    | null;
+  if (!response.ok || payload?.ok !== true) {
+    throw Object.assign(
+      new Error(payload?.error || `Le serveur central a refusé la vérification Google (HTTP ${response.status}).`),
+      { code: 'auth/merchant-server-verification-failed' },
+    );
+  }
+
+  if (
+    payload.uid !== user.uid ||
+    payload.email?.trim().toLowerCase() !== user.email.trim().toLowerCase() ||
+    payload.provider !== 'google.com' ||
+    payload.emailVerified !== true
+  ) {
+    throw Object.assign(
+      new Error('La vérification serveur ne correspond pas au compte Google sélectionné. Déconnexion de sécurité effectuée.'),
+      { code: 'auth/merchant-identity-mismatch' },
+    );
+  }
+}
+
+/**
+ * Connexion Google commerçant : Firebase Auth côté appareil, puis vérification
+ * cryptographique indépendante du Firebase ID Token par le serveur central.
  */
 export async function signInWithGoogleCloud(emailHint?: string): Promise<User> {
   const res = await signInWithNativeGoogle(emailHint);
-  return res.user;
+  try {
+    await verifyMerchantGoogleIdentityWithServer(res.user);
+    return res.user;
+  } catch (error) {
+    await signOutNativeGoogle().catch(() => {});
+    throw error;
+  }
 }
 
 /**
@@ -1568,9 +1651,13 @@ export async function createCloudBoutique(params: {
     }
   }
 
-  // S'assurer que le jeton Auth est prêt avant l'écriture
-  if (typeof user.getIdToken === 'function') {
-    await user.getIdToken(false).catch(() => {});
+  // Rafraîchir le jeton avant toute écriture Cloud ; une erreur doit bloquer l'inscription.
+  if (!user.uid || (user.emailVerified !== true && !user.phoneNumber)) {
+    throw new Error('Identité Firebase non vérifiée : impossible de créer cette boutique.');
+  }
+  const registrationIdToken = await user.getIdToken(true);
+  if (!registrationIdToken) {
+    throw new Error('Jeton Firebase indisponible : inscription centrale refusée.');
   }
 
   const allowedPresets: ReadonlyArray<BoutiqueProfile['logoPreset']> = [
@@ -1754,11 +1841,32 @@ export async function createCloudBoutique(params: {
     await batch.commit();
   };
 
+  const verifyCloudRegistration = async (): Promise<void> => {
+    const [boutiqueSnapshot, merchantSnapshot] = await Promise.all([
+      getDocFromServer(doc(db, 'boutiques', boutiqueId)),
+      getDocFromServer(doc(db, 'merchants', merchantId)),
+    ]);
+    if (!boutiqueSnapshot.exists() || !merchantSnapshot.exists()) {
+      throw new Error('Écriture centrale incomplète : boutique ou profil commerçant introuvable après validation Firestore.');
+    }
+    const savedBoutique = boutiqueSnapshot.data();
+    const savedMerchant = merchantSnapshot.data();
+    if (
+      savedBoutique.boutiqueId !== boutiqueId ||
+      savedBoutique.ownerUid !== user.uid ||
+      savedBoutique.ownerEmail?.toLowerCase() !== cleanOwnerEmail.toLowerCase() ||
+      savedMerchant.merchantId !== merchantId ||
+      savedMerchant.ownerUid !== user.uid ||
+      savedMerchant.primaryBoutiqueId !== boutiqueId
+    ) {
+      throw new Error('Contrôle après écriture refusé : les données enregistrées ne correspondent pas au compte Firebase connecté.');
+    }
+  };
+
   try {
     await commitAll();
-    return boutiqueId;
   } catch (firstErr) {
-    // Si le jeton Google vient tout juste d'être émis (race condition mobile), forcer un rafraîchissement et réessayer
+    // Un seul nouvel essai après rafraîchissement du jeton ; aucune écriture partielle n'est autorisée.
     const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
     const code =
       typeof firstErr === 'object' && firstErr !== null && 'code' in firstErr
@@ -1772,28 +1880,17 @@ export async function createCloudBoutique(params: {
         await user.getIdToken(true);
         await new Promise((resolve) => setTimeout(resolve, 400));
         await commitAll();
-        return boutiqueId;
       } catch (retryErr) {
-        if (safePlanId === 'decouverte') {
-          try {
-            await setDoc(doc(db, 'boutiques', boutiqueId), boutiquePayload);
-            void setDoc(doc(db, 'merchants', merchantId), merchantProfilePayload).catch(() => {});
-            void setDoc(doc(db, 'merchantTrials', trialId), trialRequestPayload).catch(() => {});
-            void setDoc(
-              doc(db, `boutiques/${boutiqueId}/subscriptionPayments`, paymentId),
-              subPaymentPayload,
-            ).catch(() => {});
-            void setDoc(doc(db, 'adminPayments', txId), adminPaymentPayload).catch(() => {});
-            return boutiqueId;
-          } catch (directErr) {
-            handleFirestoreError(directErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
-          }
-        }
         handleFirestoreError(retryErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
       }
+    } else {
+      handleFirestoreError(firstErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
     }
-    handleFirestoreError(firstErr, OperationType.WRITE, `boutiques/${boutiqueId}`);
   }
+
+  // Deuxième contrôle indépendant : lecture depuis le serveur Firestore, jamais depuis le cache local.
+  await verifyCloudRegistration();
+  return boutiqueId;
 }
 
 export async function updateCloudBoutiqueProfile(
