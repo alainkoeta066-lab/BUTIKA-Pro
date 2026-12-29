@@ -91,7 +91,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "0f780a59614ecb5c9203d4680e164b22"
   }, {
     "url": "index.html",
-    "revision": "6a0bbabe7ad7be49778fc0b39aa099e9"
+    "revision": "469b2e93df755ea1868663757f3bb9a9"
   }, {
     "url": "icon.svg",
     "revision": "dffd2058c66b5ee2dd57e1dd6d8fafce"
@@ -153,7 +153,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/product_boubou_brode_1795729698089-B-u9A2vY.webp",
     "revision": null
   }, {
-    "url": "assets/ownerSecurity-CigsBoED.js",
+    "url": "assets/ownerSecurity-BjuCtKK7.js",
     "revision": null
   }, {
     "url": "assets/merchantRecognition-JO1ZdMhB.js",
@@ -165,7 +165,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/index-JnqlH8f8.css",
     "revision": null
   }, {
-    "url": "assets/index-D9ZKppRa.js",
+    "url": "assets/index-B3-7UyIz.js",
     "revision": null
   }, {
     "url": "assets/formatFCFA-3ay701U9.js",
@@ -186,34 +186,34 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/aiQuotas-DW0PFokP.js",
     "revision": null
   }, {
-    "url": "assets/StockManagementView-GkGGH_FN.js",
+    "url": "assets/StockManagementView-BMnH75Cq.js",
     "revision": null
   }, {
-    "url": "assets/ReportsSettingsSubViews-DL3GoYW7.js",
+    "url": "assets/ReportsSettingsSubViews-KdamXW3x.js",
     "revision": null
   }, {
-    "url": "assets/OrdersClientsExpensesViews-Chr9mV_F.js",
+    "url": "assets/OrdersClientsExpensesViews-JT8d5wWh.js",
     "revision": null
   }, {
-    "url": "assets/MerchantShell-ByDK8lBu.js",
+    "url": "assets/MerchantShell-DYC8a7zC.js",
     "revision": null
   }, {
     "url": "assets/HelpSupportView-BezGRKAu.js",
     "revision": null
   }, {
-    "url": "assets/BoutikaSalesView-Qo10UaYZ.js",
+    "url": "assets/BoutikaSalesView-5tf0X5y4.js",
     "revision": null
   }, {
-    "url": "assets/BoutikaProductsView-B_xZq0_Z.js",
+    "url": "assets/BoutikaProductsView-DVJlVKyY.js",
     "revision": null
   }, {
-    "url": "assets/AssistantAiView-BcHU9q7H.js",
+    "url": "assets/AssistantAiView-C5SyeXf1.js",
     "revision": null
   }, {
-    "url": "assets/App-CIQUs-ss.js",
+    "url": "assets/App-EkqLE-EV.js",
     "revision": null
   }, {
-    "url": "assets/AdminConsoleView-_bNAET8H.js",
+    "url": "assets/AdminConsoleView-DBhFeDUn.js",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",

@@ -74,6 +74,10 @@ function cloneRecord<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+const FALLBACK_ACCOUNTS_KEY = 'boutika-idb-fallback-accounts-v2';
+const FALLBACK_SHOPS_KEY = 'boutika-idb-fallback-shops-v2';
+const FALLBACK_META_KEY = 'boutika-idb-fallback-meta-v2';
+
 export function createMemoryLocalDbDriver(): LocalShopDbDriver {
   const accounts = new Map<string, LocalMerchantAccount>();
   const shops = new Map<string, PersistedIsolatedShop>();
@@ -124,10 +128,123 @@ export function createMemoryLocalDbDriver(): LocalShopDbDriver {
   };
 }
 
+export function createPersistentFallbackDriver(): LocalShopDbDriver {
+  const memoryAccounts = new Map<string, LocalMerchantAccount>();
+  const memoryShops = new Map<string, PersistedIsolatedShop>();
+  const memoryMeta = new Map<string, unknown>();
+
+  const savedAccounts = safeLoad<Record<string, LocalMerchantAccount>>(
+    FALLBACK_ACCOUNTS_KEY,
+    (u): u is Record<string, LocalMerchantAccount> => typeof u === 'object' && u !== null && !Array.isArray(u),
+  );
+  if (savedAccounts) {
+    for (const [k, v] of Object.entries(savedAccounts)) {
+      if (v && typeof v === 'object' && typeof v.accountId === 'string') {
+        memoryAccounts.set(k, v);
+      }
+    }
+  }
+
+  const savedShops = safeLoad<Record<string, PersistedIsolatedShop>>(
+    FALLBACK_SHOPS_KEY,
+    (u): u is Record<string, PersistedIsolatedShop> => typeof u === 'object' && u !== null && !Array.isArray(u),
+  );
+  if (savedShops) {
+    for (const [k, v] of Object.entries(savedShops)) {
+      if (v && typeof v === 'object' && typeof v.boutiqueId === 'string') {
+        memoryShops.set(k, v);
+      }
+    }
+  }
+
+  const savedMeta = safeLoad<Record<string, unknown>>(
+    FALLBACK_META_KEY,
+    (u): u is Record<string, unknown> => typeof u === 'object' && u !== null && !Array.isArray(u),
+  );
+  if (savedMeta) {
+    for (const [k, v] of Object.entries(savedMeta)) {
+      memoryMeta.set(k, v);
+    }
+  }
+
+  const persistAccounts = () => {
+    const obj: Record<string, LocalMerchantAccount> = {};
+    for (const [k, v] of memoryAccounts.entries()) {
+      obj[k] = v;
+    }
+    safeSave(FALLBACK_ACCOUNTS_KEY, obj);
+  };
+
+  const persistShops = () => {
+    const obj: Record<string, PersistedIsolatedShop> = {};
+    for (const [k, v] of memoryShops.entries()) {
+      obj[k] = v;
+    }
+    safeSave(FALLBACK_SHOPS_KEY, obj);
+  };
+
+  const persistMeta = () => {
+    const obj: Record<string, unknown> = {};
+    for (const [k, v] of memoryMeta.entries()) {
+      obj[k] = v;
+    }
+    safeSave(FALLBACK_META_KEY, obj);
+  };
+
+  return {
+    async getAccount(accountId) {
+      const hit = memoryAccounts.get(accountId);
+      return hit ? cloneRecord(hit) : null;
+    },
+    async getAccountByPhone(phoneE164) {
+      for (const acc of memoryAccounts.values()) {
+        if (acc.phoneE164 === phoneE164) {
+          return cloneRecord(acc);
+        }
+      }
+      return null;
+    },
+    async listAccounts() {
+      return Array.from(memoryAccounts.values()).map((a) => cloneRecord(a));
+    },
+    async putAccount(account) {
+      memoryAccounts.set(account.accountId, cloneRecord(account));
+      persistAccounts();
+    },
+    async getShop(boutiqueId) {
+      const hit = memoryShops.get(boutiqueId);
+      return hit ? cloneRecord(hit) : null;
+    },
+    async listShops() {
+      return Array.from(memoryShops.values()).map((s) => cloneRecord(s));
+    },
+    async putShop(shop) {
+      memoryShops.set(shop.boutiqueId, cloneRecord(shop));
+      persistShops();
+    },
+    async deleteShop(boutiqueId) {
+      memoryShops.delete(boutiqueId);
+      persistShops();
+    },
+    async getMeta<T>(key: string) {
+      if (!memoryMeta.has(key)) return null;
+      return cloneRecord(memoryMeta.get(key) as T);
+    },
+    async putMeta(key, value) {
+      memoryMeta.set(key, cloneRecord(value));
+      persistMeta();
+    },
+    async deleteMeta(key) {
+      memoryMeta.delete(key);
+      persistMeta();
+    },
+  };
+}
+
 function openIndexedDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     try {
-      if (typeof indexedDB === 'undefined') {
+      if (typeof indexedDB === 'undefined' || indexedDB === null) {
         reject(new Error('IndexedDB unavailable'));
         return;
       }
@@ -146,26 +263,42 @@ function openIndexedDb(): Promise<IDBDatabase> {
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error ?? new Error('Failed to open IndexedDB'));
+      req.onblocked = () => reject(new Error('IndexedDB open blocked'));
     } catch (err) {
       reject(err);
     }
   });
 }
 
-function createIndexedDbDriver(fallback: LocalShopDbDriver): LocalShopDbDriver {
-  let dbPromise: Promise<IDBDatabase> | null = null;
+export function createIndexedDbDriver(fallback: LocalShopDbDriver): LocalShopDbDriver {
+  let dbPromise: Promise<IDBDatabase | null> | null = null;
+  let cachedDb: IDBDatabase | null = null;
+
+  const resetDb = () => {
+    try {
+      cachedDb?.close();
+    } catch {}
+    cachedDb = null;
+    dbPromise = null;
+  };
 
   const getDb = async (): Promise<IDBDatabase | null> => {
-    if (typeof indexedDB === 'undefined') return null;
+    if (typeof indexedDB === 'undefined' || indexedDB === null) return null;
+    if (cachedDb) return cachedDb;
     if (!dbPromise) {
-      dbPromise = openIndexedDb();
+      dbPromise = openIndexedDb()
+        .then((db) => {
+          cachedDb = db;
+          db.onclose = () => resetDb();
+          db.onversionchange = () => resetDb();
+          return db;
+        })
+        .catch(() => {
+          resetDb();
+          return null;
+        });
     }
-    try {
-      return await dbPromise;
-    } catch {
-      dbPromise = null;
-      return null;
-    }
+    return dbPromise;
   };
 
   const withStore = async <T>(
@@ -179,10 +312,31 @@ function createIndexedDbDriver(fallback: LocalShopDbDriver): LocalShopDbDriver {
       try {
         const tx = db.transaction(storeName, mode);
         const store = tx.objectStore(storeName);
+        let result: T;
         const req = run(store);
-        req.onsuccess = () => resolve({ usedIdb: true, value: req.result });
-        req.onerror = () => resolve({ usedIdb: false });
+        req.onsuccess = () => {
+          result = req.result;
+          if (mode === 'readonly') {
+            resolve({ usedIdb: true, value: result });
+          }
+        };
+        req.onerror = () => {
+          resolve({ usedIdb: false });
+        };
+        if (mode === 'readwrite') {
+          tx.oncomplete = () => {
+            resolve({ usedIdb: true, value: result });
+          };
+          tx.onerror = () => {
+            resetDb();
+            resolve({ usedIdb: false });
+          };
+          tx.onabort = () => {
+            resolve({ usedIdb: false });
+          };
+        }
       } catch {
+        resetDb();
         resolve({ usedIdb: false });
       }
     });
@@ -193,71 +347,117 @@ function createIndexedDbDriver(fallback: LocalShopDbDriver): LocalShopDbDriver {
       const res = await withStore<LocalMerchantAccount | undefined>('accounts', 'readonly', (s) =>
         s.get(accountId),
       );
-      if (res.usedIdb) return res.value ? cloneRecord(res.value) : null;
-      return fallback.getAccount(accountId);
+      if (res.usedIdb && res.value) {
+        return cloneRecord(res.value);
+      }
+      const fromFallback = await fallback.getAccount(accountId);
+      if (fromFallback) {
+        if (res.usedIdb) {
+          void withStore('accounts', 'readwrite', (s) => s.put(cloneRecord(fromFallback)));
+        }
+        return fromFallback;
+      }
+      return null;
     },
     async getAccountByPhone(phoneE164) {
       const res = await withStore<LocalMerchantAccount[]>('accounts', 'readonly', (s) => s.getAll());
-      if (res.usedIdb) {
-        const match = (res.value ?? []).find((a) => a.phoneE164 === phoneE164);
-        return match ? cloneRecord(match) : null;
+      if (res.usedIdb && res.value) {
+        const match = res.value.find((a) => a.phoneE164 === phoneE164);
+        if (match) return cloneRecord(match);
       }
-      return fallback.getAccountByPhone(phoneE164);
+      const fromFallback = await fallback.getAccountByPhone(phoneE164);
+      if (fromFallback && res.usedIdb) {
+        void withStore('accounts', 'readwrite', (s) => s.put(cloneRecord(fromFallback)));
+      }
+      return fromFallback;
     },
     async listAccounts() {
       const res = await withStore<LocalMerchantAccount[]>('accounts', 'readonly', (s) => s.getAll());
-      if (res.usedIdb) return (res.value ?? []).map((a) => cloneRecord(a));
-      return fallback.listAccounts();
+      if (res.usedIdb && res.value && res.value.length > 0) {
+        return res.value.map((a) => cloneRecord(a));
+      }
+      const fromFallback = await fallback.listAccounts();
+      if (fromFallback.length > 0) {
+        if (res.usedIdb) {
+          for (const acc of fromFallback) {
+            void withStore('accounts', 'readwrite', (s) => s.put(cloneRecord(acc)));
+          }
+        }
+        return fromFallback;
+      }
+      return res.usedIdb && res.value ? res.value.map((a) => cloneRecord(a)) : [];
     },
     async putAccount(account) {
       const clean = cloneRecord(account);
-      const res = await withStore<IDBValidKey>('accounts', 'readwrite', (s) => s.put(clean));
-      if (!res.usedIdb) await fallback.putAccount(clean);
+      await fallback.putAccount(clean);
+      await withStore<IDBValidKey>('accounts', 'readwrite', (s) => s.put(clean));
     },
     async getShop(boutiqueId) {
       const res = await withStore<PersistedIsolatedShop | undefined>('shops', 'readonly', (s) =>
         s.get(boutiqueId),
       );
-      if (res.usedIdb) return res.value ? cloneRecord(res.value) : null;
-      return fallback.getShop(boutiqueId);
+      if (res.usedIdb && res.value) {
+        return cloneRecord(res.value);
+      }
+      const fromFallback = await fallback.getShop(boutiqueId);
+      if (fromFallback) {
+        if (res.usedIdb) {
+          void withStore('shops', 'readwrite', (s) => s.put(cloneRecord(fromFallback)));
+        }
+        return fromFallback;
+      }
+      return null;
     },
     async listShops() {
       const res = await withStore<PersistedIsolatedShop[]>('shops', 'readonly', (s) => s.getAll());
-      if (res.usedIdb) return (res.value ?? []).map((shop) => cloneRecord(shop));
-      return fallback.listShops();
+      if (res.usedIdb && res.value && res.value.length > 0) {
+        return res.value.map((shop) => cloneRecord(shop));
+      }
+      const fromFallback = await fallback.listShops();
+      if (fromFallback.length > 0) {
+        if (res.usedIdb) {
+          for (const shop of fromFallback) {
+            void withStore('shops', 'readwrite', (s) => s.put(cloneRecord(shop)));
+          }
+        }
+        return fromFallback;
+      }
+      return res.usedIdb && res.value ? res.value.map((shop) => cloneRecord(shop)) : [];
     },
     async putShop(shop) {
       const clean = cloneRecord(shop);
-      const res = await withStore<IDBValidKey>('shops', 'readwrite', (s) => s.put(clean));
-      if (!res.usedIdb) await fallback.putShop(clean);
+      await fallback.putShop(clean);
+      await withStore<IDBValidKey>('shops', 'readwrite', (s) => s.put(clean));
     },
     async deleteShop(boutiqueId) {
-      const res = await withStore<undefined>('shops', 'readwrite', (s) => s.delete(boutiqueId));
-      if (!res.usedIdb) await fallback.deleteShop(boutiqueId);
+      await fallback.deleteShop(boutiqueId);
+      await withStore<undefined>('shops', 'readwrite', (s) => s.delete(boutiqueId));
     },
     async getMeta<T>(key: string) {
       const res = await withStore<{ key: string; value: T } | undefined>('meta', 'readonly', (s) =>
         s.get(key),
       );
-      if (res.usedIdb) return res.value ? cloneRecord(res.value.value) : null;
+      if (res.usedIdb && res.value) {
+        return cloneRecord(res.value.value);
+      }
       return fallback.getMeta<T>(key);
     },
     async putMeta(key, value) {
       const clean = cloneRecord(value);
-      const res = await withStore<IDBValidKey>('meta', 'readwrite', (s) =>
+      await fallback.putMeta(key, clean);
+      await withStore<IDBValidKey>('meta', 'readwrite', (s) =>
         s.put({ key, value: clean }),
       );
-      if (!res.usedIdb) await fallback.putMeta(key, clean);
     },
     async deleteMeta(key) {
-      const res = await withStore<undefined>('meta', 'readwrite', (s) => s.delete(key));
-      if (!res.usedIdb) await fallback.deleteMeta(key);
+      await fallback.deleteMeta(key);
+      await withStore<undefined>('meta', 'readwrite', (s) => s.delete(key));
     },
   };
 }
 
-const defaultMemoryFallback = createMemoryLocalDbDriver();
-let activeDriver: LocalShopDbDriver = createIndexedDbDriver(defaultMemoryFallback);
+const defaultFallback = createPersistentFallbackDriver();
+let activeDriver: LocalShopDbDriver = createIndexedDbDriver(defaultFallback);
 
 export function getLocalShopDbDriver(): LocalShopDbDriver {
   return activeDriver;

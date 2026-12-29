@@ -38,39 +38,45 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Validate Firebase configuration
+        run: node scripts/validate-firebase-config.mjs
+
+      - name: Typecheck
+        run: npm run lint
+
       - name: Run tests
         run: npm test
 
       - name: Build web application
         run: npm run build
 
-      - name: Authenticate to Google Cloud using Workload Identity Federation
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-
-      - name: Setup gcloud
-        uses: google-github-actions/setup-gcloud@v2
-
-      - name: Validate deployment configuration
+      - name: Validate deployment configuration (WIF sans clé JSON)
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_DEPLOY_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
           CLOUD_RUN_REGION: ${{ vars.CLOUD_RUN_REGION }}
           CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
           CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
           ADMIN_OWNER_EMAIL: ${{ vars.ADMIN_OWNER_EMAIL }}
-          ADMIN_OWNER_UID: ${{ vars.ADMIN_OWNER_UID }}
         run: |
           set -euo pipefail
-          for name in GCP_PROJECT_ID CLOUD_RUN_REGION CLOUD_RUN_SERVICE CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT ADMIN_OWNER_EMAIL; do
+          for name in GCP_PROJECT_ID GCP_WORKLOAD_IDENTITY_PROVIDER GCP_DEPLOY_SERVICE_ACCOUNT CLOUD_RUN_REGION CLOUD_RUN_SERVICE CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT ADMIN_OWNER_EMAIL; do
             if [ -z "${!name:-}" ]; then
               echo "::error::GitHub Actions variable $name is missing."
               exit 1
             fi
           done
-          if [ -z "${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}" ] || [ -z "${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}" ]; then
-            echo "::error::Configure GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT."
+          if [[ ! "$GCP_WORKLOAD_IDENTITY_PROVIDER" =~ ^projects/[0-9]+/locations/global/workloadIdentityPools/[a-z0-9-]+/providers/[a-z0-9-]+$ ]]; then
+            echo "::error::GCP_WORKLOAD_IDENTITY_PROVIDER invalide. Format attendu : projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL_ID/providers/PROVIDER_ID"
+            exit 1
+          fi
+          if [[ ! "$GCP_DEPLOY_SERVICE_ACCOUNT" =~ ^[^@]+@[^@]+\.iam\.gserviceaccount\.com$ ]]; then
+            echo "::error::GCP_DEPLOY_SERVICE_ACCOUNT doit être une adresse de compte de service (*.iam.gserviceaccount.com)."
+            exit 1
+          fi
+          if [[ ! "$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" =~ ^[^@]+@[^@]+\.iam\.gserviceaccount\.com$ ]]; then
+            echo "::error::CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT doit être une adresse de compte de service (*.iam.gserviceaccount.com)."
             exit 1
           fi
           FIREBASE_PROJECT_ID="$(node -e "const c=require('./firebase-applet-config.json'); process.stdout.write(String(c.projectId || ''))")"
@@ -78,6 +84,15 @@ jobs:
             echo "::error::Projet Firebase ($FIREBASE_PROJECT_ID) différent de GCP_PROJECT_ID ($GCP_PROJECT_ID). Déploiement refusé pour éviter d'écrire les règles dans un autre projet."
             exit 1
           fi
+
+      - name: Authenticate to Google Cloud using Workload Identity Federation (keyless)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Setup gcloud
+        uses: google-github-actions/setup-gcloud@v2
 
       - name: Déployer les règles Firestore de la base BOUTIKA
         env:
@@ -120,7 +135,14 @@ jobs:
             --remove-env-vars ADMIN_MASTER_PASSCODE
 
           SERVICE_URL="$(gcloud run services describe "${CLOUD_RUN_SERVICE}" --project "${GCP_PROJECT_ID}" --region "${CLOUD_RUN_REGION}" --format='value(status.url)')"
+          if [[ "$SERVICE_URL" != https://* ]]; then
+            echo "::error::URL Cloud Run invalide : ${SERVICE_URL}"
+            exit 1
+          fi
           echo "Cloud Run service URL: ${SERVICE_URL}"
+          printf '%s\n' '### Déploiement Cloud Run vérifié' >> "$GITHUB_STEP_SUMMARY"
+          printf -- '- **URL HTTPS Cloud Run (`VITE_API_BASE_URL`)** : `%s`\n' "${SERVICE_URL}" >> "$GITHUB_STEP_SUMMARY"
+
           curl --fail --silent --show-error --retry 10 --retry-delay 5 --retry-all-errors --max-time 20 "${SERVICE_URL}/api/health" -o "$RUNNER_TEMP/boutika-cloud-run-health.json"
           node - "$RUNNER_TEMP/boutika-cloud-run-health.json" <<'NODE'
           const fs = require('node:fs');
@@ -150,5 +172,23 @@ jobs:
           }
           console.log('Cloud Run confirmé : registre APK, Téléphone + PIN, sécurité Admin et platformConfig/public sont persistants dans Firestore.');
           NODE
-          gh variable set VITE_API_BASE_URL --body "${SERVICE_URL}" --repo "${GITHUB_REPOSITORY}"
-          echo "GitHub Actions variable VITE_API_BASE_URL updated to the verified Cloud Run backend URL."
+
+          curl --fail --silent --show-error --max-time 20 "${SERVICE_URL}/api/public/platform-config" -o "$RUNNER_TEMP/boutika-platform-config.json"
+          node - "$RUNNER_TEMP/boutika-platform-config.json" <<'NODE'
+          const fs = require('node:fs');
+          const cfg = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          if (cfg.ok !== true || !Array.isArray(cfg.plans) || cfg.plans.length === 0) {
+            console.error('Réponse /api/public/platform-config invalide :', JSON.stringify(cfg));
+            process.exit(1);
+          }
+          console.log(`Tarifs publics confirmés via Cloud Run : ${cfg.plans.length} formule(s).`);
+          NODE
+
+          if gh variable set VITE_API_BASE_URL --body "${SERVICE_URL}" --repo "${GITHUB_REPOSITORY}"; then
+            echo "GitHub Actions variable VITE_API_BASE_URL updated to the verified Cloud Run backend URL."
+            printf '%s\n' '- **Variable GitHub `VITE_API_BASE_URL`** : mise à jour automatiquement.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Impossible de mettre à jour automatiquement VITE_API_BASE_URL (permissions GITHUB_TOKEN). Définissez-la manuellement sur : ${SERVICE_URL}"
+            printf -- '- **Action manuelle requise** : copier `%s` dans **Settings → Secrets and variables → Actions → Variables → `VITE_API_BASE_URL`**.\n' "${SERVICE_URL}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
