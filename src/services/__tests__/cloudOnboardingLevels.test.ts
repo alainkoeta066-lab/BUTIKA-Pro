@@ -17,6 +17,7 @@ const onboardingMocks = vi.hoisted(() => {
   const queryMock = vi.fn((...args: unknown[]) => ({ args }));
   const whereMock = vi.fn((...args: unknown[]) => ({ where: args }));
   const getDocsFromServerMock = vi.fn();
+  const getDocFromServerMock = vi.fn();
   const getDocsMock = vi.fn();
   const setDocMock = vi.fn();
   const enableNetworkMock = vi.fn(() => Promise.resolve());
@@ -31,6 +32,7 @@ const onboardingMocks = vi.hoisted(() => {
     queryMock,
     whereMock,
     getDocsFromServerMock,
+    getDocFromServerMock,
     getDocsMock,
     setDocMock,
     enableNetworkMock,
@@ -61,6 +63,7 @@ vi.mock('firebase/firestore', () => ({
   doc: onboardingMocks.docMock,
   enableNetwork: onboardingMocks.enableNetworkMock,
   getDoc: vi.fn(),
+  getDocFromServer: onboardingMocks.getDocFromServerMock,
   getDocs: onboardingMocks.getDocsMock,
   getDocsFromServer: onboardingMocks.getDocsFromServerMock,
   limit: vi.fn(),
@@ -142,6 +145,13 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
     onboardingMocks.docMock.mockClear();
     onboardingMocks.getDocsFromServerMock.mockReset();
     onboardingMocks.getDocsFromServerMock.mockResolvedValue({ docs: [] });
+    onboardingMocks.getDocFromServerMock.mockImplementation(async (ref: { path?: string }) => {
+      const write = [...onboardingMocks.batchSetMock.mock.calls].reverse().find(
+        ([target]) => (target as { path?: string })?.path === ref.path,
+      );
+      const data = write?.[1];
+      return { exists: () => Boolean(data), data: () => data };
+    });
     onboardingMocks.getDocsMock.mockReset();
     onboardingMocks.getDocsMock.mockResolvedValue({ docs: [] });
     onboardingMocks.setDocMock.mockReset();
