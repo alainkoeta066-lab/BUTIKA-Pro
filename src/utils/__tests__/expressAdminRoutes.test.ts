@@ -65,7 +65,7 @@ async function startTestExpressApp(opts?: {
 }) {
   const tokenMap: Record<
     string,
-    { uid: string; email: string; emailVerified: boolean; role?: string; platformOwner?: boolean; signInProvider?: string; phoneNumber?: string; pinVerified?: boolean; phoneVerified?: boolean }
+    { uid: string; email: string; emailVerified: boolean; role?: string; platformOwner?: boolean; signInProvider?: string; phoneNumber?: string; pinVerified?: boolean; phoneVerified?: boolean; authMethod?: string }
   > = {
     'owner-token': {
       uid: 'uid-owner-001',
@@ -118,9 +118,10 @@ async function startTestExpressApp(opts?: {
       email: '',
       emailVerified: false,
       phoneNumber: '+22670000000',
-      signInProvider: 'phone',
+      signInProvider: 'custom',
       pinVerified: true,
       phoneVerified: true,
+      authMethod: 'phone_pin',
     },
   };
 
