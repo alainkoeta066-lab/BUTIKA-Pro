@@ -248,6 +248,11 @@ describe('BOUTIKA-GESTION — 12 scénarios comptes téléphone, stockage local 
       emailVerified: true,
       displayName: 'Aminata Sawadogo',
       getIdToken: vi.fn().mockResolvedValue('mock-id-token'),
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: 'mock-id-token',
+        signInProvider: 'google.com',
+        claims: {},
+      }),
       photoURL: null,
     } as unknown as User;
     cloudMocks.signInWithPopupMock.mockResolvedValueOnce({ user: googleUser });
