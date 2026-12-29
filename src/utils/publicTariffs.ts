@@ -100,3 +100,74 @@ export function derivePublicTariffSummary(plans: SubscriptionPlan[]): PublicTari
     defaultRegisterPlanId,
   };
 }
+
+/**
+ * Detects an obsolete uncustomized default tariff list (e.g. Standard at 2 000 F CFA
+ * or Premium/Business capped at 30 days) saved prior to the official tariff update.
+ */
+export function isLegacyStandardPlansSnapshot(plans: SubscriptionPlan[]): boolean {
+  const trial = plans.find((p) => p.id === 'decouverte');
+  const std = plans.find((p) => p.id === 'standard');
+  const prem = plans.find((p) => p.id === 'premium');
+  const bus = plans.find((p) => p.id === 'business');
+
+  const trialMentionsOld2000 = Boolean(
+    trial &&
+      (trial.tagline.includes('2 000') ||
+        trial.features.some((f) => f.includes('2 000') || f.includes('2000'))),
+  );
+  if (trialMentionsOld2000) return true;
+
+  const trialMatchesDefault = !trial || (trial.priceFCFA === 0 && trial.durationDays === 2);
+  if (!trialMatchesDefault) return false;
+
+  const hasLegacyStandard = std?.priceFCFA === 2000 && std?.durationDays === 30;
+  const hasCurrentStandard = std?.priceFCFA === 2500 && std?.durationDays === 30;
+  const hasLegacyPremium = prem?.priceFCFA === 5000 && prem?.durationDays === 30;
+  const hasLegacyBusiness = bus?.priceFCFA === 10000 && bus?.durationDays === 30;
+
+  if (
+    hasLegacyStandard &&
+    (!prem || hasLegacyPremium) &&
+    (!bus || hasLegacyBusiness)
+  ) {
+    return true;
+  }
+
+  if (hasLegacyPremium && hasLegacyBusiness && (!std || hasCurrentStandard)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Replaces obsolete built-in default plans with the current official built-in plans
+ * while preserving any custom non-built-in plans added by the Admin.
+ */
+export function upgradeLegacyStandardPlans(
+  plans: SubscriptionPlan[],
+  officialPlans: SubscriptionPlan[],
+): { plans: SubscriptionPlan[]; migrated: boolean } {
+  if (!isLegacyStandardPlansSnapshot(plans)) {
+    return { plans, migrated: false };
+  }
+  const officialById = new Map(officialPlans.map((p) => [p.id, p]));
+  const seenIds = new Set<string>();
+  const merged: SubscriptionPlan[] = [];
+
+  for (const official of officialPlans) {
+    seenIds.add(official.id);
+    merged.push(official);
+  }
+
+  for (const existing of plans) {
+    if (!seenIds.has(existing.id) && !officialById.has(existing.id) && !isBuiltInPlanId(existing.id)) {
+      seenIds.add(existing.id);
+      merged.push(existing);
+    }
+  }
+
+  return { plans: merged, migrated: true };
+}
+

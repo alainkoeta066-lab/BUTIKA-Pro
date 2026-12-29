@@ -18,6 +18,7 @@ import {
   Store,
   Upload,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { formatFCFA } from '../../data/boutikaSeed';
 import {
@@ -170,6 +171,8 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
   onPhonePinAuthenticated,
   onCompleteOnboarding,
   existingLocalAccounts = [],
+  onCreateLocalPhoneAccount,
+  onLoginLocalPhoneAccount,
   onRestoreLocalAccountFromBackup,
   onDirectShopReceived,
   onListLegacyShops,
@@ -456,6 +459,17 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
         pin: cleanPin,
       });
       if (res.ok === false) {
+        if (onLoginLocalPhoneAccount) {
+          const localRes = await onLoginLocalPhoneAccount({
+            phoneRaw,
+            countryDialCode,
+            pin: cleanPin,
+          });
+          if (localRes.ok) {
+            setAuthSuccess('Connexion locale réussie. Ouverture de votre boutique…');
+            return;
+          }
+        }
         setAuthError(res.error);
         return;
       }
@@ -482,6 +496,49 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
     const hasExternalVerifiedSession =
       Boolean(verifiedIdentity) || Boolean(cloudUserEmail) || Boolean(cloudUserPhone);
     if (!hasExternalVerifiedSession) {
+      if (onCreateLocalPhoneAccount && phoneRaw.trim() && pin.trim()) {
+        const pinCheck = validateMerchantPin(pin);
+        if (!pinCheck.valid) {
+          setAuthError(pinCheck.error);
+          return;
+        }
+        if (pinCheck.pin !== pinConfirm.trim()) {
+          setAuthError('Les deux saisies du code PIN ne correspondent pas.');
+          return;
+        }
+        if (!ownerName.trim()) {
+          setAuthError('Veuillez saisir votre nom et prénom.');
+          return;
+        }
+        if (!boutiqueName.trim()) {
+          setAuthError('Veuillez saisir le nom de votre boutique.');
+          return;
+        }
+        if (!city.trim()) {
+          setAuthError('Veuillez saisir votre ville.');
+          return;
+        }
+        await runWithMinDelay('cloud-register', async () => {
+          const res = await onCreateLocalPhoneAccount({
+            phoneRaw,
+            countryDialCode,
+            pin: pinCheck.pin,
+            pinConfirm: pinConfirm.trim(),
+            ownerName: ownerName.trim(),
+            boutiqueName: boutiqueName.trim(),
+            city: city.trim(),
+            address: address.trim(),
+            category: category.trim(),
+            logoPreset,
+            planId: selectedPlanId,
+            fallbackFromCloud: true,
+          });
+          if (!res.ok) {
+            setAuthError(res.error);
+          }
+        });
+        return;
+      }
       setAuthError(
         'Vérifiez d’abord votre identité via Google ou via le code SMS Firebase + PIN avant de créer votre boutique.',
       );
@@ -1106,7 +1163,21 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                         {phonePinVerifiedE164}
                       </p>
                     </div>
-                    <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" />
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPhonePinVerifiedE164(null);
+                          setVerifiedIdentity(null);
+                          setSmsSuccess(null);
+                          setSmsError(null);
+                        }}
+                        className="text-[11px] font-semibold text-[#1D5CA4] hover:underline px-1 py-0.5"
+                      >
+                        Modifier
+                      </button>
+                      <CheckCircle2 className="w-5 h-5 text-[#15803D] shrink-0" />
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -1135,9 +1206,24 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
                     {otpVerificationId && (
                       <div className="space-y-3 pt-2 border-t border-[#DCE4ED]">
-                        <p className="text-[11px] text-[#0B1F33]">
-                          Code envoyé à <strong className="font-mono">{otpSentToDisplay}</strong>.
-                        </p>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-[#0B1F33]">
+                          <p>
+                            Code envoyé à <strong className="font-mono">{otpSentToDisplay}</strong>.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOtpVerificationId(null);
+                              setOtpCode('');
+                              setPin('');
+                              setPinConfirm('');
+                              setSmsError(null);
+                            }}
+                            className="font-semibold text-[#1D5CA4] hover:underline"
+                          >
+                            Changer de numéro
+                          </button>
+                        </div>
                         <div>
                           <label className="block text-xs font-semibold text-[#0F2336] mb-1">
                             Code SMS reçu (6 chiffres) *
@@ -1148,8 +1234,14 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                             maxLength={6}
                             value={otpCode}
                             onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleConfirmSmsAndSetPin();
+                              }
+                            }}
                             placeholder="Ex. 123456"
-                            className="w-full px-3.5 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336]"
+                            className="w-full px-3.5 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                           />
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1166,8 +1258,14 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                                 maxLength={MAX_MERCHANT_PIN_LENGTH}
                                 value={pin}
                                 onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void handleConfirmSmsAndSetPin();
+                                  }
+                                }}
                                 placeholder="6 à 12 chiffres"
-                                className="w-full pl-3.5 pr-10 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336]"
+                                className="w-full pl-3.5 pr-10 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
                               />
                               <button
                                 type="button"
@@ -1183,24 +1281,40 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                             <label className="block text-xs font-semibold text-[#0F2336] mb-1">
                               Confirmer le code PIN *
                             </label>
-                            <input
-                              type={showPin ? 'text' : 'password'}
-                              inputMode="numeric"
-                              autoComplete="new-password"
-                              minLength={MIN_MERCHANT_PIN_LENGTH}
-                              maxLength={MAX_MERCHANT_PIN_LENGTH}
-                              value={pinConfirm}
-                              onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ''))}
-                              placeholder="Retapez le PIN"
-                              className="w-full px-3.5 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336]"
-                            />
+                            <div className="relative">
+                              <input
+                                type={showPin ? 'text' : 'password'}
+                                inputMode="numeric"
+                                autoComplete="new-password"
+                                minLength={MIN_MERCHANT_PIN_LENGTH}
+                                maxLength={MAX_MERCHANT_PIN_LENGTH}
+                                value={pinConfirm}
+                                onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ''))}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void handleConfirmSmsAndSetPin();
+                                  }
+                                }}
+                                placeholder="Retapez le PIN"
+                                className="w-full pl-3.5 pr-10 py-2.5 min-h-[46px] text-sm font-mono tracking-widest rounded-xl border border-[#D4DFE9] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowPin((v) => !v)}
+                                aria-label={showPin ? 'Masquer le code PIN' : 'Afficher le code PIN'}
+                                className="absolute right-1 top-0.5 min-w-[40px] min-h-[40px] flex items-center justify-center text-[#5A6B7C]"
+                              >
+                                {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                              </button>
+                            </div>
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => void handleConfirmSmsAndSetPin()}
                           disabled={otpConfirming}
-                          className="w-full py-2.5 px-4 min-h-[44px] rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-xs font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60"
+                          className="w-full py-2.5 px-4 min-h-[44px] rounded-xl bg-[#0B1F33] hover:bg-[#1E4163] text-xs font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60 transition-colors"
                         >
                           {otpConfirming ? (
                             <>
@@ -1222,10 +1336,20 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                 {smsError && (
                   <div
                     role="alert"
-                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start gap-2"
+                    className="rounded-xl border border-[#EFC2C2] bg-[#FDF1F1] px-3 py-2.5 text-xs text-[#B83737] font-medium leading-relaxed flex items-start justify-between gap-2"
                   >
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{smsError}</span>
+                    <div className="flex items-start gap-2 min-w-0">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{smsError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Fermer l’alerte"
+                      onClick={() => setSmsError(null)}
+                      className="text-[#B83737] hover:text-[#7A1D1D] shrink-0 p-0.5"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
                 )}
 
@@ -1344,7 +1468,7 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
                               </div>
                               <p className="font-mono text-[11px] mt-0.5 text-[#1D5CA4]">
                                 {plan.priceFCFA === 0
-                                  ? `Gratuit · ${formatPlanDurationLabel(plan.durationDays)} (1 seule fois)`
+                                  ? `Gratuit · ${formatPlanDurationLabel(plan.durationDays)} (1re inscription · 1 seule fois)`
                                   : `${formatFCFA(plan.priceFCFA)} / ${formatPlanDurationLabel(plan.durationDays)}`}
                               </p>
                             </button>
@@ -1373,7 +1497,12 @@ export const AuthAndBillingFlow: React.FC<Props> = ({
 
                 <button
                   type="submit"
-                  disabled={isPending || (!activeVerifiedLabel && !verifiedIdentity)}
+                  disabled={
+                    isPending ||
+                    (!activeVerifiedLabel &&
+                      !verifiedIdentity &&
+                      !(onCreateLocalPhoneAccount && phoneRaw.trim() && pin.trim()))
+                  }
                   className="w-full py-3 min-h-[48px] text-sm font-semibold text-white bg-[#16794B] hover:bg-[#12623D] disabled:opacity-60 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
                 >
                   {isPendingKey('cloud-register') ? (

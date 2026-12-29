@@ -72,6 +72,7 @@ import type {
   BoutikaSale,
   BoutiqueMemoryEntry,
   BoutiqueProfile,
+  GlobalRemoteConfig,
   MerchantAccessStatus,
   PaymentMethodBF,
   PaymentSettingsHistoryEntry,
@@ -1959,6 +1960,69 @@ export async function checkPublicPlatformConfigExists(): Promise<boolean | null>
   }
 }
 
+export async function fetchPublicPlatformConfigOnce(): Promise<{
+  plans?: SubscriptionPlan[];
+  release?: AppReleaseInfo | null;
+  paymentOperators?: PublicPaymentConfig | null;
+  remoteConfig?: GlobalRemoteConfig | null;
+} | null> {
+  try {
+    const [publicSnap, releaseSnap, paymentSnap, remoteSnap] = await Promise.all([
+      getDoc(doc(db, 'platformConfig', 'public')).catch(() => null),
+      getDoc(doc(db, 'appReleases', 'latest')).catch(() => null),
+      getDoc(doc(db, 'paymentSettings', 'public')).catch(() => null),
+      getDoc(doc(db, 'remoteConfig', 'global')).catch(() => null),
+    ]);
+
+    const pData = publicSnap?.exists() ? publicSnap.data() : null;
+    const rData = releaseSnap?.exists() ? releaseSnap.data() : null;
+    const payData = paymentSnap?.exists() ? paymentSnap.data() : null;
+    const gData = remoteSnap?.exists() ? (remoteSnap.data() as Record<string, unknown>) : null;
+
+    if (!pData && !rData && !payData && !gData) {
+      return null;
+    }
+
+    const plans = Array.isArray(pData?.plans) ? (pData.plans as SubscriptionPlan[]) : undefined;
+    const latestAppVersion = asString(pData?.latestAppVersion).trim() || asString(rData?.latestAppVersion).trim();
+    const apkDownloadUrl = asString(pData?.apkDownloadUrl).trim() || asString(rData?.apkDownloadUrl).trim();
+    const releaseNotes = asString(pData?.releaseNotes).trim() || asString(rData?.releaseNotes).trim();
+
+    const paymentOperators =
+      parsePublicPaymentOperators(pData?.paymentOperators) ??
+      (payData
+        ? {
+            orangeMoney: parseOperatorMap(payData.orangeMoney),
+            moovMoney: parseOperatorMap(payData.moovMoney),
+            paymentSystemActive: Boolean(payData.paymentSystemEnabled),
+            instructions: asString(payData.instructions).trim().slice(0, 500),
+          }
+        : undefined);
+
+    const remoteConfig = gData
+      ? ({
+          ...gData,
+          id: 'global',
+        } as GlobalRemoteConfig)
+      : undefined;
+
+    return {
+      plans,
+      release: latestAppVersion
+        ? {
+            latestAppVersion,
+            apkDownloadUrl,
+            ...(releaseNotes ? { releaseNotes } : {}),
+          }
+        : undefined,
+      paymentOperators,
+      remoteConfig,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function saveCloudPlatformConfig(
   userUid: string,
   plans: SubscriptionPlan[],
@@ -2008,6 +2072,18 @@ export async function saveCloudPlatformConfig(
     const publicSnap = await getDoc(doc(db, 'platformConfig', 'public'));
     if (publicSnap.exists()) {
       existingPaymentOperators = parsePublicPaymentOperators(publicSnap.data().paymentOperators);
+    }
+    if (!existingPaymentOperators) {
+      const paymentSnap = await getDoc(doc(db, 'paymentSettings', 'public'));
+      if (paymentSnap.exists()) {
+        const payData = paymentSnap.data();
+        existingPaymentOperators = {
+          orangeMoney: parseOperatorMap(payData.orangeMoney),
+          moovMoney: parseOperatorMap(payData.moovMoney),
+          paymentSystemActive: Boolean(payData.paymentSystemEnabled),
+          instructions: asString(payData.instructions).trim().slice(0, 500),
+        };
+      }
     }
   } catch {
     // Non bloquant : la sauvegarde principale continue

@@ -729,12 +729,19 @@ export const ApkShopsAdminSection: React.FC<ApkShopsAdminSectionProps> = ({
                   <span>Formule</span>
                   <select
                     value={subPlanId}
-                    onChange={(e) => setSubPlanId(e.target.value)}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSubPlanId(nextId);
+                      const matched = plans.find((p) => p.id === nextId);
+                      if (matched) {
+                        setSubDays(matched.durationDays || 30);
+                      }
+                    }}
                     className="w-full min-h-[38px] px-2.5 rounded-lg border border-[#25476B] bg-[#102438] text-white"
                   >
                     {plans.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name}
+                        {p.name} ({p.durationDays}j)
                       </option>
                     ))}
                   </select>

@@ -37,9 +37,23 @@ import {
 } from './src/utils/apkRegistryServer.ts';
 import { createFirestoreApkRegistryStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
 import { createFirestoreAdminPasscodeStorage } from './src/utils/apkRegistryFirestoreStorage.ts';
-import { createMerchantPhonePinHandlers, type MerchantPhonePinStore } from './src/utils/merchantPhonePinServer.ts';
+import {
+  createFileMerchantPhonePinStore,
+  createMerchantPhonePinHandlers,
+  type MerchantPhonePinStore,
+} from './src/utils/merchantPhonePinServer.ts';
 import { createFirestoreMerchantPhonePinStore } from './src/utils/merchantPhonePinFirestore.ts';
 import { ensurePublicPlatformConfig } from './src/utils/platformConfigBootstrap.ts';
+import { INITIAL_PLANS } from './src/data/initialPlans.ts';
+import { isValidPlansList, upgradeLegacyStandardPlans } from './src/utils/publicTariffs.ts';
+import { createDefaultGlobalRemoteConfig } from './src/utils/remoteControl.ts';
+import type { ApkPublicPlatformConfig } from './src/utils/apkRegistryServer.ts';
+import type {
+  BoutiqueRemoteOverride,
+  GlobalRemoteConfig,
+  PublicPaymentConfig,
+  SubscriptionPlan,
+} from './src/types/boutika.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -514,19 +528,22 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
 
   // En production, les PIN et le registre APK sont stockés dans Firestore :
   // PHONE_PIN_STORE_PATH / APK_REGISTRY_PATH ne doivent jamais réintroduire un disque éphémère Cloud Run.
+  const devPepper = 'boutika-dev-environment-pepper-key-minimum-32-bytes';
   const merchantPhonePinStore =
     customOptions?.merchantPhonePinStore ??
-    (adminFirestore ? createFirestoreMerchantPhonePinStore(adminFirestore) : null);
-  runtimeStorageModes.phonePin = merchantPhonePinStore ? 'firestore' : 'file';
+    (adminFirestore
+      ? createFirestoreMerchantPhonePinStore(adminFirestore)
+      : createFileMerchantPhonePinStore(path.resolve(import.meta.dirname, '.boutika-phone-pin-store.json')));
+  runtimeStorageModes.phonePin = adminFirestore ? 'firestore' : 'file';
   runtimeStorageModes.adminSecurity = adminFirestore ? 'firestore' : 'file';
-  const merchantPinPepper = process.env.MERCHANT_PIN_PEPPER?.trim() ?? '';
-  if (isProductionRuntime && !merchantPhonePinStore) {
+  const merchantPinPepper = process.env.MERCHANT_PIN_PEPPER?.trim() || (!isProductionRuntime ? devPepper : '');
+  if (isProductionRuntime && !adminFirestore) {
     throw new Error('Démarrage refusé : le stockage Téléphone + PIN doit être disponible dans Firestore en production.');
   }
   if (isProductionRuntime && merchantPinPepper.length < 32) {
     throw new Error('Démarrage refusé : MERCHANT_PIN_PEPPER doit contenir au moins 32 caractères en production.');
   }
-  if (process.env.PHONE_PIN_STORE_PATH?.trim() && merchantPhonePinStore) {
+  if (process.env.PHONE_PIN_STORE_PATH?.trim() && adminFirestore) {
     console.info('[phone-pin] PHONE_PIN_STORE_PATH ignoré : Firestore est le stockage durable actif.');
   }
   if (process.env.APK_REGISTRY_PATH?.trim() && adminFirestore) {
@@ -534,27 +551,29 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   }
   const merchantPhonePinHandlers = createMerchantPhonePinHandlers({
     verifyIdToken,
-    store: merchantPhonePinStore ?? {
-      getCredential: async () => null,
-      saveCredential: async () => { throw new Error('PHONE_PIN_STORE_UNAVAILABLE'); },
-      consumeAttempt: async () => ({ failedAttempts: 0, lockedUntilMs: 0, allowed: false }),
-      resetAttempt: async () => undefined,
-    },
-    pepper: merchantPhonePinStore ? merchantPinPepper : '',
+    store: merchantPhonePinStore,
+    pepper: merchantPinPepper,
     createCustomToken: customOptions?.createMerchantPhonePinCustomToken ?? (async (uid, claims) => {
       const adminAuth = getFirebaseAdminAuth();
-      if (!adminAuth) throw new Error('Firebase Admin Auth indisponible.');
-      return adminAuth.createCustomToken(uid, claims);
+      if (adminAuth) {
+        return adminAuth.createCustomToken(uid, claims);
+      }
+      if (!isProductionRuntime) {
+        return `dev-token-${uid}-${Date.now()}`;
+      }
+      throw new Error('Firebase Admin Auth indisponible.');
     }),
     assertUserActive: customOptions?.assertMerchantPhonePinUserActive ?? (async (uid, phoneE164) => {
       const adminAuth = getFirebaseAdminAuth();
-      if (!adminAuth) return false;
-      try {
-        const user = await adminAuth.getUser(uid);
-        return !user.disabled && user.phoneNumber === phoneE164;
-      } catch {
-        return false;
+      if (adminAuth) {
+        try {
+          const user = await adminAuth.getUser(uid);
+          return !user.disabled && user.phoneNumber === phoneE164;
+        } catch {
+          return false;
+        }
       }
+      return !isProductionRuntime;
     }),
   });
 
@@ -619,9 +638,207 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     );
   }
 
+  const parsePaymentOpsFromDoc = (raw: unknown): PublicPaymentConfig | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const obj = raw as Record<string, unknown>;
+    const om = obj.orangeMoney && typeof obj.orangeMoney === 'object' ? (obj.orangeMoney as Record<string, unknown>) : null;
+    const mm = obj.moovMoney && typeof obj.moovMoney === 'object' ? (obj.moovMoney as Record<string, unknown>) : null;
+    if (!om || !mm) return null;
+    return {
+      orangeMoney: {
+        number: typeof om.number === 'string' ? om.number.trim().slice(0, 32) : '',
+        beneficiaryName: typeof om.beneficiaryName === 'string' ? om.beneficiaryName.trim().slice(0, 120) : '',
+        active: Boolean(om.active),
+      },
+      moovMoney: {
+        number: typeof mm.number === 'string' ? mm.number.trim().slice(0, 32) : '',
+        beneficiaryName: typeof mm.beneficiaryName === 'string' ? mm.beneficiaryName.trim().slice(0, 120) : '',
+        active: Boolean(mm.active),
+      },
+      paymentSystemActive: Boolean(obj.paymentSystemActive ?? obj.paymentSystemEnabled),
+      instructions: typeof obj.instructions === 'string' ? obj.instructions.trim().slice(0, 500) : '',
+    };
+  };
+
+  const toIsoStringSafe = (value: unknown, fallback = ''): string => {
+    if (typeof value === 'string' && value.trim()) return value;
+    if (value && typeof value === 'object' && 'toDate' in value) {
+      const toDate = (value as { toDate?: () => Date }).toDate;
+      if (typeof toDate === 'function') {
+        try {
+          return toDate().toISOString();
+        } catch {
+          return fallback;
+        }
+      }
+    }
+    return fallback;
+  };
+
+  const loadPublicDocData = async (
+    collectionPath: string,
+    docId: string,
+  ): Promise<Record<string, unknown> | null> => {
+    if (adminFirestore) {
+      try {
+        const snap = await adminFirestore.collection(collectionPath).doc(docId).get();
+        if (snap.exists) {
+          return (snap.data() as Record<string, unknown>) ?? null;
+        }
+      } catch {
+        // Fallback REST public si Firestore Admin échoue
+      }
+    }
+    if (firestoreAdapter) {
+      const rest = await firestoreAdapter.getDocument(collectionPath, docId);
+      if (rest.ok && rest.data) {
+        return rest.data;
+      }
+    }
+    return null;
+  };
+
+  const loadGlobalRemoteConfigSnapshot = async (): Promise<GlobalRemoteConfig | null> => {
+    if (registryStorage?.loadGlobalRemoteConfig) {
+      try {
+        const fromStorage = await registryStorage.loadGlobalRemoteConfig();
+        if (fromStorage) return fromStorage;
+      } catch {
+        // Fallback REST public
+      }
+    }
+    const raw = await loadPublicDocData('remoteConfig', 'global');
+    if (!raw) return null;
+    const defaults = createDefaultGlobalRemoteConfig();
+    return {
+      ...defaults,
+      ...raw,
+      id: 'global',
+      updatedAt: toIsoStringSafe(raw.updatedAt, defaults.updatedAt),
+    } as GlobalRemoteConfig;
+  };
+
+  const loadBoutiqueRemoteOverrideSnapshot = async (
+    boutiqueId: string,
+  ): Promise<BoutiqueRemoteOverride | null> => {
+    if (registryStorage?.loadBoutiqueRemoteOverride) {
+      return registryStorage.loadBoutiqueRemoteOverride(boutiqueId);
+    }
+    return null;
+  };
+
+  const loadPublicPlatformSnapshot = async (): Promise<{
+    plans: SubscriptionPlan[];
+    release: { latestAppVersion: string; apkDownloadUrl: string; releaseNotes?: string } | null;
+    paymentOperators: PublicPaymentConfig | null;
+    remoteConfig: GlobalRemoteConfig | null;
+    apkConfig: ApkPublicPlatformConfig;
+  }> => {
+    let publicData: Record<string, unknown> | null = null;
+    let releaseData: Record<string, unknown> | null = null;
+    let paymentData: Record<string, unknown> | null = null;
+    let remoteConfig: GlobalRemoteConfig | null = null;
+
+    if (registryStorage?.loadPublicPlatformConfig) {
+      try {
+        const storageCfg = await registryStorage.loadPublicPlatformConfig();
+        if (storageCfg) {
+          const safePlans = isValidPlansList(storageCfg.plans)
+            ? upgradeLegacyStandardPlans(storageCfg.plans, INITIAL_PLANS).plans
+            : INITIAL_PLANS;
+          remoteConfig = await loadGlobalRemoteConfigSnapshot();
+          const paymentOps = storageCfg.paymentOperators ?? parsePaymentOpsFromDoc(await loadPublicDocData('paymentSettings', 'public'));
+          const latestVer = storageCfg.latestAppVersion?.trim() || '';
+          const apkUrl = storageCfg.apkDownloadUrl?.trim() || '';
+          const notes = storageCfg.releaseNotes?.trim() || '';
+          return {
+            plans: safePlans,
+            release: latestVer
+              ? {
+                  latestAppVersion: latestVer,
+                  apkDownloadUrl: apkUrl,
+                  ...(notes ? { releaseNotes: notes } : {}),
+                }
+              : null,
+            paymentOperators: paymentOps ?? null,
+            remoteConfig,
+            apkConfig: {
+              plans: safePlans,
+              latestAppVersion: latestVer,
+              apkDownloadUrl: apkUrl,
+              releaseNotes: notes,
+              paymentOperators: paymentOps ?? null,
+              updatedAt: storageCfg.updatedAt,
+            },
+          };
+        }
+      } catch {
+        // Fallback REST public
+      }
+    }
+
+    [publicData, releaseData, paymentData, remoteConfig] = await Promise.all([
+      loadPublicDocData('platformConfig', 'public'),
+      loadPublicDocData('appReleases', 'latest'),
+      loadPublicDocData('paymentSettings', 'public'),
+      loadGlobalRemoteConfigSnapshot(),
+    ]);
+
+    const rawPlans = Array.isArray(publicData?.plans) ? (publicData.plans as SubscriptionPlan[]) : [];
+    const safePlans = isValidPlansList(rawPlans)
+      ? upgradeLegacyStandardPlans(rawPlans, INITIAL_PLANS).plans
+      : INITIAL_PLANS;
+
+    const latestVer =
+      (typeof publicData?.latestAppVersion === 'string' && publicData.latestAppVersion.trim()) ||
+      (typeof releaseData?.latestAppVersion === 'string' && releaseData.latestAppVersion.trim()) ||
+      '';
+    const apkUrl =
+      (typeof publicData?.apkDownloadUrl === 'string' && publicData.apkDownloadUrl.trim()) ||
+      (typeof releaseData?.apkDownloadUrl === 'string' && releaseData.apkDownloadUrl.trim()) ||
+      '';
+    const notes =
+      (typeof publicData?.releaseNotes === 'string' && publicData.releaseNotes.trim()) ||
+      (typeof releaseData?.releaseNotes === 'string' && releaseData.releaseNotes.trim()) ||
+      '';
+
+    const paymentOperators =
+      parsePaymentOpsFromDoc(publicData?.paymentOperators) ?? parsePaymentOpsFromDoc(paymentData);
+
+    const apkConfig: ApkPublicPlatformConfig = {
+      plans: safePlans,
+      latestAppVersion: latestVer,
+      apkDownloadUrl: apkUrl,
+      releaseNotes: notes,
+      paymentOperators,
+      updatedAt: toIsoStringSafe(publicData?.updatedAt),
+    };
+
+    return {
+      plans: safePlans,
+      release: latestVer
+        ? {
+            latestAppVersion: latestVer,
+            apkDownloadUrl: apkUrl,
+            ...(notes ? { releaseNotes: notes } : {}),
+          }
+        : null,
+      paymentOperators,
+      remoteConfig,
+      apkConfig,
+    };
+  };
+
   const apkRegistry = createApkRegistryManager({
     ...registryOverrides,
     storage: registryStorage,
+    loadGlobalRemoteConfig:
+      registryOverrides.loadGlobalRemoteConfig ?? loadGlobalRemoteConfigSnapshot,
+    loadBoutiqueRemoteOverride:
+      registryOverrides.loadBoutiqueRemoteOverride ?? loadBoutiqueRemoteOverrideSnapshot,
+    loadPublicPlatformConfig:
+      registryOverrides.loadPublicPlatformConfig ??
+      (async () => (await loadPublicPlatformSnapshot()).apkConfig),
     stateFilePath: registryStorage
       ? ''
       : registryOverrides.stateFilePath?.trim() ||
@@ -908,6 +1125,30 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       serverNowMs,
       isoUtc: new Date(serverNowMs).toISOString(),
     });
+  });
+
+  app.get('/api/public/platform-config', async (_req: Request, res: Response) => {
+    try {
+      const snapshot = await loadPublicPlatformSnapshot();
+      res.status(200).set('Cache-Control', 'no-store').json({
+        ok: true,
+        plans: snapshot.plans,
+        release: snapshot.release,
+        paymentOperators: snapshot.paymentOperators,
+        remoteConfig: snapshot.remoteConfig,
+        fetchedAtIso: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.warn('[public-platform-config] Lecture impossible:', err instanceof Error ? err.message : err);
+      res.status(200).set('Cache-Control', 'no-store').json({
+        ok: true,
+        plans: INITIAL_PLANS,
+        release: null,
+        paymentOperators: null,
+        remoteConfig: null,
+        fetchedAtIso: new Date().toISOString(),
+      });
+    }
   });
 
   // Toute route /api/admin/* inconnue doit impérativement retourner JSON 404 (jamais index.html HTTP 200/404)

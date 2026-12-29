@@ -116,7 +116,7 @@ function makeShop(revision = 0): ApkShopRecord {
     statusReason: '',
     statusUpdatedAt: now,
     statusUpdatedBy: 'system',
-    subscriptionPlanId: 'essentiel',
+    subscriptionPlanId: 'standard',
     subscriptionStatus: 'En attente de paiement',
     subscriptionStartDate: now,
     subscriptionExpirationDate: now,

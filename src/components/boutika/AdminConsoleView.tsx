@@ -27,7 +27,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { formatFCFA } from '../../data/boutikaSeed';
+import { INITIAL_PLANS, formatFCFA } from '../../data/boutikaSeed';
 import {
   computeAdminOverviewMetrics,
   filterAdminMerchants,
@@ -83,9 +83,13 @@ import {
 import { DEFAULT_DAILY_AI_QUOTAS } from '../../utils/aiQuotas';
 import {
   MAX_PLATFORM_PLANS,
+  formatPlanDurationLabel,
   isBuiltInPlanId,
+  isLegacyStandardPlansSnapshot,
   isValidPlanIdSlug,
+  isValidPlansList,
   slugifyPlanId,
+  upgradeLegacyStandardPlans,
 } from '../../utils/publicTariffs';
 import {
   AdminAlertRecord,
@@ -502,6 +506,43 @@ export const AdminConsoleView: React.FC<Props> = ({
       cancelled = true;
     };
   }, [isCloudAdmin, apkRefreshNonce]);
+
+  const autoHealedPublicRef = useRef(false);
+  const autoSavePlansTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isCloudAdmin || !adminSessionToken || !onSaveCloudConfig) return;
+    if (autoHealedPublicRef.current) return;
+    const needsCreate = publicConfigExists === false;
+    const needsUpgrade = isLegacyStandardPlansSnapshot(plans);
+    if (!needsCreate && !needsUpgrade) return;
+
+    autoHealedPublicRef.current = true;
+    const normalizedPlans = upgradeLegacyStandardPlans(plans, INITIAL_PLANS).plans;
+    void (async () => {
+      try {
+        onReplacePlans?.(normalizedPlans);
+        await onSaveCloudConfig(normalizedPlans, settingsForm);
+        setPublicConfigExists(true);
+        setPlansDraft(normalizedPlans);
+        setPlansDirty(false);
+        setPlansSavedNotice(
+          'Tarifs officiels synchronisés et diffusés automatiquement sur le site public, toutes les boutiques et les APK.',
+        );
+      } catch (err) {
+        autoHealedPublicRef.current = false;
+        setPlansSaveError(formatAuthErrorFr(err));
+      }
+    })();
+  }, [
+    isCloudAdmin,
+    adminSessionToken,
+    onSaveCloudConfig,
+    onReplacePlans,
+    publicConfigExists,
+    plans,
+    settingsForm,
+  ]);
 
   const loadSecurityLog = useCallback(async () => {
     if (!adminSessionToken) return;
@@ -999,6 +1040,20 @@ export const AdminConsoleView: React.FC<Props> = ({
     setShowAddPlanForm(false);
   };
 
+  const handleRestoreOfficialPlans = () => {
+    setPlansSaveError(null);
+    setAddPlanError(null);
+    setShowAddPlanForm(false);
+    setPlansDraft((prev) => {
+      const customPlans = prev.filter((p) => !isBuiltInPlanId(p.id));
+      return [...INITIAL_PLANS, ...customPlans].slice(0, MAX_PLATFORM_PLANS);
+    });
+    setPlansDirty(true);
+    setPlansSavedNotice(
+      'Tarifs officiels rétablis dans le brouillon (2j gratuit, 2 500/1 mois, 5 000/2 mois, 10 000/5 mois). Cliquez sur « Enregistrer les formules » pour publier.',
+    );
+  };
+
   const resetNewPlanForm = () => {
     setNewPlanDraft({
       name: '',
@@ -1132,6 +1187,73 @@ export const AdminConsoleView: React.FC<Props> = ({
   const isLiveAlertActive = Boolean(
     liveAppRelease && isUpdateAvailable(APP_VERSION, liveAppRelease.latestAppVersion),
   );
+
+  useEffect(() => {
+    if (autoSavePlansTimerRef.current !== null) {
+      window.clearTimeout(autoSavePlansTimerRef.current);
+      autoSavePlansTimerRef.current = null;
+    }
+    if (
+      !isCloudAdmin ||
+      !adminSessionToken ||
+      !onSaveCloudConfig ||
+      !plansDirty ||
+      configConfirmKind !== null ||
+      showAddPlanForm ||
+      isPending
+    ) {
+      return;
+    }
+    const nextPlans = sanitizedPlansDraft;
+    if (!isValidPlansList(nextPlans)) return;
+
+    autoSavePlansTimerRef.current = window.setTimeout(() => {
+      autoSavePlansTimerRef.current = null;
+      void (async () => {
+        try {
+          if (onReplacePlans) {
+            onReplacePlans(nextPlans);
+          } else {
+            for (const plan of nextPlans) {
+              onUpdatePlan(plan.id, plan);
+            }
+          }
+          await onSaveCloudConfig(nextPlans, settingsForm);
+          setPublicConfigExists(true);
+          setPlansDraft(nextPlans);
+          setPlansDirty(false);
+          setPlansSaveError(null);
+          setPlansSavedNotice(
+            'Modifications enregistrées et distribuées automatiquement sur le site public, toutes les boutiques et les APK.',
+          );
+          await loadPlatformActivityAndAudit();
+          window.setTimeout(() => setPlansSavedNotice(null), 5000);
+        } catch (err) {
+          setPlansSaveError(formatAuthErrorFr(err));
+        }
+      })();
+    }, 1800);
+
+    return () => {
+      if (autoSavePlansTimerRef.current !== null) {
+        window.clearTimeout(autoSavePlansTimerRef.current);
+        autoSavePlansTimerRef.current = null;
+      }
+    };
+  }, [
+    isCloudAdmin,
+    adminSessionToken,
+    onSaveCloudConfig,
+    onReplacePlans,
+    onUpdatePlan,
+    plansDirty,
+    configConfirmKind,
+    showAddPlanForm,
+    isPending,
+    sanitizedPlansDraft,
+    settingsForm,
+    loadPlatformActivityAndAudit,
+  ]);
 
   const handleSavePlansDraft = async () => {
     if (isPending) return;
@@ -3211,8 +3333,7 @@ export const AdminConsoleView: React.FC<Props> = ({
                   Gestion des formules &amp; abonnements
                 </h1>
                 <p className="text-xs text-[#C6DAEE]">
-                  Modifiez les prix, durées, quotas (boutiques, produits, ventes, IA) et
-                  fonctionnalités publiées sur la page publique et les espaces marchands.
+                  Chaque modification est enregistrée automatiquement (sous 2 s) et diffusée en temps réel sur le site public, toutes les boutiques et les appareils APK.
                 </p>
               </div>
 
@@ -3230,6 +3351,14 @@ export const AdminConsoleView: React.FC<Props> = ({
                   <span>
                     Ajouter un tarif ({plansDraft.length}/{MAX_PLATFORM_PLANS})
                   </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={handleRestoreOfficialPlans}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#3E648B] bg-[#102438] hover:bg-[#1E4163] text-xs font-semibold text-[#7FD4D7]"
+                >
+                  Tarifs officiels
                 </button>
                 {plansDirty && (
                   <button
@@ -4486,7 +4615,7 @@ export const AdminConsoleView: React.FC<Props> = ({
               <div className="rounded-xl border border-[#25476B] bg-[#102438] p-3.5 text-xs space-y-1.5 max-h-48 overflow-y-auto">
                 {sanitizedPlansDraft.map((pl) => (
                   <p key={pl.id} className="text-[#D5E1EC] font-mono">
-                    • {pl.name} : {formatFCFA(pl.priceFCFA)} / {pl.durationDays}j ·{' '}
+                    • {pl.name} : {formatFCFA(pl.priceFCFA)} / {formatPlanDurationLabel(pl.durationDays)} ({pl.durationDays}j) ·{' '}
                     {pl.maxBoutiques} btq · {pl.maxProducts} prod · IA {pl.aiDailyQuota}/j
                   </p>
                 ))}

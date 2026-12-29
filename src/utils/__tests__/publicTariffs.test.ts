@@ -6,9 +6,11 @@ import {
   derivePublicTariffSummary,
   formatPlanDurationLabel,
   isBuiltInPlanId,
+  isLegacyStandardPlansSnapshot,
   isValidPlanIdSlug,
   isValidPlansList,
   slugifyPlanId,
+  upgradeLegacyStandardPlans,
 } from '../publicTariffs';
 
 describe('derivePublicTariffSummary', () => {
@@ -111,5 +113,48 @@ describe('custom tariff helpers', () => {
       id: `plan-${i}`,
     }));
     expect(isValidPlansList(tooMany)).toBe(false);
+  });
+
+  it('upgrades obsolete legacy built-in tariffs while preserving custom plans and intentional admin prices', () => {
+    const legacyPlans = INITIAL_PLANS.map((p) => {
+      if (p.id === 'standard') return { ...p, priceFCFA: 2000, durationDays: 30 };
+      if (p.id === 'premium') return { ...p, priceFCFA: 5000, durationDays: 30 };
+      if (p.id === 'business') return { ...p, priceFCFA: 10000, durationDays: 30 };
+      return p;
+    });
+    const customPlan = {
+      ...INITIAL_PLANS[1],
+      id: 'grossiste-pro',
+      name: 'Grossiste Pro',
+      priceFCFA: 7500,
+    };
+
+    expect(isLegacyStandardPlansSnapshot(legacyPlans)).toBe(true);
+    const upgraded = upgradeLegacyStandardPlans([...legacyPlans, customPlan], INITIAL_PLANS);
+    expect(upgraded.migrated).toBe(true);
+    expect(upgraded.plans.find((p) => p.id === 'standard')?.priceFCFA).toBe(2500);
+    expect(upgraded.plans.find((p) => p.id === 'premium')?.durationDays).toBe(60);
+    expect(upgraded.plans.find((p) => p.id === 'business')?.durationDays).toBe(150);
+    expect(upgraded.plans.find((p) => p.id === 'grossiste-pro')?.priceFCFA).toBe(7500);
+
+    const intentionalAdminEdit = INITIAL_PLANS.map((p) =>
+      p.id === 'standard' ? { ...p, priceFCFA: 3500 } : p,
+    );
+    expect(isLegacyStandardPlansSnapshot(intentionalAdminEdit)).toBe(false);
+    const kept = upgradeLegacyStandardPlans(intentionalAdminEdit, INITIAL_PLANS);
+    expect(kept.migrated).toBe(false);
+    expect(kept.plans.find((p) => p.id === 'standard')?.priceFCFA).toBe(3500);
+  });
+
+  it('detects legacy trial tagline/features mentioning 2 000 F CFA and upgrades cleanly', () => {
+    const staleTrialOnly = INITIAL_PLANS.map((p) =>
+      p.id === 'decouverte'
+        ? { ...p, tagline: 'Testez gratuitement puis passez à 2 000 F CFA/mois.' }
+        : p,
+    );
+    expect(isLegacyStandardPlansSnapshot(staleTrialOnly)).toBe(true);
+    const upgraded = upgradeLegacyStandardPlans(staleTrialOnly, INITIAL_PLANS);
+    expect(upgraded.migrated).toBe(true);
+    expect(upgraded.plans.find((p) => p.id === 'decouverte')?.tagline).not.toContain('2 000');
   });
 });

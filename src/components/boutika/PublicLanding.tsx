@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Bot,
   Check,
@@ -7,6 +8,7 @@ import {
   Download,
   Loader2,
   Lock,
+  Megaphone,
   Menu,
   PackageCheck,
   ShieldCheck,
@@ -17,7 +19,12 @@ import {
   X,
 } from 'lucide-react';
 import { BOUTIKA_HERO_IMAGE, formatFCFA, resolveBoutikaImageUrl } from '../../data/boutikaSeed';
-import { PlanId, SubscriptionPlan } from '../../types/boutika';
+import {
+  type GlobalRemoteConfig,
+  PlanId,
+  type PublicPaymentConfig,
+  SubscriptionPlan,
+} from '../../types/boutika';
 import {
   APP_VERSION,
   type AppReleaseInfo,
@@ -43,6 +50,8 @@ export interface PublicAutoUpdateBanner {
 
 interface Props {
   plans: SubscriptionPlan[];
+  globalRemoteConfig?: GlobalRemoteConfig | null;
+  publicPaymentConfig?: PublicPaymentConfig | null;
   onStartAuth: (mode: 'register' | 'login', planId?: PlanId) => void;
   onEnterMerchantSpace: () => void;
   onSecurityBadgeClick?: () => void;
@@ -55,7 +64,51 @@ interface Props {
   onDismissUpdateBanner?: () => void;
 }
 
-function buildFaqItems(summary: PublicTariffSummary) {
+function buildActiveOperatorsSummary(paymentConfig?: PublicPaymentConfig | null): {
+  headline: string;
+  subline: string;
+  faqDetails: string;
+} {
+  if (!paymentConfig) {
+    return {
+      headline: 'Orange · Moov',
+      subline: 'Paiement mobile intégré',
+      faqDetails:
+        'Lors de la souscription ou du renouvellement, le commerçant règle via Orange Money ou Moov Money. La validation finale dépend exclusivement d’une confirmation serveur vérifiée (jamais d’une simple capture d’écran).',
+    };
+  }
+  const activeNames: string[] = [];
+  const activeNums: string[] = [];
+  if (paymentConfig.orangeMoney.active && paymentConfig.orangeMoney.number) {
+    activeNames.push('Orange Money');
+    activeNums.push(`Orange Money BF : ${paymentConfig.orangeMoney.number}`);
+  }
+  if (paymentConfig.moovMoney.active && paymentConfig.moovMoney.number) {
+    activeNames.push('Moov Money');
+    activeNums.push(`Moov Money BF : ${paymentConfig.moovMoney.number}`);
+  }
+  if (!paymentConfig.paymentSystemActive || activeNames.length === 0) {
+    return {
+      headline: 'Orange · Moov',
+      subline: paymentConfig.paymentSystemActive ? 'Paiement mobile intégré' : 'Activation en cours par le support',
+      faqDetails:
+        'Les règlements mobiles Orange Money BF et Moov Money BF sont validés par vérification serveur avant activation de l’abonnement.',
+    };
+  }
+  return {
+    headline: activeNames.join(' · '),
+    subline:
+      activeNums.length > 0
+        ? activeNums.join(' / ')
+        : 'Numéros officiels vérifiés',
+    faqDetails: `Canaux actifs : ${activeNums.join(' · ')}.${paymentConfig.instructions ? ` ${paymentConfig.instructions}` : ''} Chaque paiement est validé côté serveur avant ouverture de la formule.`,
+  };
+}
+
+function buildFaqItems(
+  summary: PublicTariffSummary,
+  operatorsSummary: ReturnType<typeof buildActiveOperatorsSummary>,
+) {
   return [
     {
       q: 'Puis-je tester BOUTIKA-GESTION gratuitement avant de payer ?',
@@ -65,7 +118,7 @@ function buildFaqItems(summary: PublicTariffSummary) {
     },
     {
       q: 'Comment fonctionnent les paiements Orange Money et Moov Money ?',
-      a: 'Lors de la souscription ou du renouvellement, le commerçant règle via Orange Money, Moov Money ou un agrégateur compatible UEMOA. La validation finale dépend exclusivement d’une confirmation serveur vérifiée (jamais d’une simple capture d’écran).',
+      a: operatorsSummary.faqDetails,
     },
     {
       q: 'Que deviennent mes produits et mes ventes si mon abonnement expire ?',
@@ -73,7 +126,7 @@ function buildFaqItems(summary: PublicTariffSummary) {
     },
     {
       q: 'L’assistant IA fonctionne-t-il en mooré et en dioula ?',
-      a: 'La première version est entièrement conçue en français simple et naturel. L’architecture prévoit l’ajout progressif des commandes vocales et textuelles en mooré et en dioula pour accompagner un maximum de commerçants.',
+      a: 'La première version est entièrement conçue en français simple et naturel (avec connexion Internet). L’architecture prévoit l’ajout progressif des commandes vocales et textuelles en mooré et en dioula pour accompagner un maximum de commerçants.',
     },
     {
       q: 'Un autre commerçant peut-il voir les chiffres de ma boutique ?',
@@ -84,6 +137,8 @@ function buildFaqItems(summary: PublicTariffSummary) {
 
 export const PublicLanding: React.FC<Props> = ({
   plans,
+  globalRemoteConfig = null,
+  publicPaymentConfig = null,
   onStartAuth,
   onEnterMerchantSpace,
   onSecurityBadgeClick,
@@ -101,7 +156,15 @@ export const PublicLanding: React.FC<Props> = ({
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const heroImageSrc = resolveBoutikaImageUrl(BOUTIKA_HERO_IMAGE);
   const tariffSummary = derivePublicTariffSummary(plans);
-  const faqItems = buildFaqItems(tariffSummary);
+  const operatorsSummary = buildActiveOperatorsSummary(publicPaymentConfig);
+  const faqItems = buildFaqItems(tariffSummary, operatorsSummary);
+  const liveWelcomeMessage = globalRemoteConfig?.welcomeMessage?.trim() || '';
+  const hasLiveMaintenance = Boolean(globalRemoteConfig?.maintenanceMode);
+  const hasLiveAnnouncement = Boolean(
+    globalRemoteConfig?.announcementActive &&
+      (globalRemoteConfig.announcementTitle?.trim() ||
+        globalRemoteConfig.announcementMessage?.trim()),
+  );
   const hasPublicReleaseUpdate = Boolean(
     !pendingUpdate &&
       appRelease &&
@@ -368,6 +431,63 @@ export const PublicLanding: React.FC<Props> = ({
         </section>
       )}
 
+      {hasLiveMaintenance && (
+        <section
+          role="status"
+          aria-live="polite"
+          className="bg-[#FCF6EA] border-b border-[#EAD3A1] text-[#0F2336]"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-[#A67617] shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="text-xs sm:text-sm font-display font-bold text-[#0B1F33]">
+                Maintenance planifiée des services distants
+              </p>
+              <p className="text-xs text-[#5A6B7C]">
+                {globalRemoteConfig?.maintenanceMessage?.trim() ||
+                  'Opérations techniques en cours sur les services en ligne. Vos boutiques hors ligne restent fonctionnelles.'}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {hasLiveAnnouncement && globalRemoteConfig && (
+        <section
+          role="region"
+          aria-label="Annonce officielle"
+          className={
+            globalRemoteConfig.announcementSeverity === 'critical'
+              ? 'bg-[#FDF2F2] border-b border-[#F3BABA] text-[#0F2336]'
+              : globalRemoteConfig.announcementSeverity === 'warning'
+                ? 'bg-[#FCF6EA] border-b border-[#EAD3A1] text-[#0F2336]'
+                : 'bg-[#EDF4FC] border-b border-[#C1D7EE] text-[#0F2336]'
+          }
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-start gap-3">
+            <Megaphone
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                globalRemoteConfig.announcementSeverity === 'critical'
+                  ? 'text-[#C34242]'
+                  : globalRemoteConfig.announcementSeverity === 'warning'
+                    ? 'text-[#A67617]'
+                    : 'text-[#1D5CA4]'
+              }`}
+            />
+            <div className="text-xs sm:text-sm">
+              {globalRemoteConfig.announcementTitle?.trim() && (
+                <span className="font-display font-bold text-[#0B1F33] mr-2">
+                  {globalRemoteConfig.announcementTitle.trim()} —
+                </span>
+              )}
+              <span className="text-[#0F2336]">
+                {globalRemoteConfig.announcementMessage?.trim()}
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* B. Section principale (Hero) */}
       <section id="accueil" className="bg-[#0B1F33] text-white border-b border-[#25476B]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 lg:py-20">
@@ -388,6 +508,11 @@ export const PublicLanding: React.FC<Props> = ({
               <p className="text-base sm:text-lg text-[#D5E1EC] leading-relaxed max-w-xl">
                 Encaissez vite, maîtrisez vos stocks au franc près, suivez vos crédits clients et recevez vos bilans PDF quotidiens — accompagné par BOUTIKA-GESTION.
               </p>
+              {liveWelcomeMessage && (
+                <p className="text-xs sm:text-sm text-[#7FD4D7] font-medium max-w-xl">
+                  {liveWelcomeMessage}
+                </p>
+              )}
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
                 <button
@@ -421,8 +546,8 @@ export const PublicLanding: React.FC<Props> = ({
                   </p>
                 </div>
                 <div>
-                  <p className="font-mono text-base font-bold text-[#7FD4D7]">Orange · Moov</p>
-                  <p className="text-[#9DB4CA] mt-0.5">Paiement mobile intégré</p>
+                  <p className="font-mono text-base font-bold text-[#7FD4D7]">{operatorsSummary.headline}</p>
+                  <p className="text-[#9DB4CA] mt-0.5">{operatorsSummary.subline}</p>
                 </div>
                 <div>
                   <p className="font-mono text-base font-bold text-[#72D6A3]">Mode 100 % local</p>
@@ -451,7 +576,7 @@ export const PublicLanding: React.FC<Props> = ({
                       Tableau de bord BOUTIKA-GESTION
                     </p>
                     <p className="text-xs text-[#9DB4CA] mt-1 max-w-xs">
-                      Caisse, stocks, crédits clients et assistant commercial prêts 100 % hors ligne.
+                      Caisse, stocks, commandes et crédits clients prêts 100 % hors ligne ; assistant IA et synchro cloud dès que vous êtes connecté.
                     </p>
                   </div>
                 )}
@@ -708,8 +833,8 @@ export const PublicLanding: React.FC<Props> = ({
             </h2>
             <p className="text-sm sm:text-base text-[#5A6B7C]">
               {tariffSummary.trialAvailable
-                ? `Testez gratuitement pendant ${tariffSummary.trialDays} jours (${tariffSummary.trialMaxDailySales} ventes/jour max), puis activez une formule mensuelle dès ${tariffSummary.entryPaidPriceFormatted}.`
-                : `Choisissez une formule mensuelle transparente en F CFA dès ${tariffSummary.entryPaidPriceFormatted}.`}
+                ? `Testez gratuitement pendant ${tariffSummary.trialDays} jours lors de la première inscription (valable une seule fois par boutique, ${tariffSummary.trialMaxDailySales} ventes/jour max), puis choisissez une formule dès ${tariffSummary.entryPaidPriceFormatted} / ${formatPlanDurationLabel(tariffSummary.entryPaidPlan?.durationDays || 30)}.`
+                : `Choisissez une formule transparente en F CFA dès ${tariffSummary.entryPaidPriceFormatted} / ${formatPlanDurationLabel(tariffSummary.entryPaidPlan?.durationDays || 30)}.`}
             </p>
           </div>
 
@@ -745,7 +870,7 @@ export const PublicLanding: React.FC<Props> = ({
                       <p className={`text-xs mt-0.5 ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#5A6B7C]'}`}>
                         {plan.priceFCFA === 0
                           ? plan.dashboardAccess
-                            ? `${formatPlanDurationLabel(plan.durationDays)} gratuits · 1 seule fois par boutique · ${plan.maxDailySales ?? 100} ventes/jour max`
+                            ? `${formatPlanDurationLabel(plan.durationDays)} gratuits à la 1re inscription · valable 1 seule fois par boutique · ${plan.maxDailySales ?? 100} ventes/jour max`
                             : 'Présentation publique uniquement'
                           : `Pour ${formatPlanDurationLabel(plan.durationDays)} (${plan.durationDays} jours)`}
                       </p>

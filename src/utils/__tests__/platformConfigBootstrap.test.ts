@@ -38,7 +38,7 @@ function createFakeFirestore(seed: Record<string, Record<string, unknown>> = {})
 
 describe('ensurePublicPlatformConfig', () => {
   it('crée uniquement le document public depuis les tarifs enregistrés, sans exposer les paramètres privés', async () => {
-    const plans = [{ id: 'standard', name: 'Standard', priceFCFA: 2000, durationDays: 30 }];
+    const plans = [{ id: 'standard', name: 'Standard', priceFCFA: 2500, durationDays: 30 }];
     const { db, docs } = createFakeFirestore({
       'platformConfig/settings': {
         plans,

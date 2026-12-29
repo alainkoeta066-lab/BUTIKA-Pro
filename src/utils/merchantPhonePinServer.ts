@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
 import { promisify } from 'node:util';
 import type { VerifiedFirebaseUser } from './assistantSecurity.ts';
 import { normalizePhoneWithCountry } from './phoneCountry.ts';
@@ -220,3 +221,110 @@ export function createMerchantPhonePinHandlers(deps: MerchantPhonePinDependencie
 
 export const MERCHANT_PHONE_PIN_MAX_ATTEMPTS = MAX_PIN_ATTEMPTS;
 export const MERCHANT_PHONE_PIN_LOCKOUT_MS = LOCKOUT_MS;
+
+export function createMemoryMerchantPhonePinStore(): MerchantPhonePinStore {
+  const credentials = new Map<string, MerchantPhonePinCredential>();
+  const attempts = new Map<string, MerchantPhonePinAttempt>();
+  return {
+    async getCredential(phoneKey) {
+      return credentials.get(phoneKey) ?? null;
+    },
+    async saveCredential(phoneKey, credential) {
+      const existing = credentials.get(phoneKey);
+      if (existing && existing.uid !== credential.uid) {
+        throw new Error('PHONE_ALREADY_LINKED');
+      }
+      credentials.set(phoneKey, credential);
+    },
+    async consumeAttempt(phoneKey, nowMs) {
+      const current = attempts.get(phoneKey) ?? { failedAttempts: 0, lockedUntilMs: 0 };
+      if (current.lockedUntilMs > nowMs) {
+        return { ...current, allowed: false };
+      }
+      const priorFailures =
+        current.lockedUntilMs > 0 && current.lockedUntilMs <= nowMs ? 0 : current.failedAttempts;
+      const failedAttempts = priorFailures + 1;
+      const lockedUntilMs = failedAttempts >= MAX_PIN_ATTEMPTS ? nowMs + LOCKOUT_MS : 0;
+      const next = { failedAttempts, lockedUntilMs };
+      attempts.set(phoneKey, next);
+      return { ...next, allowed: true };
+    },
+    async resetAttempt(phoneKey) {
+      attempts.set(phoneKey, { failedAttempts: 0, lockedUntilMs: 0 });
+    },
+  };
+}
+
+export function createFileMerchantPhonePinStore(filePath: string): MerchantPhonePinStore {
+  const credentials = new Map<string, MerchantPhonePinCredential>();
+  const attempts = new Map<string, MerchantPhonePinAttempt>();
+  let loaded = false;
+
+  function ensureLoaded(): void {
+    if (loaded) return;
+    loaded = true;
+    try {
+      if (fs.existsSync(filePath)) {
+        const raw = fs.readFileSync(filePath, 'utf-8');
+        const data = JSON.parse(raw) as {
+          credentials?: Record<string, MerchantPhonePinCredential>;
+        };
+        if (data.credentials && typeof data.credentials === 'object') {
+          for (const [k, v] of Object.entries(data.credentials)) {
+            if (v && typeof v.uid === 'string') {
+              credentials.set(k, v);
+            }
+          }
+        }
+      }
+    } catch {
+      // Ignorer les erreurs de lecture
+    }
+  }
+
+  function persist(): void {
+    try {
+      const obj: Record<string, MerchantPhonePinCredential> = {};
+      for (const [k, v] of credentials.entries()) {
+        obj[k] = v;
+      }
+      fs.writeFileSync(filePath, JSON.stringify({ credentials: obj }, null, 2), 'utf-8');
+    } catch {
+      // Ignorer les erreurs d'écriture
+    }
+  }
+
+  return {
+    async getCredential(phoneKey) {
+      ensureLoaded();
+      return credentials.get(phoneKey) ?? null;
+    },
+    async saveCredential(phoneKey, credential) {
+      ensureLoaded();
+      const existing = credentials.get(phoneKey);
+      if (existing && existing.uid !== credential.uid) {
+        throw new Error('PHONE_ALREADY_LINKED');
+      }
+      credentials.set(phoneKey, credential);
+      persist();
+    },
+    async consumeAttempt(phoneKey, nowMs) {
+      ensureLoaded();
+      const current = attempts.get(phoneKey) ?? { failedAttempts: 0, lockedUntilMs: 0 };
+      if (current.lockedUntilMs > nowMs) {
+        return { ...current, allowed: false };
+      }
+      const priorFailures =
+        current.lockedUntilMs > 0 && current.lockedUntilMs <= nowMs ? 0 : current.failedAttempts;
+      const failedAttempts = priorFailures + 1;
+      const lockedUntilMs = failedAttempts >= MAX_PIN_ATTEMPTS ? nowMs + LOCKOUT_MS : 0;
+      const next = { failedAttempts, lockedUntilMs };
+      attempts.set(phoneKey, next);
+      return { ...next, allowed: true };
+    },
+    async resetAttempt(phoneKey) {
+      ensureLoaded();
+      attempts.set(phoneKey, { failedAttempts: 0, lockedUntilMs: 0 });
+    },
+  };
+}

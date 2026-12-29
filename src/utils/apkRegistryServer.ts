@@ -3,7 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { HttpRequestLike, HttpResponseLike, VerifiedFirebaseUser } from './assistantSecurity.ts';
 import { maskEmailForAudit, type AdminSessionPayload } from './adminSecurityServer.ts';
-import type { BoutiqueRemoteOverride, GlobalRemoteConfig } from '../types/boutika.ts';
+import type {
+  BoutiqueRemoteOverride,
+  GlobalRemoteConfig,
+  PublicPaymentConfig,
+  SubscriptionPlan,
+} from '../types/boutika.ts';
+import { INITIAL_PLANS } from '../data/initialPlans.ts';
+import { isValidPlansList, upgradeLegacyStandardPlans } from './publicTariffs.ts';
 
 export type ApkShopAccountStatus = 'en_attente' | 'actif' | 'suspendu' | 'bloque';
 
@@ -154,6 +161,15 @@ interface PersistedRegistryState {
   auditLogs: ApkAuditLogEntry[];
 }
 
+export interface ApkPublicPlatformConfig {
+  plans: SubscriptionPlan[];
+  latestAppVersion?: string;
+  apkDownloadUrl?: string;
+  releaseNotes?: string;
+  paymentOperators?: PublicPaymentConfig | null;
+  updatedAt?: string;
+}
+
 export interface ApkRegistryStorage {
   loadShop(boutiqueId: string): Promise<ApkShopRecord | null>;
   listShops(): Promise<ApkShopRecord[]>;
@@ -161,10 +177,14 @@ export interface ApkRegistryStorage {
   listAuditLogs(limit: number): Promise<ApkAuditLogEntry[]>;
   loadGlobalRemoteConfig?(): Promise<GlobalRemoteConfig | null>;
   loadBoutiqueRemoteOverride?(boutiqueId: string): Promise<BoutiqueRemoteOverride | null>;
+  loadPublicPlatformConfig?(): Promise<ApkPublicPlatformConfig | null>;
 }
 
 export interface ApkRegistryManagerOptions {
   storage?: ApkRegistryStorage;
+  loadGlobalRemoteConfig?: () => Promise<GlobalRemoteConfig | null>;
+  loadBoutiqueRemoteOverride?: (boutiqueId: string) => Promise<BoutiqueRemoteOverride | null>;
+  loadPublicPlatformConfig?: () => Promise<ApkPublicPlatformConfig | null>;
   stateFilePath?: string;
   tokenSecret?: string;
   staleAfterMs?: number;
@@ -560,14 +580,38 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
     );
     let remoteConfig: GlobalRemoteConfig | null = null;
     let boutiqueOverride: BoutiqueRemoteOverride | null = null;
-    if (options.storage?.loadGlobalRemoteConfig) {
+    let publicPlatformConfig: ApkPublicPlatformConfig | null = null;
+    const loadGlobalRemote =
+      options.loadGlobalRemoteConfig ?? options.storage?.loadGlobalRemoteConfig;
+    const loadOverride =
+      options.loadBoutiqueRemoteOverride ?? options.storage?.loadBoutiqueRemoteOverride;
+    const loadPublicPlatform =
+      options.loadPublicPlatformConfig ?? options.storage?.loadPublicPlatformConfig;
+
+    if (loadGlobalRemote) {
       try {
-        remoteConfig = await options.storage.loadGlobalRemoteConfig();
-        boutiqueOverride = options.storage.loadBoutiqueRemoteOverride
-          ? await options.storage.loadBoutiqueRemoteOverride(shop.boutiqueId)
+        remoteConfig = await loadGlobalRemote();
+        boutiqueOverride = loadOverride
+          ? await loadOverride(shop.boutiqueId)
           : null;
       } catch (err) {
         console.warn('[apk-registry] Lecture de la configuration distante impossible:', err);
+      }
+    }
+    if (loadPublicPlatform) {
+      try {
+        const loadedPublic = await loadPublicPlatform();
+        if (loadedPublic) {
+          const safePlans = isValidPlansList(loadedPublic.plans)
+            ? upgradeLegacyStandardPlans(loadedPublic.plans, INITIAL_PLANS).plans
+            : INITIAL_PLANS;
+          publicPlatformConfig = {
+            ...loadedPublic,
+            plans: safePlans,
+          };
+        }
+      } catch (err) {
+        console.warn('[apk-registry] Lecture de la configuration publique impossible:', err);
       }
     }
     const subscriptionExpired = isSubscriptionExpired(shop, nowMs());
@@ -575,6 +619,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       boutiqueId: shop.boutiqueId,
       remoteConfig,
       boutiqueOverride,
+      publicPlatformConfig,
       status: subscriptionExpired ? 'suspendu' : shop.status,
       statusReason: subscriptionExpired ? 'Abonnement expiré. Renouvelez-le auprès de l’administration.' : shop.statusReason,
       statusUpdatedAt: subscriptionExpired ? shop.subscriptionExpirationDate : shop.statusUpdatedAt,
@@ -1377,7 +1422,7 @@ export function createApkRegistryManager(options: ApkRegistryManagerOptions) {
       body.planId ?? shop.pendingPaymentRequest?.planId ?? shop.subscriptionPlanId,
       40,
     ).toLowerCase();
-    const planId = SAFE_PLAN_RE.test(planRaw) ? planRaw : shop.subscriptionPlanId || 'essentiel';
+    const planId = SAFE_PLAN_RE.test(planRaw) ? planRaw : shop.subscriptionPlanId || 'standard';
     const rawDays = Number(body.durationDays);
     const durationDays =
       Number.isFinite(rawDays) && rawDays >= 1 && rawDays <= 730 ? Math.round(rawDays) : 30;

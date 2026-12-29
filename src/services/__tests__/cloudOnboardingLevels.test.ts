@@ -298,7 +298,7 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
       plan: {
         id: 'standard',
         name: 'Standard',
-        priceFCFA: 2000,
+        priceFCFA: 2500,
         durationDays: 30,
         tagline: 'Standard',
         features: [],

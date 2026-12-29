@@ -230,7 +230,7 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
         platform: 'android',
         appVersion: '1.1.4',
         userAgentSummary: 'Android 9 WebView 101',
-        subscriptionPlanId: 'essentiel',
+        subscriptionPlanId: 'standard',
         // Une APK ne doit jamais pouvoir s'auto-activer en envoyant "Actif".
         subscriptionStatus: 'Actif',
       }),
@@ -759,5 +759,134 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
       if (prevApkSecret !== undefined) process.env.APK_REGISTRY_TOKEN_SECRET = prevApkSecret;
       if (prevAdminSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevAdminSecret;
     }
+  });
+
+  it('distribue les tarifs normalisés sur /api/public/platform-config et dans /api/apk/heartbeat', async () => {
+    const adminStateFile = createTempFile('boutika-pub-admin-sec');
+    const apkRegistryFile = createTempFile('boutika-pub-apk-registry');
+
+    const { app } = createBoutikaApiApp({
+      disableFirestoreRest: true,
+      verifyIdToken: async () => ({
+        uid: 'uid-merchant-001',
+        email: 'merchant@boutika.bf',
+        emailVerified: true,
+        signInProvider: 'google.com',
+        role: 'merchant',
+      }),
+      adminSecurityOptions: {
+        ownerEmail: 'alainkoeta066@gmail.com',
+        envPasscode: 'AdminSecret#2026',
+        sessionSecret: 'apk-public-config-test-secret',
+        stateFilePath: adminStateFile,
+      },
+      apkRegistryOptions: {
+        stateFilePath: apkRegistryFile,
+        loadPublicPlatformConfig: async () => ({
+          plans: [
+            {
+              id: 'decouverte',
+              name: 'Essai Gratuit',
+              tagline: 'Ensuite dès 2 000 F CFA / mois.',
+              priceFCFA: 0,
+              durationDays: 2,
+              maxBoutiques: 1,
+              maxProducts: 500,
+              aiDailyQuota: 5,
+              aiMonthlyQuota: 10,
+              maxDailySales: 100,
+              aiTier: 'Standard',
+              dashboardAccess: true,
+              features: ['Puis 2 000 F CFA'],
+            },
+            {
+              id: 'standard',
+              name: 'Formule Standard',
+              tagline: 'Standard',
+              priceFCFA: 2000,
+              durationDays: 30,
+              maxBoutiques: 1,
+              maxProducts: 500,
+              aiDailyQuota: 15,
+              aiMonthlyQuota: 200,
+              aiTier: 'Standard',
+              dashboardAccess: true,
+              features: ['Gestion complète'],
+            },
+          ],
+          latestAppVersion: '1.2.0',
+          apkDownloadUrl: '',
+          releaseNotes: 'Mise à jour auto',
+          paymentOperators: null,
+        }),
+      },
+    });
+
+    const srv = http.createServer(app);
+    await new Promise<void>((resolve) => srv.listen(0, '127.0.0.1', () => resolve()));
+    activeServers.push(srv);
+    const baseUrl = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+
+    const pubRes = await fetch(`${baseUrl}/api/public/platform-config`);
+    expect(pubRes.status).toBe(200);
+    const pubJson = (await pubRes.json()) as {
+      ok?: boolean;
+      plans?: Array<{ id: string; priceFCFA: number; durationDays: number }>;
+    };
+    expect(pubJson.ok).toBe(true);
+    expect(pubJson.plans?.find((p) => p.id === 'standard')?.priceFCFA).toBe(2500);
+    expect(pubJson.plans?.find((p) => p.id === 'premium')?.durationDays).toBe(60);
+    expect(pubJson.plans?.find((p) => p.id === 'business')?.durationDays).toBe(150);
+
+    const regRes = await fetch(`${baseUrl}/api/apk/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Firebase-ID-Token': 'merchant-token' },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-PUB-SYNC-1',
+        deviceId: 'DEV-PUB-SYNC-1',
+        shopName: 'Boutique Sync Tarifs',
+        ownerPhone: '+22670112233',
+        platform: 'android',
+        appVersion: '1.1.4',
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    const regJson = (await regRes.json()) as {
+      deviceToken: string;
+      sync?: {
+        publicPlatformConfig?: {
+          plans: Array<{ id: string; priceFCFA: number; durationDays: number }>;
+        } | null;
+      };
+    };
+    expect(
+      regJson.sync?.publicPlatformConfig?.plans.find((p) => p.id === 'standard')?.priceFCFA,
+    ).toBe(2500);
+
+    const hbRes = await fetch(`${baseUrl}/api/apk/heartbeat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regJson.deviceToken}`,
+        'X-Firebase-ID-Token': 'merchant-token',
+      },
+      body: JSON.stringify({
+        boutiqueId: 'BTK-PUB-SYNC-1',
+        deviceId: 'DEV-PUB-SYNC-1',
+      }),
+    });
+    expect(hbRes.status).toBe(200);
+    const hbJson = (await hbRes.json()) as {
+      sync?: {
+        publicPlatformConfig?: {
+          latestAppVersion?: string;
+          plans: Array<{ id: string; priceFCFA: number; durationDays: number }>;
+        } | null;
+      };
+    };
+    expect(hbJson.sync?.publicPlatformConfig?.latestAppVersion).toBe('1.2.0');
+    expect(
+      hbJson.sync?.publicPlatformConfig?.plans.find((p) => p.id === 'business')?.durationDays,
+    ).toBe(150);
   });
 });

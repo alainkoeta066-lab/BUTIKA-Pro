@@ -8,6 +8,8 @@ import type {
   BoutiqueProfile,
   BoutiqueRemoteOverride,
   GlobalRemoteConfig,
+  PublicPaymentConfig,
+  SubscriptionPlan,
   SubscriptionRecord,
 } from '../types/boutika';
 import { parseStrictAdminJsonResponse } from './adminSecurityApi';
@@ -100,10 +102,20 @@ export interface ApkRegistryStats {
   pendingPaymentsCount: number;
 }
 
+export interface ApkPublicPlatformConfigPayload {
+  plans: SubscriptionPlan[];
+  latestAppVersion?: string;
+  apkDownloadUrl?: string;
+  releaseNotes?: string;
+  paymentOperators?: PublicPaymentConfig | null;
+  updatedAt?: string;
+}
+
 export interface ApkSyncResponsePayload {
   boutiqueId: string;
   remoteConfig?: GlobalRemoteConfig | null;
   boutiqueOverride?: BoutiqueRemoteOverride | null;
+  publicPlatformConfig?: ApkPublicPlatformConfigPayload | null;
   status: ApkShopAccountStatus;
   statusReason: string;
   statusUpdatedAt: string;
@@ -657,4 +669,47 @@ export async function sendAdminApkCommand(params: {
   );
   if (!result.ok) return result;
   return { ok: true, queuedCount: Number(result.data.queuedCount) || 1 };
+}
+
+export async function fetchPublicPlatformConfigFromApi(): Promise<{
+  plans?: SubscriptionPlan[];
+  release?: { latestAppVersion: string; apkDownloadUrl: string; releaseNotes?: string } | null;
+  paymentOperators?: PublicPaymentConfig | null;
+  remoteConfig?: GlobalRemoteConfig | null;
+} | null> {
+  let baseUrl = '';
+  try {
+    baseUrl = resolveApiBaseUrl();
+  } catch {
+    return null;
+  }
+  if (isNativeRuntimeWithoutApiBase(baseUrl)) return null;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  try {
+    const res = await fetch(`${baseUrl}/api/public/platform-config`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!json || json.ok !== true) return null;
+    return {
+      plans: Array.isArray(json.plans) ? (json.plans as SubscriptionPlan[]) : undefined,
+      release:
+        typeof json.release === 'object' && json.release !== null
+          ? (json.release as { latestAppVersion: string; apkDownloadUrl: string; releaseNotes?: string })
+          : undefined,
+      paymentOperators:
+        typeof json.paymentOperators === 'object' && json.paymentOperators !== null
+          ? (json.paymentOperators as PublicPaymentConfig)
+          : undefined,
+      remoteConfig:
+        typeof json.remoteConfig === 'object' && json.remoteConfig !== null
+          ? (json.remoteConfig as GlobalRemoteConfig)
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
 }

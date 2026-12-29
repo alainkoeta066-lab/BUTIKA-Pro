@@ -28,6 +28,7 @@ import {
   createCloudSale,
   deleteCloudMemory,
   deleteCloudProduct,
+  fetchPublicPlatformConfigOnce,
   findExistingMerchantBoutiqueId,
   formatAuthErrorFr,
   importLocalShopToCloud,
@@ -169,6 +170,8 @@ import {
 } from './services/localMerchantAuth';
 import {
   ackApkCommand,
+  fetchPublicPlatformConfigFromApi,
+  sendAdminApkCommand,
   submitApkSubscriptionRequest,
   syncLocalShopWithServer,
 } from './services/apkRegistryClient';
@@ -246,14 +249,14 @@ import {
   toSubscriptionIsoUtc,
 } from './utils/trialLimits';
 import { buildWhatsAppLink, formatBilanMessage, normalizeBfPhone } from './utils/whatsapp';
-import { isValidPlansList } from './utils/publicTariffs';
-import { normalizeOfficialPlans } from './data/initialPlans';
+import { isValidPlansList, upgradeLegacyStandardPlans } from './utils/publicTariffs';
 import {
   IMG_PAGNE_WAX,
   INITIAL_AI_PLATFORM_SETTINGS,
   INITIAL_PLANS,
 } from './data/boutikaSeed';
-const SYNCED_PLANS_STORAGE_KEY = 'boutika-synced-plans-v2';
+const SYNCED_PLANS_STORAGE_KEY = 'boutika-synced-plans-v3';
+const GLOBAL_REMOTE_CONFIG_STORAGE_KEY = 'boutika-global-remote-config-v1';
 import {
   AdminIamCapabilities,
   AdminMerchantRecord,
@@ -747,7 +750,10 @@ export default function App() {
   // Real Mode State (blank slate until merchant fills Identity + Google Cloud onboarding)
   const [plans, setPlans] = useState<SubscriptionPlan[]>(() => {
     const cached = safeLoad(SYNCED_PLANS_STORAGE_KEY, isValidPlansList);
-    return cached && cached.length > 0 ? normalizeOfficialPlans(cached) : INITIAL_PLANS;
+    if (cached && cached.length > 0) {
+      return upgradeLegacyStandardPlans(cached, INITIAL_PLANS).plans;
+    }
+    return INITIAL_PLANS;
   });
   const [platformSettings, setPlatformSettings] = useState<AiPlatformSettings>(
     INITIAL_AI_PLATFORM_SETTINGS,
@@ -914,7 +920,13 @@ export default function App() {
   const [adminRemoteControl, setAdminRemoteControl] = useState<AdminRemoteControlState>(
     createEmptyAdminRemoteControlState,
   );
-  const [globalRemoteConfig, setGlobalRemoteConfig] = useState<GlobalRemoteConfig | null>(null);
+  const [globalRemoteConfig, setGlobalRemoteConfig] = useState<GlobalRemoteConfig | null>(() =>
+    safeLoad(
+      GLOBAL_REMOTE_CONFIG_STORAGE_KEY,
+      (val): val is GlobalRemoteConfig =>
+        Boolean(val && typeof val === 'object' && 'id' in (val as Record<string, unknown>)),
+    ),
+  );
   const [boutiqueRemoteOverride, setBoutiqueRemoteOverride] = useState<BoutiqueRemoteOverride | null>(
     null,
   );
@@ -1164,12 +1176,73 @@ export default function App() {
     });
   }, []);
 
+  const applySharedPublicPlatformPayload = useCallback(
+    (payload: {
+      plans?: SubscriptionPlan[] | null;
+      release?: AppReleaseInfo | null;
+      paymentOperators?: PublicPaymentConfig | null;
+      remoteConfig?: GlobalRemoteConfig | null;
+    }) => {
+      if (payload.plans && isValidPlansList(payload.plans)) {
+        const normalizedPlans = upgradeLegacyStandardPlans(payload.plans, INITIAL_PLANS).plans;
+        setPlans(normalizedPlans);
+        safeSave(SYNCED_PLANS_STORAGE_KEY, normalizedPlans);
+      }
+      if (payload.paymentOperators) {
+        setPublicPaymentConfig(payload.paymentOperators);
+      }
+      if (payload.release && payload.release.latestAppVersion) {
+        setAppRelease((prev) => {
+          if (
+            prev &&
+            prev.latestAppVersion === payload.release?.latestAppVersion &&
+            prev.apkDownloadUrl === payload.release?.apkDownloadUrl &&
+            prev.releaseNotes === payload.release?.releaseNotes
+          ) {
+            return prev;
+          }
+          return payload.release ?? prev;
+        });
+      }
+      if (payload.remoteConfig) {
+        setGlobalRemoteConfig(payload.remoteConfig);
+        safeSave(GLOBAL_REMOTE_CONFIG_STORAGE_KEY, payload.remoteConfig);
+      }
+    },
+    [],
+  );
+
+  const lastPublicPollMsRef = useRef(0);
+  const refreshSharedPublicPlatformConfig = useCallback(
+    async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastPublicPollMsRef.current < 15_000) {
+        return;
+      }
+      lastPublicPollMsRef.current = now;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const [apiRes, firestoreRes] = await Promise.allSettled([
+        fetchPublicPlatformConfigFromApi(),
+        fetchPublicPlatformConfigOnce(),
+      ]);
+      const fsData = firestoreRes.status === 'fulfilled' ? firestoreRes.value : null;
+      const apiData = apiRes.status === 'fulfilled' ? apiRes.value : null;
+      if (fsData) {
+        applySharedPublicPlatformPayload(fsData);
+      }
+      if (apiData) {
+        applySharedPublicPlatformPayload(apiData);
+      }
+    },
+    [applySharedPublicPlatformPayload],
+  );
+
   useEffect(() => {
     return subscribePublicPlatformConfig((cfg) => {
       if (cfg.plans && isValidPlansList(cfg.plans)) {
-        const officialPlans = normalizeOfficialPlans(cfg.plans);
-        setPlans(officialPlans);
-        safeSave(SYNCED_PLANS_STORAGE_KEY, officialPlans);
+        const normalizedPlans = upgradeLegacyStandardPlans(cfg.plans, INITIAL_PLANS).plans;
+        setPlans(normalizedPlans);
+        safeSave(SYNCED_PLANS_STORAGE_KEY, normalizedPlans);
       }
       if (cfg.platformSettings) {
         setPlatformSettings(cfg.platformSettings);
@@ -1192,6 +1265,33 @@ export default function App() {
       }
     });
   }, [firebaseUser?.uid, firebaseUser?.emailVerified]);
+
+  useEffect(() => {
+    const unsubGlobal = subscribeGlobalRemoteConfig((cfg) => {
+      setGlobalRemoteConfig(cfg);
+      safeSave(GLOBAL_REMOTE_CONFIG_STORAGE_KEY, cfg);
+    });
+    void refreshSharedPublicPlatformConfig(true);
+    const handleOnlineOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      void refreshSharedPublicPlatformConfig(false);
+    };
+    window.addEventListener('online', handleOnlineOrFocus);
+    window.addEventListener('focus', handleOnlineOrFocus);
+    document.addEventListener('visibilitychange', handleOnlineOrFocus);
+    return () => {
+      unsubGlobal();
+      window.removeEventListener('online', handleOnlineOrFocus);
+      window.removeEventListener('focus', handleOnlineOrFocus);
+      document.removeEventListener('visibilitychange', handleOnlineOrFocus);
+    };
+  }, [refreshSharedPublicPlatformConfig]);
+
+  useEffect(() => {
+    if (surface === 'public' || surface === 'merchant') {
+      void refreshSharedPublicPlatformConfig(false);
+    }
+  }, [surface, refreshSharedPublicPlatformConfig]);
 
   useEffect(() => {
     const handleFirebasePopupRace = (event: PromiseRejectionEvent) => {
@@ -1493,9 +1593,6 @@ export default function App() {
       return;
     }
     const deviceId = buildStableDeviceId();
-    const unsubGlobal = subscribeGlobalRemoteConfig((cfg) => {
-      setGlobalRemoteConfig(cfg);
-    });
     const unsubOverride = subscribeBoutiqueRemoteOverride(bId, (ov) => {
       setBoutiqueRemoteOverride(ov);
     });
@@ -1512,7 +1609,10 @@ export default function App() {
 
         void (async () => {
           if (cmd.type === 'refresh_config') {
-            const refreshed = await refreshEffectiveRemoteConfigOnce(bId);
+            const [refreshed] = await Promise.all([
+              refreshEffectiveRemoteConfigOnce(bId),
+              refreshSharedPublicPlatformConfig(true),
+            ]);
             setCachedEffectiveRemoteConfig(refreshed);
             await acknowledgeRemoteCommand({
               commandId: cmd.commandId,
@@ -1601,12 +1701,16 @@ export default function App() {
     });
 
     return () => {
-      unsubGlobal();
       unsubOverride();
       unsubDevice();
       unsubCommands();
     };
-  }, [isCloudMerchantActive, merchantCloud.boutique?.id, firebaseUser?.uid]);
+  }, [
+    isCloudMerchantActive,
+    merchantCloud.boutique?.id,
+    firebaseUser?.uid,
+    refreshSharedPublicPlatformConfig,
+  ]);
 
   useEffect(() => {
     const bId = merchantCloud.boutique?.id;
@@ -1766,9 +1870,9 @@ export default function App() {
 
   useEffect(() => {
     if (adminCloud.plans && isValidPlansList(adminCloud.plans)) {
-      const officialPlans = normalizeOfficialPlans(adminCloud.plans);
-      setPlans(officialPlans);
-      safeSave(SYNCED_PLANS_STORAGE_KEY, officialPlans);
+      const normalizedPlans = upgradeLegacyStandardPlans(adminCloud.plans, INITIAL_PLANS).plans;
+      setPlans(normalizedPlans);
+      safeSave(SYNCED_PLANS_STORAGE_KEY, normalizedPlans);
     }
   }, [adminCloud.plans]);
 
@@ -2367,9 +2471,25 @@ export default function App() {
         const { sync } = result;
         if (sync.remoteConfig) {
           setGlobalRemoteConfig(sync.remoteConfig);
+          safeSave(GLOBAL_REMOTE_CONFIG_STORAGE_KEY, sync.remoteConfig);
         }
         if (sync.boutiqueOverride !== undefined) {
           setBoutiqueRemoteOverride(sync.boutiqueOverride);
+        }
+        if (sync.publicPlatformConfig) {
+          applySharedPublicPlatformPayload({
+            plans: sync.publicPlatformConfig.plans,
+            paymentOperators: sync.publicPlatformConfig.paymentOperators ?? undefined,
+            release: sync.publicPlatformConfig.latestAppVersion
+              ? {
+                  latestAppVersion: sync.publicPlatformConfig.latestAppVersion,
+                  apkDownloadUrl: sync.publicPlatformConfig.apkDownloadUrl ?? '',
+                  ...(sync.publicPlatformConfig.releaseNotes
+                    ? { releaseNotes: sync.publicPlatformConfig.releaseNotes }
+                    : {}),
+                }
+              : undefined,
+          });
         }
         if (sync.deviceRevoked) {
           setApkEnforcement({
@@ -2422,6 +2542,7 @@ export default function App() {
               severity: 'info',
             });
           } else if (cmd.type === 'refresh_config') {
+            void refreshSharedPublicPlatformConfig(true);
             void refreshEffectiveRemoteConfigOnce(sync.boutiqueId)
               .then((refreshed) => {
                 setCachedEffectiveRemoteConfig(refreshed);
@@ -4531,7 +4652,7 @@ export default function App() {
 
   const handleUpdatePlan = (planId: PlanId, patch: Partial<SubscriptionPlan>) => {
     setPlans((prev) => {
-      const next = normalizeOfficialPlans(prev.map((p) => (p.id === planId ? { ...p, ...patch } : p)));
+      const next = prev.map((p) => (p.id === planId ? { ...p, ...patch } : p));
       safeSave(SYNCED_PLANS_STORAGE_KEY, next);
       return next;
     });
@@ -4539,9 +4660,8 @@ export default function App() {
 
   const handleReplacePlans = (nextPlans: SubscriptionPlan[]) => {
     if (!isValidPlansList(nextPlans)) return;
-    const officialPlans = normalizeOfficialPlans(nextPlans);
-    setPlans(officialPlans);
-    safeSave(SYNCED_PLANS_STORAGE_KEY, officialPlans);
+    setPlans(nextPlans);
+    safeSave(SYNCED_PLANS_STORAGE_KEY, nextPlans);
   };
 
   const handleToggleMerchantStatus = async (merchantId: string, reason?: string) => {
@@ -4581,6 +4701,30 @@ export default function App() {
     );
   };
 
+  const broadcastConfigRefreshToFleet = useCallback(
+    (reason: string) => {
+      if (!firebaseUser || !isCloudAdmin || !adminSession?.token) return;
+      void Promise.allSettled([
+        sendAdminRemoteCommand({
+          adminUid: firebaseUser.uid,
+          adminEmail: firebaseUser.email,
+          type: 'refresh_config',
+          targetScope: 'all',
+          payload: {},
+          reason,
+          ttlHours: 24,
+        }),
+        sendAdminApkCommand({
+          adminSessionToken: adminSession.token,
+          scope: 'all',
+          type: 'refresh_config',
+          message: reason,
+        }),
+      ]);
+    },
+    [firebaseUser, isCloudAdmin, adminSession?.token],
+  );
+
   const handleSaveCloudConfig = async (
     nextPlans?: SubscriptionPlan[],
     nextSettings?: AiPlatformSettings,
@@ -4590,7 +4734,7 @@ export default function App() {
         'Connectez-vous avec votre session propriétaire vérifiée et déverrouillez la Console Admin.',
       );
     }
-    const plansToSave = normalizeOfficialPlans(nextPlans ?? plans);
+    const plansToSave = nextPlans ?? plans;
     const settingsToSave = nextSettings ?? platformSettings;
     if (nextPlans) {
       setPlans(nextPlans);
@@ -4600,10 +4744,11 @@ export default function App() {
       setPlatformSettings(nextSettings);
     }
     await saveCloudPlatformConfig(firebaseUser.uid, plansToSave, settingsToSave);
+    broadcastConfigRefreshToFleet('Synchronisation automatique des tarifs et paramètres publics.');
     void recordAdminAuditLog({
       adminSessionToken: adminSession.token,
       action: 'admin_platform_config_updated',
-      detail: 'Configuration globale des tarifs / paramètres IA / mise à jour APK enregistrée.',
+      detail: 'Configuration globale des tarifs / paramètres IA / mise à jour APK enregistrée et diffusée.',
     });
   };
 
@@ -4629,6 +4774,7 @@ export default function App() {
     });
     setAdminPaymentSettings(saved);
     setPublicPaymentConfig(publicConfig);
+    broadcastConfigRefreshToFleet('Mise à jour des opérateurs de paiement Mobile Money.');
     void recordAdminAuditLog({
       adminSessionToken: adminSession.token,
       action: 'admin_payment_settings_updated',
@@ -4861,6 +5007,7 @@ export default function App() {
           draft,
           previousVersion,
         });
+        broadcastConfigRefreshToFleet(`Diffusion configuration globale v${nextVersion}.`);
         void recordAdminAuditLog({
           adminSessionToken: adminSession.token,
           action: 'admin_remote_config_updated',
@@ -5079,6 +5226,8 @@ export default function App() {
       {surface === 'public' && (
         <PublicLanding
           plans={plans}
+          globalRemoteConfig={globalRemoteConfig}
+          publicPaymentConfig={publicPaymentConfig}
           appRelease={
             appRelease ??
             (platformSettings.latestAppVersion

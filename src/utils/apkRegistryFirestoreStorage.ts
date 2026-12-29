@@ -1,11 +1,19 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import type {
   ApkAuditLogEntry,
+  ApkPublicPlatformConfig,
   ApkRegistryStorage,
   ApkShopRecord,
 } from './apkRegistryServer.ts';
-import type { BoutiqueRemoteOverride, GlobalRemoteConfig } from '../types/boutika.ts';
+import type {
+  BoutiqueRemoteOverride,
+  GlobalRemoteConfig,
+  PublicPaymentConfig,
+  SubscriptionPlan,
+} from '../types/boutika.ts';
 import type { AdminPasscodeStorage, PersistedPasscodeRecord } from './adminSecurityServer.ts';
+import { INITIAL_PLANS } from '../data/initialPlans.ts';
+import { isValidPlansList, upgradeLegacyStandardPlans } from './publicTariffs.ts';
 
 /**
  * Durable multi-instance store for APK shop enrollment.
@@ -96,6 +104,30 @@ export function createFirestoreApkRegistryStorage(db: Firestore): ApkRegistrySto
         boutiqueId: typeof data.boutiqueId === 'string' ? data.boutiqueId : boutiqueId,
         updatedAt: timestampToIso(data.updatedAt),
       } as BoutiqueRemoteOverride;
+    },
+
+    async loadPublicPlatformConfig(): Promise<ApkPublicPlatformConfig | null> {
+      const snap = await db.collection('platformConfig').doc('public').get();
+      if (!snap.exists) return null;
+      const data = snap.data() as Record<string, unknown>;
+      const rawPlans = Array.isArray(data.plans) ? (data.plans as SubscriptionPlan[]) : [];
+      const plans = isValidPlansList(rawPlans)
+        ? upgradeLegacyStandardPlans(rawPlans, INITIAL_PLANS).plans
+        : INITIAL_PLANS;
+      return {
+        plans,
+        latestAppVersion:
+          typeof data.latestAppVersion === 'string' ? data.latestAppVersion.trim() : '',
+        apkDownloadUrl:
+          typeof data.apkDownloadUrl === 'string' ? data.apkDownloadUrl.trim() : '',
+        releaseNotes:
+          typeof data.releaseNotes === 'string' ? data.releaseNotes.trim() : '',
+        paymentOperators:
+          typeof data.paymentOperators === 'object' && data.paymentOperators !== null
+            ? (data.paymentOperators as PublicPaymentConfig)
+            : null,
+        updatedAt: timestampToIso(data.updatedAt),
+      };
     },
   };
 }

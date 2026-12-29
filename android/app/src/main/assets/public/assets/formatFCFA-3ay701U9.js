@@ -1,0 +1,1 @@
+function e(e){let t=Number.isFinite(e)?Math.round(e):0;return`${new Intl.NumberFormat(`fr-FR`).format(t)} F CFA`}export{e as t};
