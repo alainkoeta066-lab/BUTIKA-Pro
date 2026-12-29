@@ -108,7 +108,7 @@ jobs:
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           CLOUD_RUN_REGION: ${{ vars.CLOUD_RUN_REGION }}
-          CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+          CLOUD_RUN_SERVICE: boutika-gestion-api
           CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
           ADMIN_OWNER_EMAIL: ${{ vars.ADMIN_OWNER_EMAIL }}
           ADMIN_OWNER_UID: ${{ vars.ADMIN_OWNER_UID }}
