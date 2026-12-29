@@ -268,15 +268,13 @@ jobs:
 
       - name: Vérifier que le serveur central Cloud Run est configuré
         shell: bash
-        env:
-          EFFECTIVE_API_URL: ${{ env.EFFECTIVE_VITE_API_BASE_URL }}
         run: |
           set -euo pipefail
-          if [ -z "${EFFECTIVE_API_URL:-}" ]; then
+          if [ -z "${EFFECTIVE_VITE_API_BASE_URL:-}" ]; then
             echo "::error::Compilation fonctionnelle bloquée : VITE_API_BASE_URL ne pointe vers aucun serveur Cloud Run public. Déployez boutika-gestion-api et configurez la variable GitHub VITE_API_BASE_URL avant de produire l’APK."
             exit 1
           fi
-          echo "Serveur central configuré : $EFFECTIVE_API_URL"
+          echo "Serveur central configuré : $EFFECTIVE_VITE_API_BASE_URL"
 
       - name: Compiler app-debug.apk avec Gradle
         working-directory: android
