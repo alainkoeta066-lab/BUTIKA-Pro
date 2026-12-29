@@ -51,4 +51,67 @@ describe('bootDiagnostics — Écran de secours sécurisé', () => {
       /stockage local/i,
     );
   });
+
+  it('index.html watchdog expose les étapes de boot, ne blâme pas Chrome 159 et n’écrase pas ErrorBoundary', async () => {
+    const fs = await import('node:fs');
+    const vm = await import('node:vm');
+    const html = fs.readFileSync('index.html', 'utf8');
+    const match = html.match(/<script>([\s\S]*?)<\/script>/);
+    expect(match).not.toBeNull();
+    const scriptCode = match![1];
+
+    let timeoutFn: (() => void) | null = null;
+    const fakeRoot = {
+      children: [{ textContent: 'BOUTIKA AI' }],
+      textContent: 'BOUTIKA AI',
+      innerHTML: '',
+      querySelectorAll: () => [],
+    };
+    const fakeWindow: Record<string, unknown> = {
+      addEventListener: () => {},
+      location: { reload: () => {} },
+    };
+    const context = {
+      window: fakeWindow,
+      navigator: {
+        userAgent: 'Mozilla/5.0 Chrome/159.0.0.0 Safari/537.36',
+        onLine: true,
+      },
+      document: {
+        getElementById: (id: string) => (id === 'root' ? fakeRoot : null),
+      },
+      setTimeout: (fn: () => void, ms: number) => {
+        if (ms >= 10000) timeoutFn = fn;
+        return 1;
+      },
+      clearTimeout: () => {
+        timeoutFn = null;
+      },
+    };
+    vm.runInNewContext(scriptCode, context);
+
+    expect(fakeWindow.__BTK_BOOT_STAGE__).toBe('html-parsed');
+    expect(typeof fakeWindow.__BTK_SET_BOOT_STAGE__).toBe('function');
+    expect(typeof fakeWindow.__BTK_CANCEL_BOOT_WATCHDOG__).toBe('function');
+
+    (fakeWindow.__BTK_SET_BOOT_STAGE__ as (s: string) => void)('before-app-import');
+    expect(fakeWindow.__BTK_BOOT_STAGE__).toBe('before-app-import');
+
+    // Simule un timeout watchdog sur Chrome 159 sans erreur capturée
+    expect(timeoutFn).not.toBeNull();
+    timeoutFn!();
+    const report = String(fakeWindow.__BTK_LAST_REPORT__ || '');
+    expect(report).toContain('Étape : watchdog:before-app-import');
+    expect(report).toContain('before-app-import');
+    expect(report).not.toContain('WebView incompatible');
+    expect(fakeRoot.innerHTML).not.toContain('Android System WebView');
+
+    // Simule ErrorBoundary déjà affiché : le watchdog ne doit pas écraser le diagnostic
+    fakeRoot.innerHTML = '<div>ERROR_BOUNDARY_REAL_MESSAGE</div>';
+    fakeWindow.__BTK_BOOT_ERROR_SHOWN__ = true;
+    fakeWindow.__BTK_LAST_REPORT__ = 'REAL_ERROR_REPORT';
+    (fakeWindow.__BTK_SHOW_BOOT_ERROR__ as (m?: string, s?: string) => void)('timeout', 'watchdog');
+    expect(fakeRoot.innerHTML).toContain('ERROR_BOUNDARY_REAL_MESSAGE');
+    expect(fakeWindow.__BTK_LAST_REPORT__).toBe('REAL_ERROR_REPORT');
+  });
 });

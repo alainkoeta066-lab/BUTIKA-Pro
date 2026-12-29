@@ -91,6 +91,29 @@
         window.__BTK_APP_MOUNTED__ = false;
         window.__BTK_BOOT_ERRORS__ = [];
         window.__BTK_LAST_REPORT__ = '';
+        window.__BTK_BOOT_STAGE__ = 'html-parsed';
+        window.__BTK_BOOT_ERROR_SHOWN__ = false;
+        window.__BTK_BOOT_TIMER__ = null;
+
+        window.__BTK_SET_BOOT_STAGE__ = function (stage) {
+          window.__BTK_BOOT_STAGE__ = String(stage || 'unknown');
+        };
+
+        window.__BTK_CANCEL_BOOT_WATCHDOG__ = function () {
+          if (window.__BTK_BOOT_TIMER__ !== null) {
+            clearTimeout(window.__BTK_BOOT_TIMER__);
+            window.__BTK_BOOT_TIMER__ = null;
+          }
+        };
+
+        function getChromeMajor() {
+          try {
+            var m = /Chrome\/(\d+)/.exec(navigator.userAgent || '');
+            return m ? parseInt(m[1], 10) : null;
+          } catch (e) {
+            return null;
+          }
+        }
 
         function getEnvInfo() {
           try {
@@ -99,7 +122,7 @@
             var am = /Android\s+([\d.]+)/.exec(ua);
             var parts = [];
             if (am) parts.push('Android ' + am[1]);
-            parts.push(cm ? 'WebView Chrome ' + cm[1] : ua.slice(0, 60) || 'WebView');
+            parts.push(cm ? (am ? 'WebView Chrome ' + cm[1] : 'Chrome ' + cm[1]) : ua.slice(0, 60) || 'WebView');
             if (typeof navigator.onLine === 'boolean') {
               parts.push(navigator.onLine ? 'En ligne' : 'Hors ligne');
             }
@@ -139,6 +162,7 @@
 
         function explainError(msg) {
           var lower = String(msg || '').toLowerCase();
+          var chromeMajor = getChromeMajor();
           if (lower.indexOf('bigint') !== -1 || lower.indexOf('unexpected') !== -1 || lower.indexOf('syntaxerror') !== -1) {
             return 'Le moteur web de ce téléphone (Android System WebView) est trop ancien pour cette version. Mettez à jour « Android System WebView » depuis le Play Store puis réessayez.';
           }
@@ -147,6 +171,9 @@
           }
           if (lower.indexOf('indexeddb') !== -1 || lower.indexOf('quota') !== -1 || lower.indexOf('securityerror') !== -1) {
             return 'Le stockage local du téléphone est temporairement bloqué ou saturé. Libérez un peu d’espace puis appuyez sur « Réessayer ».';
+          }
+          if (lower.indexOf('délai de démarrage dépassé') !== -1 && chromeMajor !== null && chromeMajor >= 90) {
+            return 'Le chargement de l’application a pris plus de temps que prévu (cache obsolète ou réseau lent). Appuyez sur « Réessayer » pour recharger proprement.';
           }
           return 'Une erreur technique a interrompu le démarrage de l’interface. Vos données locales ne sont pas supprimées. Appuyez sur « Réessayer ».';
         }
@@ -206,11 +233,16 @@
           var root = document.getElementById('root');
           if (!root) return;
           if (window.__BTK_APP_MOUNTED__ && !isRootVisuallyEmpty(root)) return;
+          if (window.__BTK_BOOT_ERROR_SHOWN__ && stage === 'watchdog') return;
+          window.__BTK_CANCEL_BOOT_WATCHDOG__();
+          window.__BTK_BOOT_ERROR_SHOWN__ = true;
           var rawDetail = msg || (window.__BTK_BOOT_ERRORS__.join(' | ')) || 'Le chargement de l’application a pris trop de temps.';
           var safeDetail = sanitizeText(rawDetail) || 'Erreur de démarrage inconnue.';
           var diagId = makeDiagnosticId(safeDetail);
           var envInfo = getEnvInfo();
-          var safeStage = sanitizeText(stage || 'startup');
+          var baseStage = sanitizeText(stage || 'startup');
+          var bootPhase = sanitizeText(window.__BTK_BOOT_STAGE__ || 'unknown');
+          var safeStage = baseStage === 'watchdog' && bootPhase ? baseStage + ':' + bootPhase : baseStage;
           window.__BTK_LAST_REPORT__ =
             'BOUTIKA AI — Diagnostic de démarrage\n' +
             'Identifiant : ' + diagId + '\n' +
@@ -225,7 +257,7 @@
                 '<div style="font-size:12px;font-family:monospace;color:#5A6B7C;margin-bottom:12px;">Diagnostic : <b style="color:#172B3A;">' + escapeHtml(diagId) + '</b></div>' +
                 '<div style="font-size:13px;line-height:1.5;color:#172B3A;margin-bottom:12px;">' + escapeHtml(explainError(safeDetail)) + '</div>' +
                 '<div style="font-size:11px;line-height:1.45;background:#F7F9FC;border:1px solid #DCE4ED;border-radius:10px;padding:10px;color:#172B3A;word-break:break-word;margin-bottom:14px;">' +
-                  escapeHtml(safeDetail) + '<br><span style="color:#5A6B7C;">' + escapeHtml(envInfo) + '</span>' +
+                  escapeHtml(safeDetail) + '<br><span style="color:#5A6B7C;">Étape : ' + escapeHtml(safeStage) + ' · ' + escapeHtml(envInfo) + '</span>' +
                 '</div>' +
                 '<div style="display:flex;flex-direction:column;gap:8px;">' +
                   '<button type="button" onclick="window.location.reload()" style="width:100%;min-height:44px;background:#071B3A;color:#FFFFFF;border:0;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;">Réessayer</button>' +
@@ -267,22 +299,28 @@
           }
         });
 
-        setTimeout(function () {
+        window.__BTK_BOOT_TIMER__ = setTimeout(function () {
+          window.__BTK_BOOT_TIMER__ = null;
           var root = document.getElementById('root');
-          if (!window.__BTK_APP_MOUNTED__ || isRootVisuallyEmpty(root)) {
+          if ((!window.__BTK_APP_MOUNTED__ || isRootVisuallyEmpty(root)) && !window.__BTK_BOOT_ERROR_SHOWN__) {
+            var chromeMajor = getChromeMajor();
+            var defaultTimeoutMsg =
+              chromeMajor !== null && chromeMajor >= 90
+                ? 'Délai de démarrage dépassé à l’étape « ' + (window.__BTK_BOOT_STAGE__ || 'html-parsed') + ' » (module JS lent ou cache obsolète).'
+                : 'Délai de démarrage dépassé (module JS non exécuté ou WebView incompatible).';
             window.__BTK_SHOW_BOOT_ERROR__(
-              window.__BTK_BOOT_ERRORS__[0] || 'Délai de démarrage dépassé (module JS non exécuté ou WebView incompatible).',
+              window.__BTK_BOOT_ERRORS__[0] || defaultTimeoutMsg,
               'watchdog'
             );
           }
-        }, 12000);
+        }, 20000);
       })();
     </script>
-    <script type="module" crossorigin src="/assets/index-B3-7UyIz.js"></script>
+    <script type="module" crossorigin src="/assets/index-DnW4GZCl.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BLXQ4ufn.js">
-    <link rel="modulepreload" crossorigin href="/assets/lucide-vendor-DydQXuoq.js">
+    <link rel="modulepreload" crossorigin href="/assets/lucide-vendor-BoiWodlz.js">
     <link rel="modulepreload" crossorigin href="/assets/capacitor-vendor-Cyi5MKZA.js">
-    <link rel="modulepreload" crossorigin href="/assets/react-vendor-DVhr9B9H.js">
+    <link rel="modulepreload" crossorigin href="/assets/react-vendor-CrOV0xqS.js">
     <link rel="stylesheet" crossorigin href="/assets/index-JnqlH8f8.css">
   <link rel="manifest" href="/manifest.webmanifest"></head>
   <body class="bg-[#F4F7FA] text-[#172B3A] antialiased selection:bg-[#2864A5] selection:text-white">

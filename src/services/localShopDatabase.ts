@@ -132,40 +132,46 @@ export function createPersistentFallbackDriver(): LocalShopDbDriver {
   const memoryAccounts = new Map<string, LocalMerchantAccount>();
   const memoryShops = new Map<string, PersistedIsolatedShop>();
   const memoryMeta = new Map<string, unknown>();
+  let hydrated = false;
 
-  const savedAccounts = safeLoad<Record<string, LocalMerchantAccount>>(
-    FALLBACK_ACCOUNTS_KEY,
-    (u): u is Record<string, LocalMerchantAccount> => typeof u === 'object' && u !== null && !Array.isArray(u),
-  );
-  if (savedAccounts) {
-    for (const [k, v] of Object.entries(savedAccounts)) {
-      if (v && typeof v === 'object' && typeof v.accountId === 'string') {
-        memoryAccounts.set(k, v);
+  const ensureHydrated = () => {
+    if (hydrated) return;
+    hydrated = true;
+
+    const savedAccounts = safeLoad<Record<string, LocalMerchantAccount>>(
+      FALLBACK_ACCOUNTS_KEY,
+      (u): u is Record<string, LocalMerchantAccount> => typeof u === 'object' && u !== null && !Array.isArray(u),
+    );
+    if (savedAccounts) {
+      for (const [k, v] of Object.entries(savedAccounts)) {
+        if (v && typeof v === 'object' && typeof v.accountId === 'string') {
+          memoryAccounts.set(k, v);
+        }
       }
     }
-  }
 
-  const savedShops = safeLoad<Record<string, PersistedIsolatedShop>>(
-    FALLBACK_SHOPS_KEY,
-    (u): u is Record<string, PersistedIsolatedShop> => typeof u === 'object' && u !== null && !Array.isArray(u),
-  );
-  if (savedShops) {
-    for (const [k, v] of Object.entries(savedShops)) {
-      if (v && typeof v === 'object' && typeof v.boutiqueId === 'string') {
-        memoryShops.set(k, v);
+    const savedShops = safeLoad<Record<string, PersistedIsolatedShop>>(
+      FALLBACK_SHOPS_KEY,
+      (u): u is Record<string, PersistedIsolatedShop> => typeof u === 'object' && u !== null && !Array.isArray(u),
+    );
+    if (savedShops) {
+      for (const [k, v] of Object.entries(savedShops)) {
+        if (v && typeof v === 'object' && typeof v.boutiqueId === 'string') {
+          memoryShops.set(k, v);
+        }
       }
     }
-  }
 
-  const savedMeta = safeLoad<Record<string, unknown>>(
-    FALLBACK_META_KEY,
-    (u): u is Record<string, unknown> => typeof u === 'object' && u !== null && !Array.isArray(u),
-  );
-  if (savedMeta) {
-    for (const [k, v] of Object.entries(savedMeta)) {
-      memoryMeta.set(k, v);
+    const savedMeta = safeLoad<Record<string, unknown>>(
+      FALLBACK_META_KEY,
+      (u): u is Record<string, unknown> => typeof u === 'object' && u !== null && !Array.isArray(u),
+    );
+    if (savedMeta) {
+      for (const [k, v] of Object.entries(savedMeta)) {
+        memoryMeta.set(k, v);
+      }
     }
-  }
+  };
 
   const persistAccounts = () => {
     const obj: Record<string, LocalMerchantAccount> = {};
@@ -193,10 +199,12 @@ export function createPersistentFallbackDriver(): LocalShopDbDriver {
 
   return {
     async getAccount(accountId) {
+      ensureHydrated();
       const hit = memoryAccounts.get(accountId);
       return hit ? cloneRecord(hit) : null;
     },
     async getAccountByPhone(phoneE164) {
+      ensureHydrated();
       for (const acc of memoryAccounts.values()) {
         if (acc.phoneE164 === phoneE164) {
           return cloneRecord(acc);
@@ -205,36 +213,45 @@ export function createPersistentFallbackDriver(): LocalShopDbDriver {
       return null;
     },
     async listAccounts() {
+      ensureHydrated();
       return Array.from(memoryAccounts.values()).map((a) => cloneRecord(a));
     },
     async putAccount(account) {
+      ensureHydrated();
       memoryAccounts.set(account.accountId, cloneRecord(account));
       persistAccounts();
     },
     async getShop(boutiqueId) {
+      ensureHydrated();
       const hit = memoryShops.get(boutiqueId);
       return hit ? cloneRecord(hit) : null;
     },
     async listShops() {
+      ensureHydrated();
       return Array.from(memoryShops.values()).map((s) => cloneRecord(s));
     },
     async putShop(shop) {
+      ensureHydrated();
       memoryShops.set(shop.boutiqueId, cloneRecord(shop));
       persistShops();
     },
     async deleteShop(boutiqueId) {
+      ensureHydrated();
       memoryShops.delete(boutiqueId);
       persistShops();
     },
     async getMeta<T>(key: string) {
+      ensureHydrated();
       if (!memoryMeta.has(key)) return null;
       return cloneRecord(memoryMeta.get(key) as T);
     },
     async putMeta(key, value) {
+      ensureHydrated();
       memoryMeta.set(key, cloneRecord(value));
       persistMeta();
     },
     async deleteMeta(key) {
+      ensureHydrated();
       memoryMeta.delete(key);
       persistMeta();
     },

@@ -54,6 +54,26 @@ export class ErrorBoundary extends React.Component<Props, State> {
       stage,
       isModuleLoadError: isDynamicImportError(error),
     });
+    if (typeof window !== 'undefined') {
+      const bootWin = window as unknown as {
+        __BTK_BOOT_STAGE__?: string;
+        __BTK_BOOT_ERRORS__?: string[];
+        __BTK_BOOT_ERROR_SHOWN__?: boolean;
+        __BTK_LAST_REPORT__?: string;
+        __BTK_CANCEL_BOOT_WATCHDOG__?: () => void;
+      };
+      try {
+        bootWin.__BTK_BOOT_STAGE__ = `error-boundary:${stage}`;
+        bootWin.__BTK_BOOT_ERROR_SHOWN__ = true;
+        bootWin.__BTK_LAST_REPORT__ = payload.reportText;
+        if (Array.isArray(bootWin.__BTK_BOOT_ERRORS__)) {
+          bootWin.__BTK_BOOT_ERRORS__.push(payload.sanitizedMessage);
+        }
+        bootWin.__BTK_CANCEL_BOOT_WATCHDOG__?.();
+      } catch {
+        // Ignore si window n'est pas modifiable
+      }
+    }
     console.error(`[ErrorBoundary:${stage}] ${payload.diagnosticId}: ${payload.sanitizedMessage}`);
   }
 
