@@ -70,14 +70,18 @@ describe('boutikaCloud — Google Auth commerçant actif', () => {
       expect(user).toEqual(fakeUser);
       expect(fakeUser.getIdToken).toHaveBeenCalledWith(true);
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(fetchMock.mock.calls[0]?.[0]).toContain('/api/auth/verify-merchant');
-      expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer merchant-id-token',
-        },
-      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/auth/verify-merchant'),
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer merchant-id-token',
+          },
+          body: JSON.stringify({ expectedUid: 'user-google-1' }),
+          cache: 'no-store',
+        }),
+      );
       expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1);
     } finally {
       globalThis.fetch = originalFetch;
