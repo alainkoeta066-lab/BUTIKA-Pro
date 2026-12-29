@@ -88,12 +88,12 @@ jobs:
             echo "::warning::VITE_API_BASE_URL absente : les contrôles Web continueront, mais aucun APK ne sera compilé."
           elif [[ "$API_BASE_URL" != https://* ]] || [[ "$API_BASE_URL" == *localhost* ]] || [[ "$API_BASE_URL" == *127.0.0.1* ]] || [[ "$API_BASE_URL" == *0.0.0.0* ]] || [[ "$API_BASE_URL" =~ ^https://ais-(dev|pre)-.*\.run\.app/?$ ]]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
-            if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-              echo "::warning::VITE_API_BASE_URL invalide ou dirigée vers un hôte AI Studio de prévisualisation : les tests PR continuent, mais aucun APK ne sera compilé."
-            else
-              echo "::error::VITE_API_BASE_URL est invalide ou pointe vers un hôte AI Studio de prévisualisation. Configurez l'URL HTTPS du vrai service backend Cloud Run."
-              exit 1
-            fi
+            echo "api_base_url=" >> "$GITHUB_OUTPUT"
+            echo "::warning::VITE_API_BASE_URL absente, invalide ou issue d'une prévisualisation AI Studio. La compilation Web et la synchronisation Android continuent avec API désactivée ; aucun APK fonctionnel avec authentification distante ne sera produit."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "api_base_url=$API_BASE_URL" >> "$GITHUB_OUTPUT"
+          fi
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
@@ -125,7 +125,7 @@ jobs:
 
       - name: Construire le bundle web et vérifier les ressources
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_API_BASE_URL: ${{ steps.api_config.outputs.api_base_url }}
         run: |
           npm run build
           node scripts/verify-assets.mjs
