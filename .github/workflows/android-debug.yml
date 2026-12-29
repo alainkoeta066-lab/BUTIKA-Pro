@@ -4,7 +4,26 @@ on:
   push:
     branches:
       - main
+  schedule:
+    # Compilation APK Debug de test chaque matin à 06h00 UTC (06h00 heure de Ouagadougou)
+    - cron: '0 6 * * *'
   workflow_dispatch:
+    inputs:
+      artifact_label:
+        description: 'Étiquette du build de test (ex: boot-fix, test-google)'
+        required: false
+        type: string
+        default: 'test'
+      api_base_url:
+        description: 'Optionnel : URL HTTPS réelle du service Cloud Run (remplace la variable VITE_API_BASE_URL pour ce test)'
+        required: false
+        type: string
+        default: ''
+      skip_unit_tests:
+        description: 'Ignorer npm test pour accélérer uniquement un test de compilation APK'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -143,26 +162,63 @@ jobs:
         run: npm run lint
 
       - name: Exécuter les tests unitaires
+        if: github.event_name != 'workflow_dispatch' || inputs.skip_unit_tests != true
         run: npm test
+
+      - name: Préparer l'URL serveur API pour l'APK Debug de test
+        id: api_env
+        shell: bash
+        env:
+          INPUT_API_URL: ${{ inputs.api_base_url }}
+          VARS_API_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: |
+          set -euo pipefail
+          node - "$GITHUB_ENV" "$GITHUB_OUTPUT" <<'NODE'
+          const fs = require("node:fs");
+          const envFile = process.argv[2];
+          const outFile = process.argv[3];
+          const rawCandidate = String(process.env.INPUT_API_URL || process.env.VARS_API_URL || "").trim();
+
+          let effectiveUrl = "";
+          let apiStatus = "";
+
+          if (!rawCandidate) {
+            apiStatus = "⚠️ Absente (mode local/Firebase direct — ajoutez l'URL Cloud Run dans VITE_API_BASE_URL pour le serveur central)";
+            console.warn("::warning::VITE_API_BASE_URL est absente. L'APK Debug de test sera compilé sans URL serveur central (aucune URL fictive injectée). Définissez la vraie URL Cloud Run dans Settings -> Secrets and variables -> Actions -> Variables -> VITE_API_BASE_URL.");
+          } else {
+            let parsed = null;
+            try {
+              parsed = new URL(rawCandidate);
+            } catch {
+              apiStatus = "⚠️ URL invalide ignorée (mode local/Firebase direct)";
+              console.warn("::warning::VITE_API_BASE_URL n'est pas une URL valide. Elle est ignorée pour cet APK Debug de test.");
+            }
+            if (parsed) {
+              const h = parsed.hostname.toLowerCase();
+              const privateV4 = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(h);
+              const isAiStudioPreview = /^ais-(dev|pre)-.*\.run\.app$/i.test(h);
+              if (isAiStudioPreview) {
+                apiStatus = "⚠️ Prévisualisation AI Studio (ais-dev/ais-pre) ignorée pour cet APK Debug — configurez l'URL Cloud Run réelle";
+                console.warn("::warning::VITE_API_BASE_URL pointe actuellement vers une prévisualisation AI Studio (ais-dev/ais-pre), inaccessible depuis un téléphone Android. Elle est ignorée pour compiler cet APK Debug de test (mode local/Firebase direct). Déployez Cloud Run et mettez sa vraie URL HTTPS dans VITE_API_BASE_URL.");
+              } else if (parsed.protocol !== "https:" || !h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "0.0.0.0" || h === "::1" || privateV4) {
+                apiStatus = "⚠️ Adresse locale/non-HTTPS ignorée pour cet APK Debug";
+                console.warn("::warning::VITE_API_BASE_URL pointe vers une adresse locale ou non-HTTPS, inaccessible depuis un téléphone. Elle est ignorée pour cet APK Debug de test.");
+              } else {
+                effectiveUrl = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+                apiStatus = `✅ URL Cloud Run valide (${parsed.origin})`;
+                console.log("VITE_API_BASE_URL validée pour APK Debug :", effectiveUrl);
+              }
+            }
+          }
+
+          fs.appendFileSync(envFile, `EFFECTIVE_VITE_API_BASE_URL=${effectiveUrl}\n`);
+          fs.appendFileSync(outFile, `status=${apiStatus.replace(/[\r\n]+/g, " ")}\n`);
+          NODE
 
       - name: Construire le bundle web + vérifier compatibilité CSS Android
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_API_BASE_URL: ${{ env.EFFECTIVE_VITE_API_BASE_URL }}
         run: |
-          if [ -z "$VITE_API_BASE_URL" ]; then
-            echo "::error::VITE_API_BASE_URL est obligatoire pour tout APK BOUTIKA-Pro. Définissez une URL HTTPS publique dans Settings -> Secrets and variables -> Actions -> Variables."
-            exit 1
-          fi
-          API_BASE_URL="$VITE_API_BASE_URL" node -e '
-            const u = new URL(process.env.API_BASE_URL);
-            const h = u.hostname.toLowerCase();
-            const privateV4 = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(h);
-            const isAiStudioPreview = /^ais-(dev|pre)-.*\.run\.app$/i.test(h);
-            if (u.protocol !== "https:" || !h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "0.0.0.0" || h === "::1" || privateV4 || isAiStudioPreview) {
-              console.error("::error::VITE_API_BASE_URL doit être l’URL HTTPS du vrai service Cloud Run (pas une adresse locale, privée ni une prévisualisation AI Studio ais-dev/ais-pre).");
-              process.exit(1);
-            }
-          '
           npm run build
           node scripts/verify-assets.mjs
 
@@ -189,19 +245,95 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
-      - name: Vérifier la signature et la taille réelle de app-debug.apk
+      - name: Vérifier la signature, le SHA-1 Firebase et préparer le résumé
+        id: apk_info
         shell: bash
+        env:
+          RAW_LABEL: ${{ inputs.artifact_label }}
+          VITE_API_BASE_URL: ${{ env.EFFECTIVE_VITE_API_BASE_URL }}
+          API_URL_STATUS: ${{ steps.api_env.outputs.status }}
         run: |
+          set -euo pipefail
           APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH" || { echo "::error::APK Debug introuvable ou vide : $APK_PATH"; exit 1; }
           ls -lh "$APK_PATH"
-          APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
+
+          SAFE_LABEL="$(printf '%s' "${RAW_LABEL:-test}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g' | sed 's/-\+/-/g;s/^-//;s/-$//' | cut -c1-32)"
+          if [ -z "$SAFE_LABEL" ]; then
+            SAFE_LABEL="test"
           fi
+          echo "artifact_name=boutika-gestion-debug-${SAFE_LABEL}-apk" >> "$GITHUB_OUTPUT"
+
+          APK_SIZE="$(du -h "$APK_PATH" | cut -f1)"
+          VERSION_NAME="$(awk -F'"' '/versionName[[:space:]]+"/{print $2; exit}' android/app/build.gradle)"
+          VERSION_CODE="$(awk -F'=' '/def[[:space:]]+baseVersionCode[[:space:]]*=/{gsub(/[^0-9]/, "", $2); print $2; exit}' android/app/build.gradle)"
+          APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+
+          CERT_OUT=""
+          if [ -n "$APKSIGNER" ]; then
+            CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+            printf '%s\n' "$CERT_OUT"
+          elif command -v keytool >/dev/null 2>&1; then
+            CERT_OUT="$(keytool -printcert -jarfile "$APK_PATH" || true)"
+            printf '%s\n' "$CERT_OUT"
+          fi
+
+          CERT_OUT="$CERT_OUT" APK_SIZE="$APK_SIZE" VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" ARTIFACT_NAME="boutika-gestion-debug-${SAFE_LABEL}-apk" API_HOST="${VITE_API_BASE_URL:-}" API_STATUS="${API_URL_STATUS:-}" node - "$GITHUB_STEP_SUMMARY" <<'NODE'
+          const fs = require('node:fs');
+          const summaryPath = process.argv[1];
+          const cert = process.env.CERT_OUT || '';
+          const sha1Match = cert.match(/SHA-?1\s*(?:digest)?:\s*([0-9A-Fa-f:]+)/i);
+          const sha256Match = cert.match(/SHA-?256\s*(?:digest)?:\s*([0-9A-Fa-f:]+)/i);
+          const rawSha1 = sha1Match ? sha1Match[1] : '';
+          const normalizedSha1 = rawSha1.replace(/[^0-9A-Fa-f]/g, '').toLowerCase();
+          const sha256 = sha256Match ? sha256Match[1] : 'N/A';
+
+          let shaStatus = 'Non vérifié';
+          let registeredList = [];
+          try {
+            const gs = JSON.parse(fs.readFileSync('android/app/google-services.json', 'utf8'));
+            const client = (gs.client || []).find(c => c?.client_info?.android_client_info?.package_name === 'com.boutika');
+            registeredList = (client?.oauth_client || [])
+              .filter(o => o.client_type === 1 && o.android_info?.certificate_hash)
+              .map(o => String(o.android_info.certificate_hash).replace(/[^0-9A-Fa-f]/g, '').toLowerCase());
+            if (normalizedSha1) {
+              if (registeredList.includes(normalizedSha1)) {
+                shaStatus = '✅ Correspond à google-services.json (Google Sign-In OK)';
+              } else {
+                shaStatus = '⚠️ Absent de google-services.json — ajoutez ce SHA-1 dans Firebase Console pour Google Sign-In natif';
+                console.warn(`::warning::SHA-1 Debug (${rawSha1}) absent de google-services.json (${registeredList.join(', ')}). Utilisez le secret DEBUG_KEYSTORE_BASE64 ou ajoutez ce SHA-1 dans Firebase Console.`);
+              }
+            }
+          } catch (err) {
+            shaStatus = 'Vérification impossible';
+          }
+
+          let apiHost = process.env.API_STATUS || 'Non défini';
+          try {
+            if (process.env.API_HOST) {
+              apiHost = `${new URL(process.env.API_HOST).origin} (✅ configuré)`;
+            }
+          } catch {}
+
+          const lines = [
+            '## APK Debug BOUTIKA-GESTION prêt pour test',
+            `- **Application** : \`com.boutika\``,
+            `- **Version** : \`${process.env.VERSION_NAME || '?'}\` (versionCode \`${process.env.VERSION_CODE || '?'}\`)`,
+            `- **Taille** : \`${process.env.APK_SIZE || '?'}\``,
+            `- **Artefact** : \`${process.env.ARTIFACT_NAME}\` (conservé 14 jours)`,
+            `- **Serveur API** : ${apiHost}`,
+            `- **SHA-1 signature** : \`${rawSha1 || 'N/A'}\``,
+            `- **SHA-256 signature** : \`${sha256}\``,
+            `- **Contrôle Firebase Google Sign-In** : ${shaStatus}`,
+            '',
+          ];
+          fs.appendFileSync(summaryPath, lines.join('\n'));
+          NODE
 
       - name: Publier l'artefact APK de test
         uses: actions/upload-artifact@v6
         with:
-          name: boutika-gestion-debug-apk
+          name: ${{ steps.apk_info.outputs.artifact_name }}
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 14
