@@ -230,6 +230,11 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
       displayName: 'Salif Ouédraogo',
       emailVerified: true,
       getIdToken: getIdTokenMock,
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: 'fresh-firebase-jwt',
+        signInProvider: 'google.com',
+        claims: {},
+      }),
     } as unknown as User;
 
     // 1. Création essai gratuit ('decouverte') -> statut 'En attente de paiement' + ESSAI_EN_ATTENTE (5 écritures batch cohérentes)
