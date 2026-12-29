@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   clearCacheBustParam,
-  isDynamicChunkLoadError,
+  loadModuleWithChunkRecovery,
   purgeRuntimeAssetCaches,
   triggerOneTimeCleanReload,
 } from './utils/startupRecovery';
@@ -106,26 +106,18 @@ function showStartupError(err: unknown, stage: string): void {
 }
 
 async function loadAppModuleWithRecovery() {
-  try {
-    return await import('./App.tsx');
-  } catch (firstErr) {
-    if (!isDynamicChunkLoadError(firstErr)) {
-      throw firstErr;
-    }
-    setBootStage('app-import-retry');
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    try {
-      return await import('./App.tsx');
-    } catch (retryErr) {
-      const reloaded = await triggerOneTimeCleanReload({
-        unregisterServiceWorkers: true,
-      });
-      if (reloaded) {
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-      }
-      throw retryErr;
-    }
-  }
+  return loadModuleWithChunkRecovery({
+    loadPrimary: () => import('./App.tsx'),
+    isDev: import.meta.env.DEV,
+    probeUrl: import.meta.env.DEV ? '/src/App.tsx' : undefined,
+    loadDevCacheBusted: import.meta.env.DEV
+      ? (attempt) => import(/* @vite-ignore */ `./App.tsx?btk_retry=${attempt}-${Date.now()}`)
+      : undefined,
+    delaysMs: [600, 1400, 2600],
+    onRetry: (attempt) => {
+      setBootStage(`app-import-retry-${attempt}`);
+    },
+  });
 }
 
 async function bootstrap(): Promise<void> {

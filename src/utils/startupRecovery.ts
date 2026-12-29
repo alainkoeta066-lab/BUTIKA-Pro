@@ -163,3 +163,82 @@ export function isDynamicChunkLoadError(error: unknown): boolean {
     msg.includes('outdated optimize dep')
   );
 }
+
+export interface ModuleLoadRecoveryOptions<T> {
+  loadPrimary: () => Promise<T>;
+  loadDevCacheBusted?: (attempt: number) => Promise<T>;
+  isDev?: boolean;
+  probeUrl?: string;
+  delaysMs?: number[];
+  onRetry?: (attempt: number, error: unknown) => void;
+  purgeCaches?: () => Promise<void>;
+  triggerReload?: () => Promise<boolean>;
+  postReloadWaitMs?: number;
+}
+
+export async function loadModuleWithChunkRecovery<T>(
+  options: ModuleLoadRecoveryOptions<T>,
+): Promise<T> {
+  try {
+    return await options.loadPrimary();
+  } catch (firstErr) {
+    if (!isDynamicChunkLoadError(firstErr)) {
+      throw firstErr;
+    }
+
+    const delays = options.delaysMs ?? [600, 1400, 2600];
+    let lastErr: unknown = firstErr;
+
+    for (let idx = 0; idx < delays.length; idx += 1) {
+      const attempt = idx + 1;
+      options.onRetry?.(attempt, lastErr);
+      await new Promise((resolve) => setTimeout(resolve, delays[idx]));
+
+      try {
+        if (options.isDev && options.loadDevCacheBusted) {
+          if (options.probeUrl && typeof fetch === 'function') {
+            try {
+              const probeRes = await fetch(options.probeUrl, { cache: 'no-store' });
+              if (!probeRes.ok && idx < delays.length - 1) {
+                lastErr = new TypeError(
+                  `Failed to fetch dynamically imported module: ${options.probeUrl} (HTTP ${probeRes.status})`,
+                );
+                continue;
+              }
+            } catch (probeErr) {
+              if (idx < delays.length - 1) {
+                lastErr = probeErr;
+                continue;
+              }
+            }
+          }
+          return await options.loadDevCacheBusted(attempt);
+        }
+
+        if (idx === 0) {
+          if (options.purgeCaches) {
+            await options.purgeCaches();
+          } else {
+            await purgeRuntimeAssetCaches({ unregisterServiceWorkers: false, timeoutMs: 1500 });
+          }
+        }
+        return await options.loadPrimary();
+      } catch (retryErr) {
+        if (!isDynamicChunkLoadError(retryErr)) {
+          throw retryErr;
+        }
+        lastErr = retryErr;
+      }
+    }
+
+    const triggerReload =
+      options.triggerReload ??
+      (() => triggerOneTimeCleanReload({ unregisterServiceWorkers: true }));
+    const reloaded = await triggerReload();
+    if (reloaded) {
+      await new Promise((resolve) => setTimeout(resolve, options.postReloadWaitMs ?? 2500));
+    }
+    throw lastErr;
+  }
+}
+

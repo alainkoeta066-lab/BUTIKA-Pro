@@ -1779,7 +1779,13 @@ export function logApiRouteDiagnostics(
 
 export async function startServer(): Promise<void> {
   const runtime = createBoutikaApiApp();
-  await runtime.ready;
+  if (process.env.NODE_ENV === 'production') {
+    await runtime.ready;
+  } else {
+    void runtime.ready.catch((err) => {
+      console.error('[boot] Erreur initialisation Firestore/plateforme en mode dev:', err);
+    });
+  }
   const { app } = runtime;
   const httpServer = http.createServer(app);
 

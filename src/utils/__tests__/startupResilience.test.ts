@@ -6,6 +6,7 @@ import {
   canAttemptOneTimeCleanReload,
   clearCacheBustParam,
   isDynamicChunkLoadError,
+  loadModuleWithChunkRecovery,
   purgeRuntimeAssetCaches,
   triggerOneTimeCleanReload,
 } from '../startupRecovery';
@@ -246,5 +247,56 @@ describe('startupRecovery — utilitaires de récupération', () => {
     const second = await triggerOneTimeCleanReload();
     expect(second).toBe(false);
     expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('loadModuleWithChunkRecovery récupère en dev via import cache-busté lorsque le serveur redémarre', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const loadPrimary = vi
+      .fn<() => Promise<{ default: () => null }>>()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module: /src/App.tsx'));
+    const loadDevCacheBusted = vi
+      .fn<(attempt: number) => Promise<{ default: () => null }>>()
+      .mockResolvedValueOnce({ default: () => null });
+    const stages: number[] = [];
+
+    const mod = await loadModuleWithChunkRecovery<{ default: () => null }>({
+      loadPrimary,
+      loadDevCacheBusted,
+      isDev: true,
+      probeUrl: '/src/App.tsx',
+      delaysMs: [1, 1],
+      onRetry: (attempt) => stages.push(attempt),
+      triggerReload: vi.fn(async () => false),
+    });
+
+    expect(typeof mod.default).toBe('function');
+    expect(stages).toEqual([1, 2]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(loadDevCacheBusted).toHaveBeenCalledTimes(1);
+    expect(loadDevCacheBusted).toHaveBeenCalledWith(2);
+  });
+
+  it('loadModuleWithChunkRecovery propage immédiatement les erreurs JS non liées au chargement de module', async () => {
+    const loadPrimary = vi.fn().mockRejectedValueOnce(new SyntaxError('Unexpected token'));
+    const loadDevCacheBusted = vi.fn();
+    const triggerReload = vi.fn(async () => true);
+
+    await expect(
+      loadModuleWithChunkRecovery({
+        loadPrimary,
+        loadDevCacheBusted,
+        isDev: true,
+        delaysMs: [1],
+        triggerReload,
+      }),
+    ).rejects.toThrow('Unexpected token');
+
+    expect(loadDevCacheBusted).not.toHaveBeenCalled();
+    expect(triggerReload).not.toHaveBeenCalled();
   });
 });
