@@ -96,6 +96,13 @@ jobs:
             echo "api_base_url=$API_BASE_URL" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Bloquer explicitement une demande d'APK sans serveur central valide
+        if: github.event_name == 'workflow_dispatch' && inputs.build_android_apk == true && steps.api_config.outputs.configured != 'true'
+        shell: bash
+        run: |
+          echo "::error::APK non compilé : VITE_API_BASE_URL est absente ou invalide. Configurez l'URL HTTPS du backend Cloud Run dans Settings > Secrets and variables > Actions > Variables, puis relancez avec build_android_apk=true."
+          exit 1
+
       - name: Vérifier que l'API centrale est réellement joignable
         if: steps.api_config.outputs.configured == 'true'
         env:
