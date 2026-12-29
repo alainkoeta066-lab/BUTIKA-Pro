@@ -77,6 +77,7 @@ export interface PersistedPasscodeRecord {
 export interface AdminPasscodeStorage {
   load(): Promise<PersistedPasscodeRecord | null>;
   save(record: PersistedPasscodeRecord): Promise<void>;
+  isFirestoreActive?: () => boolean;
 }
 
 export interface AdminSessionPayload {
@@ -107,6 +108,7 @@ export interface AdminSecurityManagerOptions {
   ownerUid?: string;
   checkFirestoreAdminDoc?: (uid: string, idToken: string) => Promise<boolean>;
   iamCapabilities?: AdminIamCapabilities;
+  isAdminFirestoreSdkEnabled?: () => boolean;
   getRuntimeDiagnostics?: () => Partial<AdminServerDiagnostics>;
   onSecurityEvent?: (event: AdminSecurityEvent) => void;
   envPasscode?: string;
@@ -373,8 +375,11 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
 
   const getDiagnostics = (): AdminServerDiagnostics => {
     const runtime = options.getRuntimeDiagnostics?.() ?? {};
+    const usingFirestoreStorage =
+      storagePasscodeRecord !== null &&
+      (options.passcodeStorage?.isFirestoreActive ? options.passcodeStorage.isFirestoreActive() : true);
     const passcodeSource: 'env' | 'local-vault' | 'firestore' | 'unconfigured' =
-      storagePasscodeRecord !== null
+      usingFirestoreStorage
         ? 'firestore'
         : readPersistedRecord() !== null
           ? 'local-vault'
@@ -400,6 +405,8 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
     const diagnostics = getDiagnostics();
     return {
       ...baseIamCapabilities,
+      adminFirestoreSdkEnabled:
+        options.isAdminFirestoreSdkEnabled?.() ?? baseIamCapabilities.adminFirestoreSdkEnabled,
       revocationCheckEnabled: diagnostics.revocationCheckOperational,
       diagnostics,
     };
@@ -1062,7 +1069,7 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
           token: session.token,
           expiresAt: session.expiresAt,
           inactivityTimeoutMs,
-          passcodeSource: 'local-vault',
+          passcodeSource: getDiagnostics().passcodeSource,
         });
       });
     },
@@ -1321,7 +1328,7 @@ export function createAdminSecurityManager(options: AdminSecurityManagerOptions)
       res.json({
         ok: true,
         events: securityEvents,
-        passcodeSource: hasEnvPasscode ? 'env' : 'local-vault',
+        passcodeSource: getDiagnostics().passcodeSource,
         sessionExpiresAt: sessionCheck.payload.exp,
         iamCapabilities: getIamCapabilities(),
       });

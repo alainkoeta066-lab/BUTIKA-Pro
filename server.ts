@@ -44,6 +44,14 @@ import {
 } from './src/utils/merchantPhonePinServer.ts';
 import { createFirestoreMerchantPhonePinStore } from './src/utils/merchantPhonePinFirestore.ts';
 import { ensurePublicPlatformConfig } from './src/utils/platformConfigBootstrap.ts';
+import {
+  migrateLocalStoresToFirestore,
+  probeFirestoreAdminAccess,
+  type FirestoreMigrationSummary,
+  type FirestoreProbeFailureReason,
+} from './src/utils/firestoreMigration.ts';
+import type { AdminPasscodeStorage, PersistedPasscodeRecord } from './src/utils/adminSecurityServer.ts';
+import type { ApkAuditLogEntry, ApkRegistryStorage, ApkShopRecord } from './src/utils/apkRegistryServer.ts';
 import { INITIAL_PLANS } from './src/data/initialPlans.ts';
 import { isValidPlansList, upgradeLegacyStandardPlans } from './src/utils/publicTariffs.ts';
 import { createDefaultGlobalRemoteConfig } from './src/utils/remoteControl.ts';
@@ -104,6 +112,109 @@ function getFirebaseAdminFirestore(): Firestore | null {
     console.warn('[apk-registry] Firestore Admin indisponible:', err);
     return null;
   }
+}
+
+function readDevTokenSecretFromFile(filePath: string): string {
+  try {
+    if (!fs.existsSync(filePath)) return '';
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as { tokenSecret?: unknown };
+    return typeof parsed.tokenSecret === 'string' && parsed.tokenSecret.length >= 32
+      ? parsed.tokenSecret
+      : '';
+  } catch {
+    return '';
+  }
+}
+
+function createFileApkRegistryStorage(filePath: string): ApkRegistryStorage {
+  interface RawFileState {
+    version: 1;
+    tokenSecret?: string;
+    shops: Record<string, ApkShopRecord>;
+    auditLogs: ApkAuditLogEntry[];
+  }
+  const readState = (): RawFileState => {
+    try {
+      if (fs.existsSync(filePath)) {
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<RawFileState>;
+        if (parsed && typeof parsed === 'object' && parsed.shops && typeof parsed.shops === 'object') {
+          return {
+            version: 1,
+            tokenSecret: typeof parsed.tokenSecret === 'string' ? parsed.tokenSecret : undefined,
+            shops: parsed.shops,
+            auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+          };
+        }
+      }
+    } catch {
+      // ignore corrupted file read fallback
+    }
+    return { version: 1, shops: {}, auditLogs: [] };
+  };
+  const writeState = (next: RawFileState): void => {
+    const resolved = path.resolve(filePath);
+    const dir = path.dirname(resolved);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmp = `${resolved}.tmp-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmp, resolved);
+  };
+  return {
+    async loadShop(boutiqueId: string) {
+      return readState().shops[boutiqueId] ?? null;
+    },
+    async listShops() {
+      return Object.values(readState().shops);
+    },
+    async saveShop(shop: ApkShopRecord, newAuditLogs: ApkAuditLogEntry[] = []) {
+      const current = readState();
+      const nextRevision = Number(current.shops[shop.boutiqueId]?.revision || shop.revision || 0) + 1;
+      const savedShop = { ...shop, revision: nextRevision };
+      current.shops[shop.boutiqueId] = savedShop;
+      if (newAuditLogs.length > 0) {
+        current.auditLogs = [...current.auditLogs, ...newAuditLogs].slice(-500);
+      }
+      writeState(current);
+      shop.revision = nextRevision;
+    },
+    async listAuditLogs(limit: number) {
+      const safeLimit = Math.min(500, Math.max(1, Math.floor(limit)));
+      return readState().auditLogs.slice(-safeLimit).reverse();
+    },
+  };
+}
+
+function createFileAdminPasscodeStorage(filePath: string): AdminPasscodeStorage {
+  return {
+    isFirestoreActive: () => false,
+    async load(): Promise<PersistedPasscodeRecord | null> {
+      try {
+        if (!fs.existsSync(filePath)) return null;
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Partial<PersistedPasscodeRecord>;
+        if (
+          typeof parsed.salt === 'string' &&
+          parsed.salt.length >= 16 &&
+          typeof parsed.hash === 'string' &&
+          parsed.hash.length >= 64
+        ) {
+          return {
+            salt: parsed.salt,
+            hash: parsed.hash,
+            updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+          };
+        }
+      } catch {
+        // ignore read error
+      }
+      return null;
+    },
+    async save(record: PersistedPasscodeRecord): Promise<void> {
+      const resolved = path.resolve(filePath);
+      const dir = path.dirname(resolved);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(resolved, JSON.stringify(record, null, 2), { encoding: 'utf8', mode: 0o600 });
+    },
+  };
 }
 
 export async function verifyFirebaseIdTokenWithSafeFallback(
@@ -237,6 +348,8 @@ export interface CreateBoutikaApiAppOptions {
   adminSecurityOptions?: Partial<AdminSecurityManagerOptions>;
   apkRegistryOptions?: Partial<ApkRegistryManagerOptions>;
   disableFirestoreRest?: boolean;
+  firestoreDb?: Firestore;
+  enableLiveFirestoreProbeInTests?: boolean;
   merchantPhonePinStore?: MerchantPhonePinStore;
   createMerchantPhonePinCustomToken?: (uid: string, claims: Record<string, boolean | string>) => Promise<string>;
   assertMerchantPhonePinUserActive?: (uid: string, phoneE164: string) => Promise<boolean>;
@@ -304,14 +417,31 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
 
   let revocationCheckOperational = false;
   let revocationCheckSupported: boolean | null = null;
-  let runtimeStorageModes: {
+  const runtimeStorageModes: {
     apkRegistry: 'initializing' | 'firestore' | 'file';
     phonePin: 'initializing' | 'firestore' | 'file';
     adminSecurity: 'initializing' | 'firestore' | 'file';
   } = { apkRegistry: 'initializing', phonePin: 'initializing', adminSecurity: 'initializing' };
   let adminFirestore: Firestore | null = null;
+  let firestoreInitReason:
+    | FirestoreProbeFailureReason
+    | 'FIREBASE_CONFIG_MISSING'
+    | 'NOT_PROBED_IN_TEST'
+    | null = null;
+  let migrationSummary: FirestoreMigrationSummary | null = null;
   let publicPlatformConfigReady: Promise<'created' | 'already_exists' | 'created_from_defaults' | 'skipped'> =
     Promise.resolve('skipped');
+
+  // Assure que la sonde Firestore Admin, la migration idempotente et platformConfig/public
+  // sont résolues avant le traitement des requêtes API (sans bloquer la création synchrone d'Express).
+  app.use('/api', async (_req: Request, _res: Response, next: NextFunction) => {
+    try {
+      await publicPlatformConfigReady;
+      next();
+    } catch (err) {
+      next(err);
+    }
+  });
 
   const defaultVerifyIdToken = async (token: string): Promise<VerifiedFirebaseUser> => {
     const adminAuth = getFirebaseAdminAuth();
@@ -364,34 +494,61 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     });
   };
 
+  const isProductionRuntime = process.env.NODE_ENV === 'production';
+  const apkRegistryTokenSecret = process.env.APK_REGISTRY_TOKEN_SECRET?.trim() ?? '';
+  const adminSessionSecret = process.env.ADMIN_SESSION_SECRET?.trim() ?? '';
+  const rawMerchantPinPepper = process.env.MERCHANT_PIN_PEPPER?.trim() ?? '';
+  const registryOverrides = customOptions?.apkRegistryOptions ?? {};
+  const hasStrongApkRegistrySecret =
+    apkRegistryTokenSecret.length >= 32 ||
+    adminSessionSecret.length >= 32 ||
+    (registryOverrides.tokenSecret?.trim().length ?? 0) >= 32 ||
+    Boolean(registryOverrides.storage);
+
   app.get('/api/health', async (_req: Request, res: Response) => {
-    const firebaseConfigLoaded = Boolean(loadFirebaseAppletConfig());
+    const firebaseCfgForHealth = loadFirebaseAppletConfig();
+    const firebaseConfigLoaded = Boolean(firebaseCfgForHealth);
     const authConfigured = Boolean(getFirebaseAdminAuth());
     const aiConfigured = Boolean(getGeminiClient());
     const whatsappConfigured = Boolean(getWhatsAppCloudConfig());
     const platformConfigStatus = await publicPlatformConfigReady;
-    const storageReady = Boolean(adminFirestore)
-      && runtimeStorageModes.apkRegistry === 'firestore'
-      && runtimeStorageModes.phonePin === 'firestore'
-      && runtimeStorageModes.adminSecurity === 'firestore';
-    res.status(storageReady && platformConfigStatus !== 'skipped' ? 200 : 503).json({
-      ok: storageReady && platformConfigStatus !== 'skipped',
-      success: storageReady && platformConfigStatus !== 'skipped',
+    const storageReady =
+      Boolean(adminFirestore) &&
+      runtimeStorageModes.apkRegistry === 'firestore' &&
+      runtimeStorageModes.phonePin === 'firestore' &&
+      runtimeStorageModes.adminSecurity === 'firestore';
+    const apkRegistryConfigured =
+      runtimeStorageModes.apkRegistry === 'firestore' && hasStrongApkRegistrySecret;
+    const allOperational =
+      storageReady && platformConfigStatus !== 'skipped' && apkRegistryConfigured;
+
+    res.status(allOperational ? 200 : 503).json({
+      ok: allOperational,
+      success: allOperational,
       service: 'BOUTIKA-GESTION API',
-      status: storageReady && platformConfigStatus !== 'skipped' ? 'online' : 'degraded',
+      status: allOperational ? 'online' : 'degraded',
       timestamp: new Date().toISOString(),
       aiConfigured,
       authConfigured,
       firebaseConfigLoaded,
+      firebaseProjectId: firebaseCfgForHealth?.projectId ?? null,
+      firestoreDatabaseId: firebaseCfgForHealth?.firestoreDatabaseId ?? null,
       firebaseAdminInitialized: authConfigured,
       firestoreAdminInitialized: Boolean(adminFirestore),
+      firestoreInitReason,
       storeMode: runtimeStorageModes.apkRegistry,
       apkRegistryStoreMode: runtimeStorageModes.apkRegistry,
       phonePinStoreMode: runtimeStorageModes.phonePin,
       adminSecurityStoreMode: runtimeStorageModes.adminSecurity,
       platformConfigPublic: platformConfigStatus,
       whatsappConfigured,
-      apkRegistryConfigured: runtimeStorageModes.apkRegistry === 'firestore',
+      apkRegistryConfigured,
+      secretsConfigured: {
+        adminSessionSecret: adminSessionSecret.length > 0,
+        apkRegistryTokenSecret: apkRegistryTokenSecret.length >= 32,
+        merchantPinPepper: rawMerchantPinPepper.length >= 32,
+      },
+      migration: migrationSummary,
       model: MODEL_NAME,
     });
   });
@@ -487,37 +644,143 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     return adapterRes;
   };
 
-  // En prévisualisation AI Studio, K_SERVICE est défini par l'hôte alors que NODE_ENV !== 'production'
-  // (et un projet Starter Tier n'a pas d'accès IAM Firestore Admin). Cloud Run définit NODE_ENV=production explicitement.
-  const isProductionRuntime = process.env.NODE_ENV === 'production';
-  if (isProductionRuntime && !process.env.ADMIN_SESSION_SECRET?.trim()) {
+  if (isProductionRuntime && !adminSessionSecret) {
     throw new Error('ADMIN_SESSION_SECRET doit être configuré en production pour signer les sessions administrateur.');
   }
-  const apkRegistryTokenSecret = process.env.APK_REGISTRY_TOKEN_SECRET?.trim() ?? '';
   if (isProductionRuntime && apkRegistryTokenSecret.length < 32) {
     throw new Error('Démarrage refusé : APK_REGISTRY_TOKEN_SECRET doit contenir au moins 32 caractères aléatoires en production.');
   }
 
   const firebaseCfg = loadFirebaseAppletConfig();
-  adminFirestore = isProductionRuntime ? getFirebaseAdminFirestore() : null;
-  publicPlatformConfigReady = adminFirestore
-    ? ensurePublicPlatformConfig(adminFirestore)
-        .then((result) => {
-          if (result === 'created') {
-            console.info('[platform-config] platformConfig/public créé depuis les paramètres Admin enregistrés.');
-          } else if (result === 'created_from_defaults') {
-            console.warn('[platform-config] platformConfig/public créé avec les tarifs intégrés ; enregistrez les tarifs personnalisés depuis la Console Admin.');
-          }
-          return result;
-        })
-        .catch((err: unknown) => {
-          console.warn(
-            '[platform-config] Initialisation Firestore Admin ignorée :',
-            err instanceof Error ? err.message : String(err),
-          );
-          return 'skipped' as const;
-        })
-    : Promise.resolve('skipped' as const);
+  const shouldProbeFirestore =
+    Boolean(customOptions?.firestoreDb) ||
+    !process.env.VITEST ||
+    customOptions?.enableLiveFirestoreProbeInTests === true;
+  const candidateFirestore = customOptions?.firestoreDb ?? (shouldProbeFirestore ? getFirebaseAdminFirestore() : null);
+
+  const apkRegistryFilePath =
+    registryOverrides.stateFilePath?.trim() ||
+    process.env.APK_REGISTRY_PATH?.trim() ||
+    path.resolve(import.meta.dirname, '.boutika-apk-registry.json');
+  const phonePinFilePath =
+    process.env.PHONE_PIN_STORE_PATH?.trim() ||
+    path.resolve(import.meta.dirname, '.boutika-phone-pin-store.json');
+  const adminSecurityFilePath =
+    customOptions?.adminSecurityOptions?.stateFilePath?.trim() ||
+    path.resolve(import.meta.dirname, '.boutika-admin-security.json');
+
+  const hasExplicitCustomRegistry =
+    Boolean(registryOverrides.storage) || Boolean(registryOverrides.stateFilePath?.trim());
+  const hasExplicitCustomPhonePin = Boolean(customOptions?.merchantPhonePinStore);
+  const hasExplicitCustomPasscode =
+    Boolean(customOptions?.adminSecurityOptions?.passcodeStorage) ||
+    Boolean(customOptions?.adminSecurityOptions?.stateFilePath?.trim());
+
+  let firestoreApkStorage: ApkRegistryStorage | null = null;
+  let firestorePhonePinStore: MerchantPhonePinStore | null = null;
+  let firestorePasscodeStorage: AdminPasscodeStorage | null = null;
+
+  const devFileApkStorage = createFileApkRegistryStorage(apkRegistryFilePath);
+  const devFilePhonePinStore = createFileMerchantPhonePinStore(phonePinFilePath);
+  const devFilePasscodeStorage = createFileAdminPasscodeStorage(adminSecurityFilePath);
+
+  publicPlatformConfigReady = (async (): Promise<
+    'created' | 'already_exists' | 'created_from_defaults' | 'skipped'
+  > => {
+    if (!candidateFirestore) {
+      firestoreInitReason = !firebaseCfg
+        ? 'FIREBASE_CONFIG_MISSING'
+        : process.env.VITEST
+          ? 'NOT_PROBED_IN_TEST'
+          : 'UNAVAILABLE';
+      runtimeStorageModes.apkRegistry =
+        hasExplicitCustomRegistry && registryOverrides.storage ? 'firestore' : 'file';
+      runtimeStorageModes.phonePin = hasExplicitCustomPhonePin ? 'firestore' : 'file';
+      runtimeStorageModes.adminSecurity =
+        hasExplicitCustomPasscode && customOptions?.adminSecurityOptions?.passcodeStorage
+          ? 'firestore'
+          : 'file';
+      if (isProductionRuntime) {
+        throw new Error(
+          `Démarrage refusé : Firestore Admin indisponible (${firestoreInitReason}) pour ${firebaseCfg?.projectId ?? 'projet inconnu'}.`,
+        );
+      }
+      return 'skipped';
+    }
+
+    const probe = await probeFirestoreAdminAccess(candidateFirestore);
+    if (!probe.ok) {
+      adminFirestore = null;
+      firestoreInitReason = probe.reason;
+      runtimeStorageModes.apkRegistry =
+        hasExplicitCustomRegistry && registryOverrides.storage ? 'firestore' : 'file';
+      runtimeStorageModes.phonePin = hasExplicitCustomPhonePin ? 'firestore' : 'file';
+      runtimeStorageModes.adminSecurity =
+        hasExplicitCustomPasscode && customOptions?.adminSecurityOptions?.passcodeStorage
+          ? 'firestore'
+          : 'file';
+      console.warn(
+        `[firestore-admin] Sonde Firestore Admin échouée (${probe.reason}) sur ${firebaseCfg?.projectId ?? 'strong-gearbox-c3bk6'}/${firebaseCfg?.firestoreDatabaseId ?? 'ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d'}. Mode fichier local conservé hors production.`,
+      );
+      if (isProductionRuntime) {
+        throw new Error(
+          `Démarrage refusé : accès Firestore Admin impossible (${probe.reason}). Vérifiez les rôles IAM (roles/datastore.user) du compte de service Cloud Run sur strong-gearbox-c3bk6.`,
+        );
+      }
+      return 'skipped';
+    }
+
+    adminFirestore = candidateFirestore;
+    firestoreInitReason = null;
+    firestoreApkStorage = createFirestoreApkRegistryStorage(candidateFirestore);
+    firestorePhonePinStore = createFirestoreMerchantPhonePinStore(candidateFirestore);
+    firestorePasscodeStorage = createFirestoreAdminPasscodeStorage(candidateFirestore);
+
+    migrationSummary = await migrateLocalStoresToFirestore({
+      db: candidateFirestore,
+      apkRegistryPath: apkRegistryFilePath,
+      phonePinPath: phonePinFilePath,
+      adminSecurityPath: adminSecurityFilePath,
+    });
+    if (migrationSummary.status === 'verified') {
+      console.info(
+        `[firestore-migration] Données locales migrées et validées dans Firestore : shops=${migrationSummary.apkShopsMigrated} (fusionnées=${migrationSummary.apkShopsMerged}), logs=${migrationSummary.apkLogsMigrated}, phonePin=${migrationSummary.phonePinsMigrated}, adminPasscode=${String(migrationSummary.adminPasscodeMigrated)}.`,
+      );
+    } else if (migrationSummary.status === 'partial_error') {
+      console.error('[firestore-migration] Erreur partielle de migration/vérification Firestore:', migrationSummary.errors);
+    }
+
+    runtimeStorageModes.apkRegistry = !hasExplicitCustomRegistry || registryOverrides.storage ? 'firestore' : 'file';
+    runtimeStorageModes.phonePin = 'firestore';
+    runtimeStorageModes.adminSecurity =
+      !hasExplicitCustomPasscode || customOptions?.adminSecurityOptions?.passcodeStorage
+        ? 'firestore'
+        : 'file';
+
+    if (process.env.PHONE_PIN_STORE_PATH?.trim()) {
+      console.info('[phone-pin] PHONE_PIN_STORE_PATH ignoré après migration : Firestore est le stockage durable actif.');
+    }
+    if (process.env.APK_REGISTRY_PATH?.trim()) {
+      console.info('[apk-registry] APK_REGISTRY_PATH ignoré après migration : Firestore est le stockage durable actif.');
+    }
+
+    try {
+      const result = await ensurePublicPlatformConfig(candidateFirestore);
+      if (result === 'created') {
+        console.info('[platform-config] platformConfig/public créé depuis les paramètres Admin enregistrés.');
+      } else if (result === 'created_from_defaults') {
+        console.warn('[platform-config] platformConfig/public créé avec les tarifs intégrés ; enregistrez les tarifs personnalisés depuis la Console Admin.');
+      }
+      return result;
+    } catch (err) {
+      console.warn(
+        '[platform-config] Initialisation platformConfig/public ignorée :',
+        err instanceof Error ? err.message : String(err),
+      );
+      return 'skipped';
+    }
+  })();
+
   const firestoreAdapter =
     firebaseCfg && !customOptions?.disableFirestoreRest
       ? createFirestoreRestAdapter({
@@ -529,25 +792,31 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   // En production, les PIN et le registre APK sont stockés dans Firestore :
   // PHONE_PIN_STORE_PATH / APK_REGISTRY_PATH ne doivent jamais réintroduire un disque éphémère Cloud Run.
   const devPepper = 'boutika-dev-environment-pepper-key-minimum-32-bytes';
+  const dynamicPhonePinStore: MerchantPhonePinStore = {
+    async getCredential(phoneKey) {
+      await publicPlatformConfigReady;
+      return (firestorePhonePinStore ?? devFilePhonePinStore).getCredential(phoneKey);
+    },
+    async saveCredential(phoneKey, credential) {
+      await publicPlatformConfigReady;
+      return (firestorePhonePinStore ?? devFilePhonePinStore).saveCredential(phoneKey, credential);
+    },
+    async consumeAttempt(phoneKey, nowMs) {
+      await publicPlatformConfigReady;
+      return (firestorePhonePinStore ?? devFilePhonePinStore).consumeAttempt(phoneKey, nowMs);
+    },
+    async resetAttempt(phoneKey) {
+      await publicPlatformConfigReady;
+      return (firestorePhonePinStore ?? devFilePhonePinStore).resetAttempt(phoneKey);
+    },
+  };
   const merchantPhonePinStore =
     customOptions?.merchantPhonePinStore ??
-    (adminFirestore
-      ? createFirestoreMerchantPhonePinStore(adminFirestore)
-      : createFileMerchantPhonePinStore(path.resolve(import.meta.dirname, '.boutika-phone-pin-store.json')));
-  runtimeStorageModes.phonePin = adminFirestore ? 'firestore' : 'file';
-  runtimeStorageModes.adminSecurity = adminFirestore ? 'firestore' : 'file';
-  const merchantPinPepper = process.env.MERCHANT_PIN_PEPPER?.trim() || (!isProductionRuntime ? devPepper : '');
-  if (isProductionRuntime && !adminFirestore) {
-    throw new Error('Démarrage refusé : le stockage Téléphone + PIN doit être disponible dans Firestore en production.');
-  }
+    (candidateFirestore ? dynamicPhonePinStore : devFilePhonePinStore);
+
+  const merchantPinPepper = rawMerchantPinPepper || (!isProductionRuntime ? devPepper : '');
   if (isProductionRuntime && merchantPinPepper.length < 32) {
     throw new Error('Démarrage refusé : MERCHANT_PIN_PEPPER doit contenir au moins 32 caractères en production.');
-  }
-  if (process.env.PHONE_PIN_STORE_PATH?.trim() && adminFirestore) {
-    console.info('[phone-pin] PHONE_PIN_STORE_PATH ignoré : Firestore est le stockage durable actif.');
-  }
-  if (process.env.APK_REGISTRY_PATH?.trim() && adminFirestore) {
-    console.info('[apk-registry] APK_REGISTRY_PATH ignoré : Firestore est le stockage durable actif.');
   }
   const merchantPhonePinHandlers = createMerchantPhonePinHandlers({
     verifyIdToken,
@@ -579,6 +848,18 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
 
   let adminPlatformService: ReturnType<typeof createAdminPlatformService> | null = null;
 
+  const dynamicPasscodeStorage: AdminPasscodeStorage = {
+    isFirestoreActive: () => Boolean(firestorePasscodeStorage && adminFirestore),
+    async load() {
+      await publicPlatformConfigReady;
+      return (firestorePasscodeStorage ?? devFilePasscodeStorage).load();
+    },
+    async save(record) {
+      await publicPlatformConfigReady;
+      return (firestorePasscodeStorage ?? devFilePasscodeStorage).save(record);
+    },
+  };
+
   const adminSecurity = createAdminSecurityManager({
     verifyIdToken,
     iamCapabilities: {
@@ -591,12 +872,14 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
         'Le registre APK et le hash du Code Maître utilisent Firebase Admin Firestore avec le compte de service Cloud Run. Les autres opérations d’administration conservent leurs contrôles Firebase ID Token et règles Firestore.',
       ],
     },
+    isAdminFirestoreSdkEnabled: () => Boolean(adminFirestore),
     ownerEmail: process.env.ADMIN_OWNER_EMAIL,
     ownerUid: process.env.ADMIN_OWNER_UID,
     envPasscode: process.env.ADMIN_MASTER_PASSCODE,
     sessionSecret: process.env.ADMIN_SESSION_SECRET,
-    passcodeStorage: adminFirestore ? createFirestoreAdminPasscodeStorage(adminFirestore) : undefined,
-    stateFilePath: path.resolve(import.meta.dirname, '.boutika-admin-security.json'),
+    passcodeStorage:
+      candidateFirestore && !hasExplicitCustomPasscode ? dynamicPasscodeStorage : undefined,
+    stateFilePath: adminSecurityFilePath,
     getRuntimeDiagnostics: () => ({
       firebaseConfigLoaded: Boolean(loadFirebaseAppletConfig()),
       firebaseAdminInitialized: Boolean(getFirebaseAdminAuth()) || Boolean(customOptions?.verifyIdToken),
@@ -625,18 +908,44 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     firestoreAdapter,
   });
 
-  const registryOverrides = customOptions?.apkRegistryOptions ?? {};
-  const registryStorage =
+  const dynamicApkRegistryStorage: ApkRegistryStorage = {
+    async loadShop(boutiqueId) {
+      await publicPlatformConfigReady;
+      return (firestoreApkStorage ?? devFileApkStorage).loadShop(boutiqueId);
+    },
+    async listShops() {
+      await publicPlatformConfigReady;
+      return (firestoreApkStorage ?? devFileApkStorage).listShops();
+    },
+    async saveShop(shop, newAuditLogs) {
+      await publicPlatformConfigReady;
+      return (firestoreApkStorage ?? devFileApkStorage).saveShop(shop, newAuditLogs);
+    },
+    async listAuditLogs(limit) {
+      await publicPlatformConfigReady;
+      return (firestoreApkStorage ?? devFileApkStorage).listAuditLogs(limit);
+    },
+    async loadGlobalRemoteConfig() {
+      await publicPlatformConfigReady;
+      return firestoreApkStorage?.loadGlobalRemoteConfig?.() ?? null;
+    },
+    async loadBoutiqueRemoteOverride(boutiqueId) {
+      await publicPlatformConfigReady;
+      return firestoreApkStorage?.loadBoutiqueRemoteOverride?.(boutiqueId) ?? null;
+    },
+    async loadPublicPlatformConfig() {
+      await publicPlatformConfigReady;
+      return firestoreApkStorage?.loadPublicPlatformConfig?.() ?? null;
+    },
+  };
+
+  const registryStorage: ApkRegistryStorage | undefined =
     registryOverrides.storage ??
-    (!registryOverrides.stateFilePath && adminFirestore
-      ? createFirestoreApkRegistryStorage(adminFirestore)
-      : undefined);
-  runtimeStorageModes.apkRegistry = registryStorage ? 'firestore' : 'file';
-  if (isProductionRuntime && !registryStorage) {
-    throw new Error(
-      'Démarrage refusé : le registre APK doit utiliser Firestore en production. Vérifiez firebase-applet-config.json et les identifiants du compte de service.',
-    );
-  }
+    (!hasExplicitCustomRegistry && candidateFirestore ? dynamicApkRegistryStorage : undefined);
+  const devFileSecretForDynamicRegistry =
+    registryStorage && !isProductionRuntime && !apkRegistryTokenSecret && !adminSessionSecret && !registryOverrides.tokenSecret
+      ? readDevTokenSecretFromFile(apkRegistryFilePath) || 'boutika-dev-apk-registry-fallback-secret-32'
+      : undefined;
 
   const parsePaymentOpsFromDoc = (raw: unknown): PublicPaymentConfig | null => {
     if (!raw || typeof raw !== 'object') return null;
@@ -841,12 +1150,11 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       (async () => (await loadPublicPlatformSnapshot()).apkConfig),
     stateFilePath: registryStorage
       ? ''
-      : registryOverrides.stateFilePath?.trim() ||
-        process.env.APK_REGISTRY_PATH?.trim() ||
-        path.resolve(import.meta.dirname, '.boutika-apk-registry.json'),
+      : apkRegistryFilePath,
     tokenSecret:
       registryOverrides.tokenSecret ||
       apkRegistryTokenSecret ||
+      devFileSecretForDynamicRegistry ||
       undefined,
     authenticateOwnerSession: async (req, res) => {
       const ctx = await adminSecurity.authenticateOwnerSession(req, res);
