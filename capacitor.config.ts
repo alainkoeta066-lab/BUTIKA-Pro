@@ -25,7 +25,7 @@ const config: CapacitorConfig = {
     },
     FirebaseAuthentication: {
       skipNativeAuth: false,
-      providers: ['google.com', 'phone'],
+      providers: ['google.com'],
     },
   },
 };
