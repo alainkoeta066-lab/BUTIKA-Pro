@@ -878,7 +878,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     res.setHeader('Cache-Control', 'no-store');
     const authorization = req.headers.authorization;
     const tokenMatch = typeof authorization === 'string'
-      ? authorization.match(/^Bearer\\s+(.+)$/i)
+      ? authorization.match(/^Bearer\s+(.+)$/i)
       : null;
     const idToken = tokenMatch?.[1]?.trim() || '';
     if (!idToken) {
