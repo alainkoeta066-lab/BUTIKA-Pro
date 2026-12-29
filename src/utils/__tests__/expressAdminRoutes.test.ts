@@ -65,7 +65,7 @@ async function startTestExpressApp(opts?: {
 }) {
   const tokenMap: Record<
     string,
-    { uid: string; email: string; emailVerified: boolean; role?: string; platformOwner?: boolean }
+    { uid: string; email: string; emailVerified: boolean; role?: string; platformOwner?: boolean; signInProvider?: string; phoneNumber?: string; pinVerified?: boolean; phoneVerified?: boolean }
   > = {
     'owner-token': {
       uid: 'uid-owner-001',
@@ -94,6 +94,33 @@ async function startTestExpressApp(opts?: {
       email: 'alainkoeta066@gmail.com',
       emailVerified: true,
       role: 'employee',
+    },
+    'google-merchant-token': {
+      uid: 'uid-merchant-google-1',
+      email: 'shop.owner@gmail.com',
+      emailVerified: true,
+      signInProvider: 'google.com',
+    },
+    'google-unverified-token': {
+      uid: 'uid-merchant-google-2',
+      email: 'unverified@gmail.com',
+      emailVerified: false,
+      signInProvider: 'google.com',
+    },
+    'password-merchant-token': {
+      uid: 'uid-merchant-password-1',
+      email: 'password.owner@gmail.com',
+      emailVerified: true,
+      signInProvider: 'password',
+    },
+    'phone-merchant-token': {
+      uid: 'uid-merchant-phone-1',
+      email: '',
+      emailVerified: false,
+      phoneNumber: '+22670000000',
+      signInProvider: 'phone',
+      pinVerified: true,
+      phoneVerified: true,
     },
   };
 
@@ -149,6 +176,74 @@ describe('BOUTIKA-GESTION — Tests Express réels & Contrôle Admin (HTTP 200, 
     const jsonPost = (await resPost.json()) as Record<string, unknown>;
     expect(jsonPost.ok).toBe(false);
     expect(jsonPost.code).toBe('ADMIN_API_ROUTE_NOT_FOUND');
+  });
+
+  it('vérifie deux fois l’identité commerçant : jeton Firebase, fournisseur et UID exacts', async () => {
+    const { baseUrl } = await startTestExpressApp();
+
+    const noAuth = await fetch(`${baseUrl}/api/auth/verify-merchant`, { method: 'POST' });
+    expect(noAuth.status).toBe(401);
+    expect(((await noAuth.json()) as Record<string, unknown>).code).toBe('AUTH_REQUIRED');
+
+    const invalid = await fetch(`${baseUrl}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer unknown-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUid: 'uid-merchant-google-1' }),
+    });
+    expect(invalid.status).toBe(401);
+    expect(((await invalid.json()) as Record<string, unknown>).code).toBe('INVALID_FIREBASE_TOKEN');
+
+    const unverified = await fetch(`${baseUrl}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer google-unverified-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUid: 'uid-merchant-google-2' }),
+    });
+    expect(unverified.status).toBe(403);
+    expect(((await unverified.json()) as Record<string, unknown>).code).toBe('MERCHANT_IDENTITY_NOT_VERIFIED');
+
+    const wrongProvider = await fetch(`${baseUrl}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer merchant-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUid: 'uid-merchant-1' }),
+    });
+    expect(wrongProvider.status).toBe(403);
+
+    const uidMismatch = await fetch(`${baseUrl}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer google-merchant-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUid: 'uid-forged' }),
+    });
+    expect(uidMismatch.status).toBe(403);
+    expect(((await uidMismatch.json()) as Record<string, unknown>).code).toBe('IDENTITY_MISMATCH');
+
+    const validGoogle = await fetch(`${baseUrl}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer google-merchant-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUid: 'uid-merchant-google-1' }),
+    });
+    expect(validGoogle.status).toBe(200);
+    expect(validGoogle.headers.get('cache-control')).toBe('no-store');
+    expect(await validGoogle.json()).toMatchObject({
+      ok: true,
+      uid: 'uid-merchant-google-1',
+      email: 'shop.owner@gmail.com',
+      provider: 'google.com',
+      emailVerified: true,
+    });
+
+    const validPassword = await fetch(`${baseUrl}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer password-merchant-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUid: 'uid-merchant-password-1' }),
+    });
+    expect(validPassword.status).toBe(200);
+
+    const validPhone = await fetch(`${baseUrl}/api/auth/verify-merchant`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer phone-merchant-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUid: 'uid-merchant-phone-1' }),
+    });
+    expect(validPhone.status).toBe(200);
   });
 
   it('rejette explicitement une réponse HTML (HTTP 200 ou HTTP 404) et tout Content-Type non JSON côté client', async () => {
