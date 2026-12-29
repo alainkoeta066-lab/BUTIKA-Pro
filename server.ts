@@ -937,13 +937,15 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       verifiedUser.emailVerified === true &&
       typeof verifiedUser.email === 'string' &&
       verifiedUser.email.trim().length >= 3;
+    const hasVerifiedPhoneNumber =
+      typeof verifiedUser.phoneNumber === 'string' && verifiedUser.phoneNumber.length >= 7;
     const verifiedPhoneProvider =
-      (provider === 'phone' ||
-        (provider === 'custom' && verifiedUser.authMethod === 'phone_pin')) &&
-      typeof verifiedUser.phoneNumber === 'string' &&
-      verifiedUser.phoneNumber.length >= 7 &&
-      verifiedUser.pinVerified === true &&
-      verifiedUser.phoneVerified === true;
+      (provider === 'phone' && hasVerifiedPhoneNumber) ||
+      (provider === 'custom' &&
+        verifiedUser.authMethod === 'phone_pin' &&
+        hasVerifiedPhoneNumber &&
+        verifiedUser.pinVerified === true &&
+        verifiedUser.phoneVerified === true);
 
     if (!verifiedEmailProvider && !verifiedPhoneProvider) {
       res.status(403).json({
