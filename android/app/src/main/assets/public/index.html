@@ -87,6 +87,37 @@
             return this.split(String(search)).join(String(replacement));
           };
         }
+        if (typeof Array.prototype.at !== 'function') {
+          Array.prototype.at = function (index) {
+            var n = Math.trunc ? Math.trunc(Number(index)) : parseInt(index, 10);
+            if (!n || isNaN(n)) n = 0;
+            if (n < 0) n += this.length;
+            if (n < 0 || n >= this.length) return undefined;
+            return this[n];
+          };
+        }
+        if (typeof String.prototype.at !== 'function') {
+          String.prototype.at = function (index) {
+            var n = Math.trunc ? Math.trunc(Number(index)) : parseInt(index, 10);
+            if (!n || isNaN(n)) n = 0;
+            if (n < 0) n += this.length;
+            if (n < 0 || n >= this.length) return undefined;
+            return this.charAt(n);
+          };
+        }
+        if (typeof Promise === 'function' && typeof Promise.prototype.finally !== 'function') {
+          Promise.prototype.finally = function (callback) {
+            var P = this.constructor;
+            return this.then(
+              function (value) {
+                return P.resolve(callback()).then(function () { return value; });
+              },
+              function (reason) {
+                return P.resolve(callback()).then(function () { throw reason; });
+              }
+            );
+          };
+        }
 
         window.__BTK_APP_MOUNTED__ = false;
         window.__BTK_BOOT_ERRORS__ = [];
@@ -229,6 +260,135 @@
           return text.length === 0 && root.querySelectorAll('svg,img,canvas,input,button').length === 0;
         }
 
+        function isNonCriticalResourceError(ev) {
+          if (!ev || ev.message || !ev.target) return false;
+          var tag = String(ev.target.tagName || '').toUpperCase();
+          var url = String(ev.target.src || ev.target.href || '');
+          if (tag === 'IMG' || tag === 'VIDEO' || tag === 'AUDIO' || tag === 'SOURCE' || tag === 'TRACK' || tag === 'PICTURE') {
+            return true;
+          }
+          if (tag === 'LINK') {
+            var rel = String(ev.target.rel || '').toLowerCase();
+            if (rel.indexOf('icon') !== -1 || rel.indexOf('manifest') !== -1 || rel.indexOf('apple-touch') !== -1 || rel.indexOf('preconnect') !== -1 || rel.indexOf('dns-prefetch') !== -1) {
+              return true;
+            }
+            if (url.indexOf('fonts.googleapis.com') !== -1 || url.indexOf('fonts.gstatic.com') !== -1) {
+              return true;
+            }
+          }
+          if (url.indexOf('fonts.googleapis.com') !== -1 || url.indexOf('fonts.gstatic.com') !== -1) {
+            return true;
+          }
+          return false;
+        }
+
+        function isBenignBootRejection(rawText, reason) {
+          var lower = String(rawText || '').toLowerCase();
+          var name = reason && reason.name ? String(reason.name).toLowerCase() : '';
+          if (name === 'aborterror' || lower.indexOf('aborterror') !== -1 || lower.indexOf('the operation was aborted') !== -1) {
+            return true;
+          }
+          if (
+            lower.indexOf('serviceworker') !== -1 ||
+            lower.indexOf('service worker') !== -1 ||
+            lower.indexOf('sw-reminders') !== -1 ||
+            lower.indexOf('failed to update a serviceworker') !== -1 ||
+            lower.indexOf('failed to register a serviceworker') !== -1 ||
+            lower.indexOf('the client is offline') !== -1 ||
+            lower.indexOf('fonts.googleapis.com') !== -1 ||
+            lower.indexOf('fonts.gstatic.com') !== -1 ||
+            lower.indexOf('resizeobserver loop') !== -1
+          ) {
+            return true;
+          }
+          return false;
+        }
+
+        window.__BTK_RETRY_CLEAN_BOOT__ = function (btn) {
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Nettoyage du cache…';
+          }
+          var done = false;
+          function doReload() {
+            if (done) return;
+            done = true;
+            try {
+              var href = window.location && window.location.href ? String(window.location.href) : '';
+              if (href && typeof window.location.replace === 'function') {
+                var hashIdx = href.indexOf('#');
+                var base = hashIdx >= 0 ? href.slice(0, hashIdx) : href;
+                var hash = hashIdx >= 0 ? href.slice(hashIdx) : '';
+                base = base.replace(/([?&])_btk_r=\d+(&?)/g, function (_m, p1, p2) {
+                  return p2 ? p1 : '';
+                }).replace(/[?&]$/, '');
+                var sep = base.indexOf('?') >= 0 ? '&' : '?';
+                window.location.replace(base + sep + '_btk_r=' + Date.now() + hash);
+                return;
+              }
+            } catch (e) {}
+            try {
+              window.location.reload();
+            } catch (e2) {}
+          }
+          // Ne supprime jamais localStorage ni indexedDB (données commerçant préservées)
+          var pending = 0;
+          function tick() {
+            pending -= 1;
+            if (pending <= 0) doReload();
+          }
+          setTimeout(doReload, 2500);
+          try {
+            if (navigator && navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+              pending += 1;
+              navigator.serviceWorker.getRegistrations().then(function (regs) {
+                if (!regs || !regs.length) { tick(); return; }
+                var left = regs.length;
+                for (var i = 0; i < regs.length; i++) {
+                  try {
+                    regs[i].unregister().then(function () {
+                      left -= 1;
+                      if (left <= 0) tick();
+                    }, function () {
+                      left -= 1;
+                      if (left <= 0) tick();
+                    });
+                  } catch (eUnreg) {
+                    left -= 1;
+                    if (left <= 0) tick();
+                  }
+                }
+              }, tick);
+            }
+          } catch (eSw) {}
+          try {
+            if (window.caches && typeof window.caches.keys === 'function') {
+              pending += 1;
+              window.caches.keys().then(function (keys) {
+                if (!keys || !keys.length) { tick(); return; }
+                var leftC = keys.length;
+                for (var j = 0; j < keys.length; j++) {
+                  try {
+                    window.caches.delete(keys[j]).then(function () {
+                      leftC -= 1;
+                      if (leftC <= 0) tick();
+                    }, function () {
+                      leftC -= 1;
+                      if (leftC <= 0) tick();
+                    });
+                  } catch (eDel) {
+                    leftC -= 1;
+                    if (leftC <= 0) tick();
+                  }
+                }
+              }, tick);
+            }
+          } catch (eCache) {}
+          if (pending === 0) {
+            doReload();
+          }
+        };
+
         window.__BTK_SHOW_BOOT_ERROR__ = function (msg, stage) {
           var root = document.getElementById('root');
           if (!root) return;
@@ -260,7 +420,7 @@
                   escapeHtml(safeDetail) + '<br><span style="color:#5A6B7C;">Étape : ' + escapeHtml(safeStage) + ' · ' + escapeHtml(envInfo) + '</span>' +
                 '</div>' +
                 '<div style="display:flex;flex-direction:column;gap:8px;">' +
-                  '<button type="button" onclick="window.location.reload()" style="width:100%;min-height:44px;background:#071B3A;color:#FFFFFF;border:0;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;">Réessayer</button>' +
+                  '<button type="button" onclick="window.__BTK_RETRY_CLEAN_BOOT__(this)" style="width:100%;min-height:44px;background:#071B3A;color:#FFFFFF;border:0;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;">Réessayer</button>' +
                   '<button type="button" onclick="window.__BTK_COPY_BOOT_DIAG__(this)" style="width:100%;min-height:44px;background:#FFFFFF;color:#172B3A;border:1px solid #DCE4ED;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;">Copier le diagnostic</button>' +
                 '</div>' +
               '</div>' +
@@ -268,6 +428,7 @@
         };
 
         window.addEventListener('error', function (ev) {
+          var isNonCritical = isNonCriticalResourceError(ev);
           var text = '';
           if (ev && ev.message) {
             text = ev.message + (ev.filename ? ' (' + ev.filename.split('/').pop() + ':' + (ev.lineno || 0) + ')' : '');
@@ -276,6 +437,12 @@
           }
           if (text) {
             window.__BTK_BOOT_ERRORS__.push(sanitizeText(text));
+          }
+          if (isNonCritical) {
+            return;
+          }
+          if (text && String(text).toLowerCase().indexOf('resizeobserver loop') !== -1) {
+            return;
           }
           setTimeout(function () {
             var root = document.getElementById('root');
@@ -290,6 +457,9 @@
           var text = r && r.message ? r.message : String(r || '');
           if (text) {
             window.__BTK_BOOT_ERRORS__.push(sanitizeText(text));
+            if (isBenignBootRejection(text, r)) {
+              return;
+            }
             setTimeout(function () {
               var root = document.getElementById('root');
               if (!window.__BTK_APP_MOUNTED__ || isRootVisuallyEmpty(root)) {
@@ -313,15 +483,15 @@
               'watchdog'
             );
           }
-        }, 20000);
+        }, 28000);
       })();
     </script>
-    <script type="module" crossorigin src="/assets/index-CnQXPB9a.js"></script>
+    <script type="module" crossorigin src="/assets/index-CNCNvhCO.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-BLXQ4ufn.js">
     <link rel="modulepreload" crossorigin href="/assets/lucide-vendor-CgnyNwkH.js">
-    <link rel="modulepreload" crossorigin href="/assets/capacitor-vendor-C0kOI44F.js">
+    <link rel="modulepreload" crossorigin href="/assets/capacitor-vendor-BD8Rwdys.js">
     <link rel="modulepreload" crossorigin href="/assets/react-vendor-DFvHhcER.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-C07S-11s.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-chNGm7de.css">
   <link rel="manifest" href="/manifest.webmanifest"></head>
   <body class="bg-[#F4F7FA] text-[#172B3A] antialiased selection:bg-[#2864A5] selection:text-white">
     <div id="root">

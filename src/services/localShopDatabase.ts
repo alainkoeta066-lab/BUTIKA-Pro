@@ -258,13 +258,29 @@ export function createPersistentFallbackDriver(): LocalShopDbDriver {
   };
 }
 
+const IDB_OPEN_TIMEOUT_MS = 4000;
+
 function openIndexedDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      cb();
+    };
     try {
       if (typeof indexedDB === 'undefined' || indexedDB === null) {
-        reject(new Error('IndexedDB unavailable'));
+        finish(() => reject(new Error('IndexedDB unavailable')));
         return;
       }
+      timer = setTimeout(() => {
+        finish(() => reject(new Error('IndexedDB open timeout')));
+      }, IDB_OPEN_TIMEOUT_MS);
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
@@ -278,11 +294,20 @@ function openIndexedDb(): Promise<IDBDatabase> {
           db.createObjectStore('meta', { keyPath: 'key' });
         }
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error ?? new Error('Failed to open IndexedDB'));
-      req.onblocked = () => reject(new Error('IndexedDB open blocked'));
+      req.onsuccess = () => {
+        const db = req.result;
+        if (settled) {
+          try {
+            db.close();
+          } catch {}
+          return;
+        }
+        finish(() => resolve(db));
+      };
+      req.onerror = () => finish(() => reject(req.error ?? new Error('Failed to open IndexedDB')));
+      req.onblocked = () => finish(() => reject(new Error('IndexedDB open blocked')));
     } catch (err) {
-      reject(err);
+      finish(() => reject(err));
     }
   });
 }

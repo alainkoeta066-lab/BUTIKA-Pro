@@ -6,6 +6,7 @@ import {
   type BootDiagnosticPayload,
 } from '../utils/bootDiagnostics';
 import { isDynamicImportError } from '../utils/lazyWithRetry';
+import { buildCacheBustUrl, purgeRuntimeAssetCaches } from '../utils/startupRecovery';
 
 interface Props {
   children: React.ReactNode;
@@ -86,7 +87,19 @@ export class ErrorBoundary extends React.Component<Props, State> {
 
   private handleRetry = () => {
     if (this.state.isModuleLoadError && typeof window !== 'undefined') {
-      window.location.reload();
+      void purgeRuntimeAssetCaches({ unregisterServiceWorkers: true, timeoutMs: 2500 }).finally(
+        () => {
+          try {
+            if (typeof window.location?.replace === 'function' && window.location?.href) {
+              window.location.replace(buildCacheBustUrl(window.location.href));
+              return;
+            }
+          } catch {
+            // Repli reload simple
+          }
+          window.location.reload();
+        },
+      );
       return;
     }
     this.setState({
