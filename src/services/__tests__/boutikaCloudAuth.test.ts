@@ -44,17 +44,72 @@ describe('boutikaCloud — Google Auth commerçant actif', () => {
     resetGoogleAuthStateForTests();
   });
 
-  it('signInWithGoogleCloud ouvre le popup Google avec le hint et retourne l’utilisateur vérifié', async () => {
+  it('signInWithGoogleCloud exige la confirmation serveur du même UID, e-mail et fournisseur Google', async () => {
     const fakeUser = {
       uid: 'user-google-1',
       email: 'commercant@gmail.com',
       emailVerified: true,
       displayName: 'Commerçant Test',
+      getIdToken: vi.fn(async () => 'merchant-id-token'),
+      getIdTokenResult: vi.fn(async () => ({ token: 'merchant-id-token', signInProvider: 'google.com', claims: {} })),
     };
     authMocks.signInWithPopup.mockResolvedValueOnce({ user: fakeUser });
-    const user = await signInWithGoogleCloud('commercant@gmail.com');
-    expect(user).toEqual(fakeUser);
-    expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1);
+    const originalFetch = globalThis.fetch;
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({
+        ok: true,
+        uid: 'user-google-1',
+        email: 'commercant@gmail.com',
+        provider: 'google.com',
+        emailVerified: true,
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    ));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      const user = await signInWithGoogleCloud('commercant@gmail.com');
+      expect(user).toEqual(fakeUser);
+      expect(fakeUser.getIdTokenResult).toHaveBeenCalledWith(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/api/auth/verify-merchant'),
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer merchant-id-token',
+          },
+          body: JSON.stringify({ expectedUid: 'user-google-1' }),
+          cache: 'no-store',
+        }),
+      );
+      expect(authMocks.signInWithPopup).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('déconnecte le compte Google si la seconde vérification serveur échoue', async () => {
+    const fakeUser = {
+      uid: 'user-google-2',
+      email: 'refuse@gmail.com',
+      emailVerified: true,
+      getIdToken: vi.fn(async () => 'merchant-id-token'),
+      getIdTokenResult: vi.fn(async () => ({ token: 'merchant-id-token', signInProvider: 'google.com', claims: {} })),
+    };
+    authMocks.signInWithPopup.mockResolvedValueOnce({ user: fakeUser });
+    authMocks.signOut.mockResolvedValueOnce(undefined);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async () => new Response(
+      JSON.stringify({ ok: false, code: 'MERCHANT_IDENTITY_NOT_VERIFIED', error: 'Compte refusé par le serveur.' }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } },
+    )) as unknown as typeof fetch;
+    try {
+      await expect(signInWithGoogleCloud()).rejects.toThrow('Compte refusé par le serveur.');
+      expect(authMocks.signOut).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('signInWithGoogleCloud refuse un e-mail Google non vérifié et déconnecte', async () => {

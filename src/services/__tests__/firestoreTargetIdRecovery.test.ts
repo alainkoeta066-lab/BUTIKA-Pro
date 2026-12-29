@@ -51,6 +51,7 @@ vi.mock('firebase/firestore', () => ({
   deleteDoc: vi.fn(),
   doc: vi.fn((_db: unknown, col: string, id?: string) => ({ path: id ? `${col}/${id}` : col })),
   getDoc: vi.fn(),
+  getDocFromServer: vi.fn(),
   getDocs: vi.fn(),
   getDocsFromServer: vi.fn(),
   limit: vi.fn((n: number) => ({ limit: n })),

@@ -17,6 +17,7 @@ const onboardingMocks = vi.hoisted(() => {
   const queryMock = vi.fn((...args: unknown[]) => ({ args }));
   const whereMock = vi.fn((...args: unknown[]) => ({ where: args }));
   const getDocsFromServerMock = vi.fn();
+  const getDocFromServerMock = vi.fn();
   const getDocsMock = vi.fn();
   const setDocMock = vi.fn();
   const enableNetworkMock = vi.fn(() => Promise.resolve());
@@ -31,6 +32,7 @@ const onboardingMocks = vi.hoisted(() => {
     queryMock,
     whereMock,
     getDocsFromServerMock,
+    getDocFromServerMock,
     getDocsMock,
     setDocMock,
     enableNetworkMock,
@@ -61,6 +63,7 @@ vi.mock('firebase/firestore', () => ({
   doc: onboardingMocks.docMock,
   enableNetwork: onboardingMocks.enableNetworkMock,
   getDoc: vi.fn(),
+  getDocFromServer: onboardingMocks.getDocFromServerMock,
   getDocs: onboardingMocks.getDocsMock,
   getDocsFromServer: onboardingMocks.getDocsFromServerMock,
   limit: vi.fn(),
@@ -142,6 +145,26 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
     onboardingMocks.docMock.mockClear();
     onboardingMocks.getDocsFromServerMock.mockReset();
     onboardingMocks.getDocsFromServerMock.mockResolvedValue({ docs: [] });
+    onboardingMocks.getDocFromServerMock.mockImplementation(async (ref: { path?: string }) => {
+      const write = [...onboardingMocks.batchSetMock.mock.calls].reverse().find(
+        ([target]) => (target as { path?: string })?.path === ref.path,
+      );
+      const data = write?.[1];
+      return { exists: () => Boolean(data), data: () => data };
+    });
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes('/api/auth/verify-merchant')) {
+        return Promise.resolve(new Response(JSON.stringify({
+          ok: true,
+          uid: 'uidNewMerchant01',
+          email: 'nouveau.marchand@gmail.com',
+          provider: 'google.com',
+          emailVerified: true,
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      return originalFetch(input, init);
+    }));
     onboardingMocks.getDocsMock.mockReset();
     onboardingMocks.getDocsMock.mockResolvedValue({ docs: [] });
     onboardingMocks.setDocMock.mockReset();
@@ -220,6 +243,11 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
       displayName: 'Salif Ouédraogo',
       emailVerified: true,
       getIdToken: getIdTokenMock,
+      getIdTokenResult: vi.fn().mockResolvedValue({
+        token: 'fresh-firebase-jwt',
+        signInProvider: 'google.com',
+        claims: {},
+      }),
     } as unknown as User;
 
     // 1. Création essai gratuit ('decouverte') -> statut 'En attente de paiement' + ESSAI_EN_ATTENTE (5 écritures batch cohérentes)
