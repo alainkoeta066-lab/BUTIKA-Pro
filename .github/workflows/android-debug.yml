@@ -136,13 +136,6 @@ jobs:
             console.log("Configuration Firebase, Google Sign-In et AndroidManifest OK pour com.boutika.");
           '
 
-      - name: Régénérer le lockfile npm désynchronisé
-        shell: bash
-        run: |
-          # Le lockfile est réparé dans l'environnement CI uniquement.
-          # Ne pas pousser depuis un build : cela crée des courses entre exécutions.
-          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-
       - name: Installer les dépendances npm
         run: npm ci
 
