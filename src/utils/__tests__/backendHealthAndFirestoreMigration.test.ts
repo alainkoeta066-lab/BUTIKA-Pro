@@ -21,7 +21,7 @@ vi.mock('../../firebase', () => ({
   db: {},
 }));
 
-import { createBoutikaApiApp } from '../../../server';
+import { createBoutikaApiApp, resolveUseViteDevServer } from '../../../server';
 import { migrateLocalStoresToFirestore, probeFirestoreAdminAccess } from '../firestoreMigration';
 import { createMerchantPhoneKey } from '../merchantPhonePinServer';
 
@@ -649,5 +649,57 @@ describe('BOUTIKA-GESTION — Firestore Admin, Migration Idempotente & Santé Ba
       if (prevPepper === undefined) delete process.env.MERCHANT_PIN_PEPPER;
       else process.env.MERCHANT_PIN_PEPPER = prevPepper;
     }
+  });
+
+  it('resolveUseViteDevServer sert dist/ pour npm start (Cloud Run sans NODE_ENV=production) et garde Vite pour dev/tsx', () => {
+    expect(
+      resolveUseViteDevServer({
+        nodeEnv: '',
+        lifecycleEvent: 'start',
+        argv: ['/usr/local/bin/node', '/app/server.ts'],
+        execArgv: [],
+        distIndexExists: true,
+      }),
+    ).toBe(false);
+
+    expect(
+      resolveUseViteDevServer({
+        nodeEnv: 'production',
+        lifecycleEvent: 'start',
+        argv: ['/usr/local/bin/node', '/app/server.ts'],
+        execArgv: [],
+        distIndexExists: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      resolveUseViteDevServer({
+        nodeEnv: 'development',
+        lifecycleEvent: 'dev',
+        argv: ['/usr/local/bin/node', '/app/server.ts'],
+        execArgv: ['--import', 'file:///app/node_modules/tsx/dist/loader.mjs'],
+        distIndexExists: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      resolveUseViteDevServer({
+        nodeEnv: '',
+        lifecycleEvent: 'npx',
+        argv: ['/usr/local/bin/node', '/app/server.ts'],
+        execArgv: ['--import', 'file:///app/node_modules/tsx/dist/loader.mjs'],
+        distIndexExists: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      resolveUseViteDevServer({
+        nodeEnv: '',
+        lifecycleEvent: 'start',
+        argv: ['/usr/local/bin/node', '/app/server.ts'],
+        execArgv: [],
+        distIndexExists: false,
+      }),
+    ).toBe(true);
   });
 });

@@ -1777,6 +1777,34 @@ export function logApiRouteDiagnostics(
   return report;
 }
 
+export function resolveUseViteDevServer(options?: {
+  nodeEnv?: string;
+  lifecycleEvent?: string;
+  argv?: string[];
+  execArgv?: string[];
+  distIndexExists?: boolean;
+}): boolean {
+  const nodeEnv = options?.nodeEnv ?? process.env.NODE_ENV;
+  if (nodeEnv === 'production') {
+    return false;
+  }
+  const lifecycle = options?.lifecycleEvent ?? process.env.npm_lifecycle_event;
+  const argv = options?.argv ?? process.argv;
+  const execArgv = options?.execArgv ?? process.execArgv;
+  const isExplicitDevCli =
+    nodeEnv === 'development' ||
+    lifecycle === 'dev' ||
+    argv.some((arg) => arg.includes('tsx')) ||
+    execArgv.some((arg) => arg.includes('tsx'));
+  if (isExplicitDevCli) {
+    return true;
+  }
+  const distIndexExists =
+    options?.distIndexExists ??
+    fs.existsSync(path.resolve(import.meta.dirname, 'dist', 'index.html'));
+  return !distIndexExists;
+}
+
 export async function startServer(): Promise<void> {
   const runtime = createBoutikaApiApp();
   if (process.env.NODE_ENV === 'production') {
@@ -1792,7 +1820,9 @@ export async function startServer(): Promise<void> {
   // Diagnostic explicite des routes API actives AVANT tout fallback Vite / index.html
   logApiRouteDiagnostics(app, 'pre-fallback');
 
-  if (process.env.NODE_ENV !== 'production') {
+  const useViteDevServer = resolveUseViteDevServer();
+
+  if (useViteDevServer) {
     const rawViteApiBase = (process.env.VITE_API_BASE_URL || '').trim();
     if (rawViteApiBase && !/^https?:\/\/[^/\s]+/i.test(rawViteApiBase)) {
       console.warn(
