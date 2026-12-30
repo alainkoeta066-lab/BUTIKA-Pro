@@ -352,6 +352,7 @@ interface Props {
   ) => Promise<{ ok: boolean; error?: string }>;
   onActivateLifetimeLicenseWithCode?: (code: string) => Promise<{ ok: boolean; error?: string }>;
   onCheckRemoteActivation?: () => Promise<{ ok: boolean; error?: string }>;
+  onRefreshLicense?: () => Promise<void> | void;
   onChangeLocalAccountPin?: (params: {
     currentPin: string;
     newPin: string;
@@ -1669,6 +1670,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onRecordOrangeMoneyPayment={props.onRecordOrangeMoneyPayment}
                   onActivateLifetimeLicenseWithCode={props.onActivateLifetimeLicenseWithCode}
                   onCheckRemoteActivation={props.onCheckRemoteActivation}
+                  onRefreshLicense={props.onRefreshLicense}
                   onExportBackup={props.onExportBackup}
                 />
               )}

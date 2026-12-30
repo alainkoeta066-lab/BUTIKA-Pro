@@ -1435,6 +1435,7 @@ export const SubscriptionView: React.FC<{
   ) => Promise<{ ok: boolean; error?: string }>;
   onActivateLifetimeLicenseWithCode?: (code: string) => Promise<{ ok: boolean; error?: string }>;
   onCheckRemoteActivation?: () => Promise<{ ok: boolean; error?: string }>;
+  onRefreshLicense?: () => Promise<void> | void;
   onExportBackup?: () => void;
 }> = ({
   subscription,
@@ -1443,6 +1444,7 @@ export const SubscriptionView: React.FC<{
   onRecordOrangeMoneyPayment,
   onActivateLifetimeLicenseWithCode,
   onCheckRemoteActivation,
+  onRefreshLicense,
   onExportBackup,
 }) => {
   const [fallbackSnapshot, setFallbackSnapshot] = useState<InstallationLicenseSnapshot | null>(
@@ -1500,6 +1502,7 @@ export const SubscriptionView: React.FC<{
         (async () => ({ ok: false, error: 'Activation indisponible dans cette vue.' }))
       }
       onCheckRemoteActivation={onCheckRemoteActivation}
+      onRefreshLicense={onRefreshLicense}
       onExportBackup={onExportBackup}
     />
   );

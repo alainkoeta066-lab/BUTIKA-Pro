@@ -4,12 +4,15 @@ import {
 } from './lifetimeLicensePublicKey';
 
 export interface LifetimeActivationPayload {
-  v: 1;
+  v: 1 | 2;
   product: typeof LIFETIME_OFFER_PRODUCT_CODE;
   installId: string;
   issuedAt: string;
   nonce: string;
   shopHint?: string;
+  boutiqueId?: string;
+  requestId?: string;
+  requestCodeHash?: string;
 }
 
 export type ActivationCodeErrorCode =
@@ -18,6 +21,9 @@ export type ActivationCodeErrorCode =
   | 'TAMPERED_PAYLOAD'
   | 'WRONG_PRODUCT'
   | 'WRONG_INSTALLATION'
+  | 'WRONG_BOUTIQUE'
+  | 'WRONG_REQUEST'
+  | 'ALREADY_USED'
   | 'INVALID_SIGNATURE'
   | 'CRYPTO_UNAVAILABLE';
 
@@ -144,7 +150,7 @@ export function parseLifetimeActivationPayload(
   }
 
   const rec = payloadObj as Record<string, unknown>;
-  if (rec.v !== 1) {
+  if (rec.v !== 1 && rec.v !== 2) {
     return {
       ok: false,
       code: 'TAMPERED_PAYLOAD',
@@ -173,6 +179,23 @@ export function parseLifetimeActivationPayload(
     };
   }
 
+  if (rec.v === 2) {
+    if (
+      typeof rec.boutiqueId !== 'string' ||
+      !rec.boutiqueId.trim() ||
+      typeof rec.requestId !== 'string' ||
+      !rec.requestId.trim() ||
+      typeof rec.requestCodeHash !== 'string' ||
+      !/^[a-f0-9]{64}$/i.test(rec.requestCodeHash.trim())
+    ) {
+      return {
+        ok: false,
+        code: 'TAMPERED_PAYLOAD',
+        error: 'Informations de demande d’activation manquantes dans le code signé.',
+      };
+    }
+  }
+
   let signatureRaw: Uint8Array;
   try {
     signatureRaw = fromBase64Url(parts[2]);
@@ -199,7 +222,7 @@ export function parseLifetimeActivationPayload(
     signingInput: `${parts[0]}.${parts[1]}`,
     signatureBytes: p1363Sig,
     payload: {
-      v: 1,
+      v: rec.v,
       product: LIFETIME_OFFER_PRODUCT_CODE,
       installId: rec.installId.trim(),
       issuedAt: rec.issuedAt.trim(),
@@ -207,17 +230,33 @@ export function parseLifetimeActivationPayload(
       ...(typeof rec.shopHint === 'string' && rec.shopHint.trim()
         ? { shopHint: rec.shopHint.trim() }
         : {}),
+      ...(typeof rec.boutiqueId === 'string' && rec.boutiqueId.trim()
+        ? { boutiqueId: rec.boutiqueId.trim() }
+        : {}),
+      ...(typeof rec.requestId === 'string' && rec.requestId.trim()
+        ? { requestId: rec.requestId.trim() }
+        : {}),
+      ...(typeof rec.requestCodeHash === 'string' && rec.requestCodeHash.trim()
+        ? { requestCodeHash: rec.requestCodeHash.trim().toLowerCase() }
+        : {}),
     },
   };
 }
 
 /**
- * Vérifie hors ligne un code d'activation individuel avec la clé publique ECDSA P-256
- * et vérifie qu'il est strictement lié à l'identifiant d'installation courant.
+ * Vérifie hors ligne un code d'activation individuel avec la clé publique ECDSA P-256.
+ * Vérifie strictement :
+ *  - l'identifiant d'installation,
+ *  - l'offre licence à vie (PRO3000),
+ *  - pour les codes v2 liés à une preuve PDF chiffrée : l'identifiant de boutique,
+ *    l'identifiant de demande et l'empreinte SHA-256 du code unique de demande.
  */
 export async function verifyLifetimeActivationCode(params: {
   code: string;
   expectedInstallationId: string;
+  expectedBoutiqueId?: string;
+  expectedRequestId?: string | null;
+  expectedRequestCodeHash?: string | null;
   publicKeyJwkOverride?: JsonWebKey;
 }): Promise<VerifyActivationCodeResult> {
   const parsed = parseLifetimeActivationPayload(params.code);
@@ -231,6 +270,41 @@ export async function verifyLifetimeActivationCode(params: {
       code: 'WRONG_INSTALLATION',
       error: `Ce code appartient à une autre installation (${parsed.payload.installId}) et ne peut pas être utilisé sur cet appareil (${params.expectedInstallationId}).`,
     };
+  }
+
+  if (parsed.payload.v === 2) {
+    if (
+      params.expectedBoutiqueId &&
+      parsed.payload.boutiqueId !== params.expectedBoutiqueId.trim()
+    ) {
+      return {
+        ok: false,
+        code: 'WRONG_BOUTIQUE',
+        error:
+          'Ce code d’activation a été émis pour une autre boutique et ne peut pas être utilisé ici.',
+      };
+    }
+
+    if (!params.expectedRequestId || !params.expectedRequestCodeHash) {
+      return {
+        ok: false,
+        code: 'WRONG_REQUEST',
+        error:
+          'Aucune demande d’activation correspondante n’est enregistrée sur cet appareil. Veuillez d’abord générer et envoyer votre preuve de paiement chiffrée.',
+      };
+    }
+
+    if (
+      parsed.payload.requestId !== params.expectedRequestId.trim() ||
+      parsed.payload.requestCodeHash !== params.expectedRequestCodeHash.trim().toLowerCase()
+    ) {
+      return {
+        ok: false,
+        code: 'WRONG_REQUEST',
+        error:
+          'Ce code ne correspond pas à la demande d’activation générée sur cet appareil.',
+      };
+    }
   }
 
   if (

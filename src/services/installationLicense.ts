@@ -16,6 +16,14 @@ import {
   OFFICIAL_ORANGE_MONEY_CODE,
   TRIAL_DURATION_HOURS,
 } from '../utils/lifetimeLicensePublicKey';
+import {
+  buildEncryptedProofWrapperPdfBytes,
+  formatProofFileName,
+  generateActivationRequestId,
+  generateCryptographicRequestCode,
+  generateEncryptedActivationProofPdf,
+  type GeneratedEncryptedProofPdf,
+} from '../utils/paymentProofPdf';
 import { sha256HexSync } from '../utils/ownerSecurity';
 import { safeLoad, safeSave } from '../utils/safeStorage';
 import {
@@ -49,6 +57,8 @@ export interface InstallationPersistedState {
   clockRollbackDetected: boolean;
   lifetimeLicense: LifetimeLicenseRecord | null;
   pendingPaymentDeclaration: OrangeMoneyPaymentDeclaration | null;
+  consumedCodeHashes?: string[];
+  consumedNonces?: string[];
   updatedAt: string;
 }
 
@@ -233,6 +243,8 @@ export async function loadInstallationState(
     clockRollbackDetected: false,
     lifetimeLicense: null,
     pendingPaymentDeclaration: null,
+    consumedCodeHashes: [],
+    consumedNonces: [],
     updatedAt: new Date(nowMs).toISOString(),
   };
 
@@ -321,6 +333,10 @@ export async function recordLifetimePaymentDeclaration(
     reference: string;
     paymentMethod?: LifetimePaymentMethod;
     proofFileName?: string | null;
+    requestId?: string;
+    requestCodeHash?: string;
+    encryptedProofFileName?: string | null;
+    encryptedEnvelope?: string | null;
     nowMs?: number;
   },
   driver: LocalShopDbDriver = getLocalShopDbDriver(),
@@ -342,8 +358,17 @@ export async function recordLifetimePaymentDeclaration(
   const nowMs = params.nowMs ?? Date.now();
   const state = await loadInstallationState(driver);
   const prefix = method === 'MAX_IT' ? 'MX-PRO' : 'OM-PRO';
+  const requestId = params.requestId?.trim() || generateActivationRequestId(nowMs);
+  const requestCodeHash =
+    params.requestCodeHash?.trim().toLowerCase() ||
+    sha256HexSync(generateCryptographicRequestCode());
+
   const declaration: OrangeMoneyPaymentDeclaration = {
     declarationId: `${prefix}-${nowMs.toString(36).toUpperCase().slice(-6)}`,
+    requestId,
+    requestCodeHash,
+    encryptedProofFileName: params.encryptedProofFileName ?? null,
+    encryptedEnvelope: params.encryptedEnvelope ?? null,
     boutiqueId: params.boutiqueId,
     installationId: state.installationId,
     amountFCFA: LIFETIME_PRICE_FCFA,
@@ -367,6 +392,157 @@ export async function recordLifetimePaymentDeclaration(
   await saveInstallationState(nextState, driver);
 
   return { ok: true, declaration, state: nextState };
+}
+
+/**
+ * Crée une demande sécurisée d'activation avec un code unique aléatoire (128 bits)
+ * qui n'est JAMAIS stocké en clair ni affiché à l'écran du commerçant.
+ * Seules l'empreinte SHA-256 (requestCodeHash) et l'enveloppe PDF chiffrée (BTKENC1)
+ * réservée au propriétaire sont conservées localement.
+ */
+export async function createEncryptedPaymentProofRequest(
+  params: {
+    boutiqueId: string;
+    boutiqueName: string;
+    boutiqueCity: string;
+    boutiqueLocation?: string;
+    merchantName: string;
+    merchantPhone: string;
+    photoDataUrl?: string | null;
+    paymentMethod: LifetimePaymentMethod;
+    reference: string;
+    proofFileName?: string | null;
+    nowMs?: number;
+    ownerPublicKeyJwk?: JsonWebKey;
+    ownerWhatsAppNumber?: string;
+    forceNewRequest?: boolean;
+  },
+  driver: LocalShopDbDriver = getLocalShopDbDriver(),
+): Promise<
+  | {
+      ok: true;
+      proof: GeneratedEncryptedProofPdf;
+      declaration: OrangeMoneyPaymentDeclaration;
+      state: InstallationPersistedState;
+    }
+  | { ok: false; error: string }
+> {
+  const method: LifetimePaymentMethod =
+    params.paymentMethod === 'MAX_IT' ? 'MAX_IT' : 'ORANGE_MONEY';
+  const methodLabel = method === 'MAX_IT' ? 'Max it Burkina' : 'Orange Money';
+  const trimmedRef = String(params.reference || '').trim();
+  if (trimmedRef.length < 4) {
+    return {
+      ok: false,
+      error: `Veuillez saisir la référence de votre transaction ${methodLabel} (au moins 4 caractères).`,
+    };
+  }
+
+  const state = await loadInstallationState(driver);
+  const existing = state.pendingPaymentDeclaration;
+  const canReuseExisting =
+    !params.forceNewRequest &&
+    existing &&
+    existing.boutiqueId === params.boutiqueId &&
+    existing.installationId === state.installationId &&
+    (existing.paymentMethod ?? 'ORANGE_MONEY') === method &&
+    existing.transactionReference === trimmedRef &&
+    Boolean(existing.requestId) &&
+    Boolean(existing.requestCodeHash) &&
+    Boolean(existing.encryptedEnvelope);
+
+  if (canReuseExisting && existing && existing.requestId && existing.requestCodeHash && existing.encryptedEnvelope) {
+    const fileName = existing.encryptedProofFileName || formatProofFileName(existing.requestId);
+    const wrapperPdfBytes = buildEncryptedProofWrapperPdfBytes({
+      requestId: existing.requestId,
+      declaredAt: existing.declaredAt,
+      envelope: existing.encryptedEnvelope,
+    });
+    const whatsAppMessage = [
+      `Bonjour, j’ai terminé mon paiement de ${LIFETIME_PRICE_FCFA.toLocaleString('fr-FR')} F CFA pour la licence à vie BOUTIKA-Pro et j’attends votre validation.`,
+      `• Boutique : ${params.boutiqueName.trim() || 'Ma Boutique'}`,
+      `• N° de suivi : ${existing.requestId}`,
+      `• Moyen de paiement : ${methodLabel}`,
+      `• Référence de paiement : ${existing.transactionReference}`,
+      `Merci de vérifier mon paiement et de m’envoyer mon code d’activation.`,
+    ].join('\n');
+    const ownerNumber = (params.ownerWhatsAppNumber || '').replace(/[^\d]/g, '') || '22645023040';
+    const whatsAppUrl = `https://wa.me/${ownerNumber}?text=${encodeURIComponent(whatsAppMessage)}`;
+
+    return {
+      ok: true,
+      proof: {
+        fileName,
+        wrapperPdfBytes,
+        envelope: existing.encryptedEnvelope,
+        requestId: existing.requestId,
+        requestCodeHash: existing.requestCodeHash,
+        whatsAppMessage,
+        whatsAppUrl,
+        ownerWhatsAppNumber: ownerNumber,
+      },
+      declaration: existing,
+      state,
+    };
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  const declaredAt = new Date(nowMs).toISOString();
+  const requestId = generateActivationRequestId(nowMs);
+  // Code secret éphémère en mémoire uniquement : jamais affiché ni sauvegardé en clair !
+  const ephemeralSecretRequestCode = generateCryptographicRequestCode();
+
+  let proof: GeneratedEncryptedProofPdf;
+  try {
+    proof = await generateEncryptedActivationProofPdf({
+      requestId,
+      requestCode: ephemeralSecretRequestCode,
+      declaredAt,
+      paymentMethod: method,
+      transactionReference: trimmedRef,
+      merchantName: params.merchantName,
+      merchantPhone: params.merchantPhone,
+      boutiqueName: params.boutiqueName,
+      boutiqueCity: params.boutiqueCity,
+      boutiqueLocation: params.boutiqueLocation,
+      boutiqueId: params.boutiqueId,
+      installationId: state.installationId,
+      photoDataUrl: params.photoDataUrl,
+      ownerPublicKeyJwk: params.ownerPublicKeyJwk,
+      ownerWhatsAppNumber: params.ownerWhatsAppNumber,
+    });
+  } catch {
+    return {
+      ok: false,
+      error: 'Impossible de préparer votre confirmation de paiement pour le moment. Réessayez.',
+    };
+  }
+
+  const recorded = await recordLifetimePaymentDeclaration(
+    {
+      boutiqueId: params.boutiqueId,
+      reference: trimmedRef,
+      paymentMethod: method,
+      proofFileName: params.proofFileName,
+      requestId: proof.requestId,
+      requestCodeHash: proof.requestCodeHash,
+      encryptedProofFileName: proof.fileName,
+      encryptedEnvelope: proof.envelope,
+      nowMs,
+    },
+    driver,
+  );
+
+  if (!recorded.ok) {
+    return recorded;
+  }
+
+  return {
+    ok: true,
+    proof,
+    declaration: recorded.declaration,
+    state: recorded.state,
+  };
 }
 
 /**
@@ -408,9 +584,28 @@ export async function activateLifetimeLicenseWithCode(
   const state = await loadInstallationState(driver);
   const nowMs = params.nowMs ?? Date.now();
 
+  const normalizedCandidate = String(params.code || '').replace(/\s+/g, '').trim();
+  const candidateHash = normalizedCandidate ? sha256HexSync(normalizedCandidate) : '';
+  const consumedHashes = Array.isArray(state.consumedCodeHashes) ? state.consumedCodeHashes : [];
+  const consumedNonces = Array.isArray(state.consumedNonces) ? state.consumedNonces : [];
+
+  if (
+    candidateHash &&
+    (consumedHashes.includes(candidateHash) || state.lifetimeLicense?.codeHash === candidateHash)
+  ) {
+    return {
+      ok: false,
+      error:
+        'Ce code d’activation a déjà été utilisé sur cette installation et ne peut pas être réutilisé.',
+    };
+  }
+
   const verification = await verifyLifetimeActivationCode({
     code: params.code,
     expectedInstallationId: identity.installationId,
+    expectedBoutiqueId: params.boutiqueId,
+    expectedRequestId: state.pendingPaymentDeclaration?.requestId ?? null,
+    expectedRequestCodeHash: state.pendingPaymentDeclaration?.requestCodeHash ?? null,
     publicKeyJwkOverride: params.publicKeyJwkOverride,
   });
 
@@ -419,6 +614,19 @@ export async function activateLifetimeLicenseWithCode(
   }
 
   const codeHash = sha256HexSync(verification.normalizedCode);
+
+  if (
+    consumedHashes.includes(codeHash) ||
+    consumedNonces.includes(verification.payload.nonce) ||
+    state.lifetimeLicense?.codeHash === codeHash
+  ) {
+    return {
+      ok: false,
+      error:
+        'Ce code d’activation a déjà été utilisé sur cette installation et ne peut pas être réutilisé.',
+    };
+  }
+
   const integritySeal = computeLicenseIntegritySeal({
     installationSecret: identity.installationSecret,
     installationId: identity.installationId,
@@ -439,12 +647,18 @@ export async function activateLifetimeLicenseWithCode(
     issuedAt: verification.payload.issuedAt,
     activatedAt: new Date(nowMs).toISOString(),
     integritySeal,
+    ...(verification.payload.requestId ? { requestId: verification.payload.requestId } : {}),
+    ...(verification.payload.requestCodeHash
+      ? { requestCodeHash: verification.payload.requestCodeHash }
+      : {}),
   };
 
   const nextState: InstallationPersistedState = {
     ...state,
     lifetimeLicense: record,
     pendingPaymentDeclaration: null,
+    consumedCodeHashes: Array.from(new Set([...consumedHashes, codeHash])),
+    consumedNonces: Array.from(new Set([...consumedNonces, verification.payload.nonce])),
     maxSeenClockMs: Math.max(state.maxSeenClockMs, nowMs),
     updatedAt: new Date(nowMs).toISOString(),
   };
@@ -633,6 +847,9 @@ async function isLifetimeLicenseRecordAuthentic(params: {
   const cryptoCheck = await verifyLifetimeActivationCode({
     code: record.activationCode,
     expectedInstallationId: identity.installationId,
+    expectedBoutiqueId: expectedBoutiqueId ?? record.boutiqueId,
+    expectedRequestId: record.requestId ?? null,
+    expectedRequestCodeHash: record.requestCodeHash ?? null,
     publicKeyJwkOverride,
   });
   if (!cryptoCheck.ok) {

@@ -51,10 +51,16 @@ export interface LifetimeLicenseRecord {
   issuedAt: string;
   activatedAt: string;
   integritySeal: string;
+  requestId?: string;
+  requestCodeHash?: string;
 }
 
 export interface OrangeMoneyPaymentDeclaration {
   declarationId: string;
+  requestId?: string;
+  requestCodeHash?: string;
+  encryptedProofFileName?: string | null;
+  encryptedEnvelope?: string | null;
   boutiqueId: string;
   installationId: string;
   amountFCFA: number;

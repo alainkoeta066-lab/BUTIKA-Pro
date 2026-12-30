@@ -26,6 +26,7 @@ import type {
 } from '../../types/boutika';
 import {
   buildOwnerWhatsAppUrl,
+  getOfficialOwnerWhatsAppNumber,
   LIFETIME_OFFER_NAME,
   LIFETIME_PRICE_FCFA,
   OFFICIAL_MAXIT_QR_MERCHANT_ID,
@@ -36,6 +37,8 @@ import {
   OFFICIAL_OWNER_PHONE_DISPLAY,
   OFFICIAL_OWNER_PHONE_E164,
 } from '../../utils/lifetimeLicensePublicKey';
+import { createEncryptedPaymentProofRequest } from '../../services/installationLicense';
+import { shareEncryptedProofPdfForWhatsApp } from '../../utils/paymentProofPdf';
 import { formatSubscriptionDateTime } from '../../utils/trialLimits';
 import { StatusBadge } from './ui/TrustPrimitives';
 
@@ -50,6 +53,7 @@ export interface LifetimeActivationViewProps {
   ) => Promise<{ ok: boolean; error?: string }>;
   onActivateWithCode: (code: string) => Promise<{ ok: boolean; error?: string }>;
   onCheckRemoteActivation?: () => Promise<{ ok: boolean; error?: string }>;
+  onRefreshLicense?: () => Promise<void> | void;
   onExportBackup?: () => void;
 }
 
@@ -60,6 +64,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
   onRecordOrangeMoneyPayment,
   onActivateWithCode,
   onCheckRemoteActivation,
+  onRefreshLicense,
   onExportBackup,
 }) => {
   const pendingMethod: LifetimePaymentMethod =
@@ -94,6 +99,22 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
   const [remoteChecking, setRemoteChecking] = useState(false);
   const [codeFeedback, setCodeFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const [omProofBusy, setOmProofBusy] = useState(false);
+  const [omProofReady, setOmProofReady] = useState<{
+    fileName: string;
+    requestId: string;
+    whatsAppUrl: string;
+    message: string;
+  } | null>(null);
+
+  const [maxItProofBusy, setMaxItProofBusy] = useState(false);
+  const [maxItProofReady, setMaxItProofReady] = useState<{
+    fileName: string;
+    requestId: string;
+    whatsAppUrl: string;
+    message: string;
+  } | null>(null);
+
   const [copiedKey, setCopiedKey] = useState<'inst' | 'num' | 'ussd' | null>(null);
 
   const isLifetime = licenseSnapshot.status === 'lifetime_active';
@@ -102,15 +123,11 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
   const isTrialExpired = licenseSnapshot.status === 'trial_expired';
   const trialLowTime = isTrialActive && licenseSnapshot.remainingMs > 0 && licenseSnapshot.remainingMs <= 12 * 3600 * 1000;
 
+  const ownerWhatsAppNumber = getOfficialOwnerWhatsAppNumber();
   const shopLabel = boutique.name?.trim() || 'Ma Boutique';
-  const whatsappPaymentUrl = buildOwnerWhatsAppUrl(
-    `Bonjour, j’ai payé ${LIFETIME_PRICE_FCFA} F CFA par Orange Money pour ACTIVER MON ACCÈS À VIE BOUTIKA-Pro.\n• Boutique : ${shopLabel}\n• ID installation : ${licenseSnapshot.installationId}\n• Référence de paiement : ${omRef.trim() || '(à compléter)'}\nMerci de m’envoyer mon code d’activation individuel.`,
-  );
-  const whatsappMaxItPaymentUrl = buildOwnerWhatsAppUrl(
-    `Bonjour, j’ai payé ${LIFETIME_PRICE_FCFA} F CFA via Max it Burkina (QR code) pour ACTIVER MON ACCÈS À VIE BOUTIKA-Pro.\n• Boutique : ${shopLabel}\n• ID installation : ${licenseSnapshot.installationId}\n• Référence de paiement : ${maxItRef.trim() || '(à compléter)'}\nMerci de m’envoyer mon code d’activation individuel.`,
-  );
   const whatsappNewMerchantUrl = buildOwnerWhatsAppUrl(
     `Bonjour, je découvre BOUTIKA-Pro et je souhaite obtenir des informations / activer mon accès à vie (3 000 F CFA). Mon ID installation : ${licenseSnapshot.installationId}.`,
+    ownerWhatsAppNumber,
   );
 
   const copyValue = (key: 'inst' | 'num' | 'ussd', text: string) => {
@@ -167,6 +184,77 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const handlePrepareAndShareProof = async (method: LifetimePaymentMethod) => {
+    const isMaxIt = method === 'MAX_IT';
+    const refValue = (isMaxIt ? maxItRef : omRef).trim();
+    const attachedName = isMaxIt ? maxItProofName : proofName;
+    const setBusy = isMaxIt ? setMaxItProofBusy : setOmProofBusy;
+    const setFeedback = isMaxIt ? setMaxItFeedback : setOmFeedback;
+    const setReady = isMaxIt ? setMaxItProofReady : setOmProofReady;
+
+    if (refValue.length < 4) {
+      setFeedback({
+        ok: false,
+        text: `Veuillez d’abord saisir votre référence de paiement ${
+          isMaxIt ? 'Max it Burkina' : 'Orange Money'
+        } (au moins 4 caractères) avant d’envoyer votre confirmation de paiement.`,
+      });
+      return;
+    }
+
+    setFeedback(null);
+    setBusy(true);
+    try {
+      const created = await createEncryptedPaymentProofRequest({
+        boutiqueId: boutique.id,
+        boutiqueName: shopLabel,
+        boutiqueCity: boutique.city || '',
+        boutiqueLocation: boutique.address || '',
+        merchantName: boutique.ownerName || '',
+        merchantPhone: boutique.phone || '',
+        photoDataUrl: boutique.photoDataUrl ?? null,
+        paymentMethod: method,
+        reference: refValue,
+        proofFileName: attachedName,
+        ownerWhatsAppNumber,
+      });
+
+      if (!created.ok) {
+        setFeedback({ ok: false, text: created.error });
+        return;
+      }
+
+      if (onRefreshLicense) {
+        await onRefreshLicense();
+      }
+
+      const outcome = await shareEncryptedProofPdfForWhatsApp({
+        fileName: created.proof.fileName,
+        wrapperPdfBytes: created.proof.wrapperPdfBytes,
+        whatsAppMessage: created.proof.whatsAppMessage,
+        whatsAppUrl: created.proof.whatsAppUrl,
+      });
+
+      if (outcome.status === 'error') {
+        setFeedback({ ok: false, text: outcome.message });
+        return;
+      }
+
+      setReady({
+        fileName: created.proof.fileName,
+        requestId: created.proof.requestId,
+        whatsAppUrl: outcome.whatsAppUrl,
+        message: outcome.message,
+      });
+      setFeedback({
+        ok: true,
+        text: outcome.message,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleOmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (omSubmitting) return;
@@ -177,7 +265,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
       if (res.ok) {
         setOmFeedback({
           ok: true,
-          text: 'Votre déclaration Orange Money a été enregistrée localement (en attente de vérification). Ce paiement n’active PAS la licence automatiquement : envoyez votre référence au propriétaire sur WhatsApp pour recevoir votre code individuel.',
+          text: 'Votre paiement Orange Money est enregistré en attente de validation. Appuyez sur « ENVOYER MA PREUVE SUR WHATSAPP » pour signaler que vous avez terminé votre paiement.',
         });
       } else {
         setOmFeedback({ ok: false, text: res.error || 'Référence Orange Money invalide.' });
@@ -197,7 +285,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
       if (res.ok) {
         setMaxItFeedback({
           ok: true,
-          text: 'Votre déclaration Max it Burkina a été enregistrée localement (type MAX_IT, en attente de vérification). Ce paiement n’active PAS la licence automatiquement : envoyez votre référence au propriétaire sur WhatsApp pour recevoir votre code individuel.',
+          text: 'Votre paiement Max it Burkina est enregistré (type MAX_IT) en attente de validation. Appuyez sur « ENVOYER MA PREUVE SUR WHATSAPP » pour signaler que vous avez terminé votre paiement.',
         });
       } else {
         setMaxItFeedback({ ok: false, text: res.error || 'Référence Max it Burkina invalide.' });
@@ -470,6 +558,14 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                   : 'ORANGE_MONEY'}
               </strong>{' '}
               · Montant : {formatFCFA(licenseSnapshot.pendingPaymentDeclaration.amountFCFA)}
+              {licenseSnapshot.pendingPaymentDeclaration.requestId && (
+                <>
+                  {' '}· ID demande :{' '}
+                  <strong className="font-mono">
+                    {licenseSnapshot.pendingPaymentDeclaration.requestId}
+                  </strong>
+                </>
+              )}
             </p>
           </div>
           <button
@@ -695,16 +791,41 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                     {omSubmitting ? 'Enregistrement…' : "J'ai effectué mon paiement"}
                   </button>
 
-                  <a
-                    href={whatsappPaymentUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold text-xs uppercase tracking-wider shadow-sm transition-colors"
+                  <button
+                    type="button"
+                    disabled={omProofBusy || omRef.trim().length < 4}
+                    onClick={() => void handlePrepareAndShareProof('ORANGE_MONEY')}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold text-xs uppercase tracking-wider shadow-sm transition-colors disabled:opacity-50"
                   >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>Envoyer sur WhatsApp ({OFFICIAL_OWNER_PHONE_E164})</span>
-                  </a>
+                    <MessageCircle className="w-4 h-4" />
+                    <span>
+                      {omProofBusy ? 'Préparation de la note…' : 'ENVOYER MA PREUVE SUR WHATSAPP'}
+                    </span>
+                  </button>
                 </div>
+
+                {omProofReady && (
+                  <div className="rounded-xl border border-[#25D366]/40 bg-emerald-50/70 p-4 space-y-2 text-xs text-[#052E16]">
+                    <p className="font-bold">
+                      Note de paiement prête — en attente de votre confirmation d’envoi
+                    </p>
+                    <p className="text-[#064E3B]">
+                      Suivi <strong className="font-mono">{omProofReady.requestId}</strong> · Votre
+                      note indiquant que vous avez terminé votre paiement est prête. Ouvrez
+                      WhatsApp Business et confirmez manuellement l’envoi pour attendre votre
+                      validation.
+                    </p>
+                    <a
+                      href={omProofReady.whatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Ouvrir WhatsApp Business (+{ownerWhatsAppNumber})</span>
+                    </a>
+                  </div>
+                )}
 
                 {omFeedback && (
                   <div
@@ -875,16 +996,41 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                   >
                     {maxItSubmitting ? 'Enregistrement…' : "J'ai effectué mon paiement"}
                   </button>
-                  <a
-                    href={whatsappMaxItPaymentUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold text-xs uppercase tracking-wider shadow-sm transition-colors"
+                  <button
+                    type="button"
+                    disabled={maxItProofBusy || maxItRef.trim().length < 4}
+                    onClick={() => void handlePrepareAndShareProof('MAX_IT')}
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold text-xs uppercase tracking-wider shadow-sm transition-colors disabled:opacity-50"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    <span>Envoyer sur WhatsApp ({OFFICIAL_OWNER_PHONE_E164})</span>
-                  </a>
+                    <span>
+                      {maxItProofBusy ? 'Préparation de la note…' : 'ENVOYER MA PREUVE SUR WHATSAPP'}
+                    </span>
+                  </button>
                 </div>
+
+                {maxItProofReady && (
+                  <div className="rounded-xl border border-[#25D366]/40 bg-emerald-50/70 p-4 space-y-2 text-xs text-[#052E16]">
+                    <p className="font-bold">
+                      Note de paiement prête — en attente de votre confirmation d’envoi
+                    </p>
+                    <p className="text-[#064E3B]">
+                      Suivi <strong className="font-mono">{maxItProofReady.requestId}</strong> ·
+                      Votre note indiquant que vous avez terminé votre paiement est prête. Ouvrez
+                      WhatsApp Business et confirmez manuellement l’envoi pour attendre votre
+                      validation.
+                    </p>
+                    <a
+                      href={maxItProofReady.whatsAppUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Ouvrir WhatsApp Business (+{ownerWhatsAppNumber})</span>
+                    </a>
+                  </div>
+                )}
 
                 {maxItFeedback && (
                   <div

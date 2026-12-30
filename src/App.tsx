@@ -5804,6 +5804,9 @@ export default function App() {
             onRecordOrangeMoneyPayment={handleRecordOrangeMoneyPayment}
             onActivateLifetimeLicenseWithCode={handleActivateLifetimeLicenseWithCode}
             onCheckRemoteActivation={handleCheckRemoteActivation}
+            onRefreshLicense={async () => {
+              await refreshInstallationLicense();
+            }}
             onChangeLocalAccountPin={handleChangeLocalAccountPin}
             localAccountsSummary={localAccountsSummary}
             onSwitchLocalProfile={handleSwitchLocalProfile}
