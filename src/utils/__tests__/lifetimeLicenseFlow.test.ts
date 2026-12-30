@@ -167,7 +167,7 @@ describe('BOUTIKA-Pro — Essai 48h, accès à vie 3 000 F CFA et sécurité cry
     expect(OFFICIAL_ORANGE_MONEY_NUMBER).toBe('45023040');
     expect(OFFICIAL_ORANGE_MONEY_CODE).toBe('*144*10*45023040*3000#');
     expect(OFFICIAL_OWNER_PHONE_E164).toBe('+22645023040');
-    expect(OFFICIAL_MAXIT_QR_PATH).toBe('/assets/aistudio/image_3646f2ef.png');
+    expect(OFFICIAL_MAXIT_QR_PATH).toBe('/assets/payment/maxit-qr.png');
     expect(buildOwnerWhatsAppUrl('Bonjour')).toContain('https://wa.me/22645023040?text=Bonjour');
   });
 

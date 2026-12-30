@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - fix/build-maxit-asset
   schedule:
     # Compilation APK Debug de test chaque matin à 06h00 UTC (06h00 heure de Ouagadougou)
     - cron: '0 6 * * *'
