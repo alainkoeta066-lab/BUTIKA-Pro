@@ -18,7 +18,6 @@ function mustExist(relPath) {
   return true;
 }
 
-// 1. Ressources PWA & polices embarquées dans dist/
 const distRequired = [
   'dist/index.html',
   'dist/sw.js',
@@ -32,11 +31,8 @@ const distRequired = [
   'dist/fonts/dm-sans-normal.woff2',
   'dist/fonts/jetbrains-mono-normal.woff2',
 ];
-for (const rel of distRequired) {
-  mustExist(rel);
-}
+for (const rel of distRequired) mustExist(rel);
 
-// 2. Vérifier que les images .webp du catalogue sont bien générées dans dist/assets et précachées dans dist/sw.js
 const distAssetsDir = path.join(root, 'dist/assets');
 if (fs.existsSync(distAssetsDir)) {
   const assetFiles = fs.readdirSync(distAssetsDir);
@@ -48,24 +44,27 @@ if (fs.existsSync(distAssetsDir)) {
   if (fs.existsSync(swPath)) {
     const swText = fs.readFileSync(swPath, 'utf8');
     for (const img of webpFiles) {
-      if (!swText.includes(img)) {
-        errors.push(`Image ${img} absente du manifeste Workbox dist/sw.js`);
-      }
+      if (!swText.includes(img)) errors.push(`Image ${img} absente du manifeste Workbox dist/sw.js`);
     }
-    if (swText.includes('aistudio')) {
-      errors.push('Fichiers de travail aistudio détectés dans dist/sw.js');
+    if (swText.toLowerCase().includes('aistudio')) {
+      errors.push('Fichiers de travail AI Studio détectés dans le service worker.');
     }
   }
 } else {
   errors.push('Dossier dist/assets manquant après vite build');
 }
 
-// 3. Vérifier l'absence de fichiers résiduels public/assets/aistudio
-if (fs.existsSync(path.join(root, 'public/assets/aistudio'))) {
-  errors.push('public/assets/aistudio existe encore et polluerait dist/ / APK');
+// Contrôle les fichiers réellement copiés dans dist/, pas le dossier source public/.
+function findForbiddenOutput(dir, relative = '') {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const rel = path.posix.join(relative, entry.name);
+    if (/aistudio/i.test(rel)) errors.push(`Ressource de travail AI Studio copiée dans dist/: ${rel}`);
+    if (entry.isDirectory()) findForbiddenOutput(path.join(dir, entry.name), rel);
+  }
 }
+findForbiddenOutput(path.join(root, 'dist'));
 
-// 4. Vérifier les icônes Android, icône adaptive v24 et splash screens
 const mipmapDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'];
 for (const density of mipmapDensities) {
   mustExist(`android/app/src/main/res/mipmap-${density}/ic_launcher.png`);
@@ -86,34 +85,22 @@ const splashDrawables = [
   'drawable-land-xxhdpi/splash.png',
   'drawable-land-xxxhdpi/splash.png',
 ];
-for (const rel of splashDrawables) {
-  mustExist(`android/app/src/main/res/${rel}`);
-}
+for (const rel of splashDrawables) mustExist(`android/app/src/main/res/${rel}`);
 
 mustExist('android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml');
 mustExist('android/app/src/main/res/drawable/ic_launcher_background.xml');
 
-// 5. Vérifier AndroidManifest.xml (permissions & compatibilité)
 const manifestPath = path.join(root, 'android/app/src/main/AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   const manifest = fs.readFileSync(manifestPath, 'utf8');
-  if (!manifest.includes('ACCESS_NETWORK_STATE')) {
-    errors.push('Permission ACCESS_NETWORK_STATE manquante dans AndroidManifest.xml');
-  }
-  if (!manifest.includes('android:allowBackup="false"')) {
-    errors.push('android:allowBackup="false" attendu dans AndroidManifest.xml');
-  }
-  if (!manifest.includes('android:usesCleartextTraffic="false"')) {
-    errors.push('android:usesCleartextTraffic="false" attendu dans AndroidManifest.xml');
-  }
+  if (!manifest.includes('ACCESS_NETWORK_STATE')) errors.push('Permission ACCESS_NETWORK_STATE manquante dans AndroidManifest.xml');
+  if (!manifest.includes('android:allowBackup="false"')) errors.push('android:allowBackup="false" attendu dans AndroidManifest.xml');
+  if (!manifest.includes('android:usesCleartextTraffic="false"')) errors.push('android:usesCleartextTraffic="false" attendu dans AndroidManifest.xml');
 }
 
 if (errors.length > 0) {
   console.error('Échec de vérification des ressources BOUTIKA-GESTION :');
-  for (const err of errors) {
-    console.error(` - ${err}`);
-  }
+  for (const err of errors) console.error(` - ${err}`);
   process.exit(1);
 }
-
 console.log('Vérification des ressources PWA, polices, images .webp et Android réussie.');
