@@ -16,6 +16,7 @@ import type {
   BoutiqueProfile,
   DigestLogEntry,
   EncryptedShopBackupPreview,
+  LifetimeLicenseRecord,
   OwnerProfileRecord,
   StockMovement,
   SubscriptionPayment,
@@ -49,6 +50,8 @@ export interface FullEncryptedShopBundle {
   digestSettings: DailyDigestSettings;
   digestLogs: DigestLogEntry[];
   unsupportedQuestions: UnsupportedQuestionEntry[];
+  installationId?: string;
+  lifetimeLicense?: LifetimeLicenseRecord | null;
   accountMeta?: {
     phoneDisplay: string;
     phoneE164: string;
@@ -529,9 +532,58 @@ export function bundleToIsolatedShopRecord(params: {
   targetBoutiqueId?: string;
   targetAccountId?: string | null;
   shopLock?: ShopLockConfig;
+  targetInstallationId?: string;
+  currentInstallationLifetimeLicense?: LifetimeLicenseRecord | null;
 }): PersistedIsolatedShop {
   const targetId = params.targetBoutiqueId || params.bundle.boutique.id;
   const nowIso = new Date().toISOString();
+
+  const bundleHasLifetime =
+    Boolean(params.bundle.lifetimeLicense) || params.bundle.subscription.planId === 'lifetime';
+  const bundleInstallId =
+    params.bundle.lifetimeLicense?.installationId || params.bundle.installationId || null;
+  const targetInstallId = params.targetInstallationId || null;
+
+  const isForeignLifetimeCopy =
+    bundleHasLifetime &&
+    Boolean(targetInstallId) &&
+    (!bundleInstallId || bundleInstallId !== targetInstallId) &&
+    params.currentInstallationLifetimeLicense?.installationId !== targetInstallId;
+
+  const resolvedLifetimeLicense: LifetimeLicenseRecord | null = isForeignLifetimeCopy
+    ? null
+    : params.currentInstallationLifetimeLicense &&
+        (!targetInstallId ||
+          params.currentInstallationLifetimeLicense.installationId === targetInstallId)
+      ? params.currentInstallationLifetimeLicense
+      : params.bundle.lifetimeLicense ?? null;
+
+  const resolvedSubscription: SubscriptionRecord = isForeignLifetimeCopy
+    ? {
+        planId: 'decouverte',
+        status: 'Expiré',
+        startDate: params.bundle.subscription.startDate || nowIso,
+        expirationDate: nowIso,
+        autoRenew: false,
+      }
+    : resolvedLifetimeLicense
+      ? {
+          planId: 'lifetime',
+          status: 'Actif',
+          startDate: resolvedLifetimeLicense.activatedAt || nowIso,
+          expirationDate: '2099-12-31T23:59:59Z',
+          autoRenew: false,
+        }
+      : params.bundle.subscription;
+
+  const importedForeignLicense = isForeignLifetimeCopy
+    ? {
+        sourceInstallationId: bundleInstallId || 'AUTRE_APPAREIL',
+        detectedAt: nowIso,
+        reason: `Sauvegarde importée depuis une autre installation (${bundleInstallId || 'autre appareil'}). Vos données commerciales sont restaurées intégralement, mais l’accès à vie est strictement individuel : activez cette installation avec votre code personnel (ou demandez un transfert manuel au propriétaire).`,
+      }
+    : null;
+
   return {
     boutiqueId: targetId,
     accountId: params.targetAccountId ?? params.bundle.boutique.ownerAccountId ?? null,
@@ -542,7 +594,7 @@ export function bundleToIsolatedShopRecord(params: {
       ownerAccountId: params.targetAccountId ?? params.bundle.boutique.ownerAccountId,
       accountMode: 'local',
     },
-    subscription: params.bundle.subscription,
+    subscription: resolvedSubscription,
     subscriptionPayments: params.bundle.subscriptionPayments ?? [],
     ownerProfile: params.bundle.ownerProfile,
     products: params.bundle.products.map((p) => ({ ...p, boutiqueId: targetId })),
@@ -558,6 +610,8 @@ export function bundleToIsolatedShopRecord(params: {
     digestLogs: params.bundle.digestLogs ?? [],
     unsupportedQuestions: params.bundle.unsupportedQuestions ?? [],
     shopLock: params.shopLock ?? createDefaultShopLockConfig(),
+    lifetimeLicense: resolvedLifetimeLicense,
+    importedForeignLicense,
     lastBackupAt: params.bundle.exportedAt || nowIso,
     updatedAt: nowIso,
   };

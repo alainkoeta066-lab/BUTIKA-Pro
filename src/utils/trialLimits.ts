@@ -124,6 +124,10 @@ export function isTrialPlan(planId: PlanId): boolean {
   return planId === 'decouverte';
 }
 
+export function isLifetimePlan(planId: PlanId | string): boolean {
+  return planId === 'lifetime';
+}
+
 /**
  * Strictly caps the free trial expiration to 48 hours (2 * 24h) after `startDate`.
  * - If `startDate` includes a time component, caps at exact `startMs + 48h` (ISO UTC).
@@ -168,6 +172,9 @@ export function resolveEffectiveExpirationMs(params: {
   createdAtMs?: number | null;
 }): number | null {
   const { planId, startDate = '', expirationDate = '', createdAtMs } = params;
+  if (isLifetimePlan(planId)) {
+    return null;
+  }
   const isTrial = planId === 'decouverte';
 
   if (isTrial) {
@@ -202,6 +209,7 @@ export function isSubscriptionPeriodExpired(params: {
   createdAtMs?: number | null;
   nowMs?: number;
 }): boolean {
+  if (isLifetimePlan(params.planId)) return false;
   const nowMs = typeof params.nowMs === 'number' && Number.isFinite(params.nowMs)
     ? params.nowMs
     : Date.now();
@@ -223,6 +231,7 @@ export function resolveEffectiveSubscriptionStatus(params: {
   nowMs?: number;
 }): SubscriptionStatus {
   if (params.status !== 'Actif') return params.status;
+  if (isLifetimePlan(params.planId)) return 'Actif';
   return isSubscriptionPeriodExpired(params) ? 'Expiré' : 'Actif';
 }
 

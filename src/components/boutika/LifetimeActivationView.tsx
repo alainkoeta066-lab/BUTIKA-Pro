@@ -1,0 +1,796 @@
+import React, { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Award,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  ExternalLink,
+  KeyRound,
+  Lock,
+  MessageCircle,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+  Upload,
+} from 'lucide-react';
+import { formatFCFA } from '../../data/boutikaSeed';
+import type {
+  BoutiqueProfile,
+  InstallationLicenseSnapshot,
+  SubscriptionRecord,
+} from '../../types/boutika';
+import {
+  buildOwnerWhatsAppUrl,
+  LIFETIME_OFFER_NAME,
+  LIFETIME_PRICE_FCFA,
+  OFFICIAL_MAXIT_QR_MERCHANT_ID,
+  OFFICIAL_MAXIT_QR_PATH,
+  OFFICIAL_ORANGE_MONEY_CODE,
+  OFFICIAL_ORANGE_MONEY_DISPLAY,
+  OFFICIAL_ORANGE_MONEY_NUMBER,
+  OFFICIAL_OWNER_PHONE_DISPLAY,
+  OFFICIAL_OWNER_PHONE_E164,
+} from '../../utils/lifetimeLicensePublicKey';
+import { formatSubscriptionDateTime } from '../../utils/trialLimits';
+import { StatusBadge } from './ui/TrustPrimitives';
+
+export interface LifetimeActivationViewProps {
+  boutique: BoutiqueProfile;
+  subscription: SubscriptionRecord;
+  licenseSnapshot: InstallationLicenseSnapshot;
+  onRecordOrangeMoneyPayment: (
+    reference: string,
+    proofFileName?: string | null,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onActivateWithCode: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  onExportBackup?: () => void;
+}
+
+export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
+  boutique,
+  subscription,
+  licenseSnapshot,
+  onRecordOrangeMoneyPayment,
+  onActivateWithCode,
+  onExportBackup,
+}) => {
+  const [activeTab, setActiveTab] = useState<'orange' | 'maxit' | 'code'>('orange');
+  const [omRef, setOmRef] = useState(
+    licenseSnapshot.pendingPaymentDeclaration?.transactionReference ?? '',
+  );
+  const [proofName, setProofName] = useState<string | null>(null);
+  const [proofPreview, setProofPreview] = useState<string | null>(null);
+  const proofInputRef = useRef<HTMLInputElement | null>(null);
+  const [omSubmitting, setOmSubmitting] = useState(false);
+  const [omFeedback, setOmFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [activationCodeInput, setActivationCodeInput] = useState('');
+  const [codeSubmitting, setCodeSubmitting] = useState(false);
+  const [codeFeedback, setCodeFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [copiedKey, setCopiedKey] = useState<'inst' | 'num' | 'ussd' | null>(null);
+
+  const isLifetime = licenseSnapshot.status === 'lifetime_active';
+  const isCloneLocked = licenseSnapshot.status === 'clone_locked';
+  const isTrialActive = licenseSnapshot.status === 'trial_active';
+  const isTrialExpired = licenseSnapshot.status === 'trial_expired';
+  const trialLowTime = isTrialActive && licenseSnapshot.remainingMs > 0 && licenseSnapshot.remainingMs <= 12 * 3600 * 1000;
+
+  const shopLabel = boutique.name?.trim() || 'Ma Boutique';
+  const whatsappPaymentUrl = buildOwnerWhatsAppUrl(
+    `Bonjour, j’ai payé ${LIFETIME_PRICE_FCFA} F CFA pour ACTIVER MON ACCÈS À VIE BOUTIKA-Pro.\n• Boutique : ${shopLabel}\n• ID installation : ${licenseSnapshot.installationId}\n• Référence de paiement : ${omRef.trim() || '(à compléter)'}\nMerci de m’envoyer mon code d’activation individuel.`,
+  );
+  const whatsappNewMerchantUrl = buildOwnerWhatsAppUrl(
+    `Bonjour, je découvre BOUTIKA-Pro et je souhaite obtenir des informations / activer mon accès à vie (3 000 F CFA). Mon ID installation : ${licenseSnapshot.installationId}.`,
+  );
+
+  const copyValue = (key: 'inst' | 'num' | 'ussd', text: string) => {
+    try {
+      void navigator.clipboard?.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+    } catch {
+      // Clipboard indisponible sur WebView ancien
+    }
+  };
+
+  const handleProofFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setOmFeedback({
+        ok: false,
+        text: 'Le fichier joint est trop volumineux (max. 4 Mo).',
+      });
+      return;
+    }
+    setProofName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && file.type.startsWith('image/')) {
+        setProofPreview(reader.result);
+      } else {
+        setProofPreview(null);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleOmSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (omSubmitting) return;
+    setOmFeedback(null);
+    setOmSubmitting(true);
+    try {
+      const res = await onRecordOrangeMoneyPayment(omRef, proofName);
+      if (res.ok) {
+        setOmFeedback({
+          ok: true,
+          text: 'Votre déclaration de paiement a été enregistrée localement. Ce paiement n’active PAS la licence automatiquement : envoyez votre référence au propriétaire sur WhatsApp en 1 clic pour vérification et réception de votre code individuel.',
+        });
+      } else {
+        setOmFeedback({ ok: false, text: res.error || 'Référence invalide.' });
+      }
+    } finally {
+      setOmSubmitting(false);
+    }
+  };
+
+  const handleCodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (codeSubmitting) return;
+    setCodeFeedback(null);
+    setCodeSubmitting(true);
+    try {
+      const res = await onActivateWithCode(activationCodeInput);
+      if (res.ok) {
+        setCodeFeedback({
+          ok: true,
+          text: 'Félicitations ! Votre ACCÈS À VIE BOUTIKA-Pro est activé définitivement sur cette installation. Aucun abonnement mensuel ni renouvellement ne vous sera demandé.',
+        });
+        setActivationCodeInput('');
+      } else {
+        setCodeFeedback({
+          ok: false,
+          text: res.error || 'Code d’activation invalide ou non lié à cette installation.',
+        });
+      }
+    } finally {
+      setCodeSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6 max-w-5xl mx-auto pb-12">
+      {/* En-tête officiel : ACTIVER MON ACCÈS À VIE */}
+      <section className="rounded-2xl bg-[#090B10] text-white p-6 sm:p-8 shadow-xl border border-[#25476B] relative overflow-hidden">
+        <div className="absolute -top-16 -right-16 w-72 h-72 bg-[#1D5CA4]/25 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-16 -left-16 w-56 h-56 bg-[#D4AF37]/15 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-3.5 max-w-2xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/50 text-[#F3D97A] text-xs font-bold uppercase tracking-wider">
+              <Award className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>{LIFETIME_OFFER_NAME}</span>
+            </div>
+
+            <h1 className="text-2xl sm:text-3xl font-display font-extrabold tracking-tight text-white">
+              ACTIVER MON ACCÈS À VIE
+            </h1>
+
+            <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <span className="text-3xl sm:text-4xl font-display font-black text-[#D4AF37]">
+                {formatFCFA(LIFETIME_PRICE_FCFA)}
+              </span>
+              <span className="text-sm font-semibold text-white">
+                Paiement unique · Licence à vie
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-2 text-xs text-[#DCE8F5]">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>Aucun abonnement mensuel</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>Aucun renouvellement automatique</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#67E8A8]" />
+                <span>100 % autonome hors ligne</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-[#0F172A]/90 rounded-2xl p-5 border border-[#25476B] min-w-[270px] space-y-3 shrink-0">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-[#9DB4CA] font-medium">Statut licence</span>
+              <StatusBadge
+                tone={
+                  isLifetime
+                    ? 'success'
+                    : isCloneLocked || isTrialExpired
+                      ? 'danger'
+                      : 'warning'
+                }
+              >
+                {isLifetime
+                  ? 'Actif · À vie'
+                  : isCloneLocked
+                    ? 'Verrouillé (Copie)'
+                    : isTrialActive
+                      ? `Essai · ${licenseSnapshot.remainingLabel}`
+                      : 'Essai expiré'}
+              </StatusBadge>
+            </div>
+
+            <div className="space-y-1 text-[11px] text-[#C6DAEE]">
+              <div className="flex items-center justify-between gap-2">
+                <span>Début d’essai :</span>
+                <span className="font-mono text-white">
+                  {formatSubscriptionDateTime(
+                    licenseSnapshot.trialStartedAt ?? subscription.startDate,
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span>{isLifetime ? 'Activé le :' : 'Fin d’essai :'}</span>
+                <span className="font-mono text-white">
+                  {isLifetime
+                    ? formatSubscriptionDateTime(licenseSnapshot.lifetimeActivatedAt)
+                    : formatSubscriptionDateTime(
+                        licenseSnapshot.trialEndsAt ?? subscription.expirationDate,
+                      )}
+                </span>
+              </div>
+              {isTrialActive && (
+                <div className="flex items-center justify-between gap-2 pt-1 text-[#F3D97A]">
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    Temps restant :
+                  </span>
+                  <span className="font-mono font-bold">{licenseSnapshot.remainingLabel}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="pt-2 border-t border-white/10 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-[#9DB4CA]">
+                <span>ID d’installation</span>
+                <button
+                  type="button"
+                  onClick={() => copyValue('inst', licenseSnapshot.installationId)}
+                  className="text-[#D4AF37] hover:underline inline-flex items-center gap-1 font-semibold"
+                >
+                  {copiedKey === 'inst' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedKey === 'inst' ? 'Copié' : 'Copier'}</span>
+                </button>
+              </div>
+              <div className="bg-[#090B10] border border-[#25476B] rounded-lg px-2.5 py-1.5 font-mono text-xs text-white select-all truncate">
+                {licenseSnapshot.installationId}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Alertes d'état (données toujours conservées) */}
+      {isTrialExpired && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 sm:p-5 flex items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+          <div className="space-y-1 text-xs sm:text-sm text-amber-950">
+            <p className="font-bold">Votre essai gratuit de 48 heures est terminé</p>
+            <p className="text-amber-900">
+              Rassurez-vous : <strong>aucun produit, vente, dépense ou client n’a été supprimé</strong>. Vous pouvez toujours consulter vos données et exporter une sauvegarde. Activez votre accès à vie ({formatFCFA(LIFETIME_PRICE_FCFA)}) pour reprendre l’enregistrement de nouvelles opérations.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {trialLowTime && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex items-start gap-3">
+          <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+          <p className="text-xs sm:text-sm text-amber-950">
+            <strong>Bientôt la fin de votre essai :</strong> il vous reste{' '}
+            <strong>{licenseSnapshot.remainingLabel}</strong>. Pensez à régler les{' '}
+            {formatFCFA(LIFETIME_PRICE_FCFA)} par Orange Money ou Max it Burkina pour conserver l’accès continu sans perte de données.
+          </p>
+        </div>
+      )}
+
+      {isCloneLocked && (
+        <div className="rounded-xl border border-red-300 bg-red-50 p-4 sm:p-5 flex items-start gap-3">
+          <Lock className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+          <div className="space-y-1 text-xs sm:text-sm text-red-950">
+            <p className="font-bold">Licence non valide pour cette installation</p>
+            <p>{licenseSnapshot.lockReason}</p>
+            <p className="text-red-900">
+              Vos données commerciales restent intactes sur cet appareil. Contactez le propriétaire au{' '}
+              <strong>{OFFICIAL_OWNER_PHONE_DISPLAY}</strong> avec votre ID installation ({licenseSnapshot.installationId}) pour activer ou transférer légitimement votre licence.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {isLifetime && (
+        <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 sm:p-5 flex items-start gap-3">
+          <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+          <div className="space-y-1 text-xs sm:text-sm text-emerald-950">
+            <p className="font-bold">Licence Accès à Vie active et vérifiée hors ligne</p>
+            <p className="text-emerald-900">
+              Cette installation ({licenseSnapshot.installationId}) est définitivement activée. Conservez régulièrement une sauvegarde chiffrée (`.boutika`) pour protéger vos données en cas de changement de téléphone.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Bandeau WhatsApp 1 clic pour nouveaux commerçants */}
+      <div className="rounded-2xl bg-gradient-to-r from-[#090B10] to-[#1D5CA4] text-white p-5 border border-[#25476B] shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start sm:items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-[#D4AF37] flex items-center justify-center shrink-0">
+            <MessageCircle className="w-5 h-5" />
+          </div>
+          <div className="space-y-0.5">
+            <h2 className="text-sm sm:text-base font-display font-bold text-white">
+              Nouveau commerçant ou besoin d’un code d’activation ?
+            </h2>
+            <p className="text-xs text-[#DCE8F5]">
+              Contactez directement le propriétaire sur WhatsApp au{' '}
+              <strong className="text-[#F3D97A]">{OFFICIAL_OWNER_PHONE_E164}</strong> en 1 clic pour utiliser ou activer BOUTIKA-Pro.
+            </p>
+          </div>
+        </div>
+        <a
+          href={whatsappNewMerchantUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold text-xs shadow-md transition-colors shrink-0"
+        >
+          <MessageCircle className="w-4 h-4" />
+          <span>WhatsApp 1 clic</span>
+        </a>
+      </div>
+
+      {/* Déclaration en attente */}
+      {licenseSnapshot.pendingPaymentDeclaration && !isLifetime && (
+        <div className="rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-[#0B1F33] space-y-0.5">
+            <p className="font-bold">Paiement déclaré en attente de validation du propriétaire</p>
+            <p className="text-[#334155]">
+              Référence :{' '}
+              <strong className="font-mono">
+                {licenseSnapshot.pendingPaymentDeclaration.transactionReference}
+              </strong>{' '}
+              · Montant : {formatFCFA(licenseSnapshot.pendingPaymentDeclaration.amountFCFA)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('code')}
+            className="px-4 py-2 min-h-[40px] rounded-xl bg-[#090B10] text-[#F3D97A] text-xs font-bold hover:bg-[#17324D] transition-colors shrink-0"
+          >
+            J’ai reçu mon code
+          </button>
+        </div>
+      )}
+
+      {/* Onglets de paiement et d'activation */}
+      <div className="rounded-2xl bg-white border border-[#DCE4ED] shadow-sm overflow-hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-3 border-b border-[#DCE4ED] bg-[#F8FAFC]">
+          <button
+            type="button"
+            onClick={() => setActiveTab('orange')}
+            className={`py-4 px-4 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 border-b-2 transition-colors min-h-[52px] ${
+              activeTab === 'orange'
+                ? 'border-[#FF7900] text-[#C2410C] bg-white'
+                : 'border-transparent text-[#5A6B7C] hover:text-[#090B10]'
+            }`}
+          >
+            <Smartphone className="w-4 h-4 text-[#FF7900] shrink-0" />
+            <span>Option A · Orange Money</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('maxit')}
+            className={`py-4 px-4 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 border-b-2 transition-colors min-h-[52px] ${
+              activeTab === 'maxit'
+                ? 'border-[#1D5CA4] text-[#1D5CA4] bg-white'
+                : 'border-transparent text-[#5A6B7C] hover:text-[#090B10]'
+            }`}
+          >
+            <QrCode className="w-4 h-4 text-[#1D5CA4] shrink-0" />
+            <span>Option B · Max it Burkina</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('code')}
+            className={`py-4 px-4 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 border-b-2 transition-colors min-h-[52px] ${
+              activeTab === 'code'
+                ? 'border-[#D4AF37] text-[#8A6D14] bg-white'
+                : 'border-transparent text-[#5A6B7C] hover:text-[#090B10]'
+            }`}
+          >
+            <KeyRound className="w-4 h-4 text-[#D4AF37] shrink-0" />
+            <span>Activer mon code</span>
+          </button>
+        </div>
+
+        <div className="p-5 sm:p-8 space-y-6">
+          {/* OPTION A : ORANGE MONEY */}
+          {activeTab === 'orange' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                <div className="lg:col-span-7 space-y-4">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-50 border border-orange-200 text-[#C2410C] font-bold text-xs">
+                    <span>OPTION A — ORANGE MONEY</span>
+                  </div>
+                  <h2 className="text-xl font-display font-bold text-[#090B10]">
+                    Payer {formatFCFA(LIFETIME_PRICE_FCFA)} par Orange Money
+                  </h2>
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3">
+                      <p className="text-[#5A6B7C]">Service</p>
+                      <p className="font-bold text-[#090B10] mt-0.5">BOUTIKA-Pro</p>
+                    </div>
+                    <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3">
+                      <p className="text-[#5A6B7C]">Montant exact</p>
+                      <p className="font-bold text-[#090B10] mt-0.5">
+                        {formatFCFA(LIFETIME_PRICE_FCFA)} (unique)
+                      </p>
+                    </div>
+                  </div>
+
+                  <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-[#334155] leading-relaxed">
+                    <li>
+                      Composez le code USSD marchand{' '}
+                      <strong className="font-mono text-[#090B10]">{OFFICIAL_ORANGE_MONEY_CODE}</strong>{' '}
+                      ou ouvrez Orange Money.
+                    </li>
+                    <li>
+                      Vérifiez le numéro officiel du propriétaire :{' '}
+                      <strong className="font-mono text-[#C2410C]">{OFFICIAL_ORANGE_MONEY_NUMBER}</strong>{' '}
+                      ({OFFICIAL_OWNER_PHONE_DISPLAY}).
+                    </li>
+                    <li>
+                      Validez le paiement de <strong>{formatFCFA(LIFETIME_PRICE_FCFA)}</strong>.
+                    </li>
+                    <li>
+                      Notez la référence reçue par SMS, saisissez-la ci-dessous puis appuyez sur{' '}
+                      <strong>« J’ai effectué mon paiement »</strong>.
+                    </li>
+                  </ol>
+                </div>
+
+                <div className="lg:col-span-5 rounded-2xl border border-[#DCE4ED] bg-[#090B10] text-white p-5 space-y-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#F3D97A]">
+                    Numéro commercial officiel
+                  </p>
+                  <div className="rounded-xl bg-white/10 border border-white/15 p-3.5 flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] text-[#C6DAEE]">Orange Money / Compte marchand</p>
+                      <p className="font-mono text-lg font-bold text-white">
+                        {OFFICIAL_ORANGE_MONEY_NUMBER}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyValue('num', OFFICIAL_ORANGE_MONEY_NUMBER)}
+                      className="px-3 py-2 min-h-[40px] rounded-lg bg-[#D4AF37] text-[#090B10] text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      {copiedKey === 'num' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedKey === 'num' ? 'Copié' : 'Copier'}</span>
+                    </button>
+                  </div>
+
+                  <div className="rounded-xl bg-white/10 border border-white/15 p-3.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-[#C6DAEE]">Syntaxe USSD directe</p>
+                      <p className="font-mono text-sm font-bold text-[#F3D97A] truncate">
+                        {OFFICIAL_ORANGE_MONEY_CODE}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyValue('ussd', OFFICIAL_ORANGE_MONEY_CODE)}
+                      className="px-3 py-2 min-h-[40px] rounded-lg bg-[#1D5CA4] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      {copiedKey === 'ussd' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedKey === 'ussd' ? 'Copié' : 'Copier'}</span>
+                    </button>
+                  </div>
+
+                  <a
+                    href={`tel:${encodeURIComponent(OFFICIAL_ORANGE_MONEY_CODE)}`}
+                    className="w-full py-3 min-h-[44px] rounded-xl bg-[#FF7900] hover:bg-[#EA580C] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <Smartphone className="w-4 h-4" />
+                    <span>Composer {OFFICIAL_ORANGE_MONEY_CODE}</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Confirmation manuelle du paiement */}
+              <form
+                onSubmit={(e) => void handleOmSubmit(e)}
+                className="border-t border-[#DCE4ED] pt-6 space-y-4 max-w-2xl"
+              >
+                <div className="space-y-1">
+                  <h3 className="text-base font-display font-bold text-[#090B10]">
+                    Confirmation du paiement (vérification manuelle)
+                  </h3>
+                  <p className="text-xs text-[#5A6B7C]">
+                    Le paiement n’active jamais la licence automatiquement. Le propriétaire vérifie votre référence avant de vous délivrer votre code individuel.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="lifetime-om-ref"
+                    className="block text-xs font-semibold text-[#090B10] mb-1"
+                  >
+                    Référence de transaction *
+                  </label>
+                  <input
+                    id="lifetime-om-ref"
+                    type="text"
+                    required
+                    value={omRef}
+                    onChange={(e) => setOmRef(e.target.value)}
+                    placeholder="Ex. MP261230.1234.A56789"
+                    className="w-full px-4 py-3 min-h-[46px] rounded-xl border border-[#DCE4ED] text-sm font-mono text-[#090B10] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-[#090B10]">
+                    Preuve de paiement / capture SMS (facultatif)
+                  </label>
+                  <input
+                    ref={proofInputRef}
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={handleProofFileChange}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => proofInputRef.current?.click()}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] hover:bg-[#EFF5FB] text-xs font-semibold text-[#090B10]"
+                    >
+                      <Upload className="w-4 h-4 text-[#1D5CA4]" />
+                      <span>{proofName ? 'Changer la preuve' : 'Joindre une preuve'}</span>
+                    </button>
+                    {proofName && (
+                      <span className="text-xs text-[#334155] font-medium truncate max-w-[260px]">
+                        {proofName}
+                      </span>
+                    )}
+                  </div>
+                  {proofPreview && (
+                    <img
+                      src={proofPreview}
+                      alt="Aperçu de la preuve de paiement"
+                      className="max-h-40 rounded-xl border border-[#DCE4ED] object-contain bg-[#F8FAFC]"
+                    />
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                  <button
+                    type="submit"
+                    disabled={omSubmitting || omRef.trim().length < 4}
+                    className="px-6 py-3 min-h-[46px] rounded-xl bg-[#090B10] hover:bg-[#1D5CA4] text-[#F3D97A] font-bold text-xs uppercase tracking-wider shadow-sm transition-colors disabled:opacity-50"
+                  >
+                    {omSubmitting ? 'Enregistrement…' : "J'ai effectué mon paiement"}
+                  </button>
+
+                  <a
+                    href={whatsappPaymentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold text-xs uppercase tracking-wider shadow-sm transition-colors"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Envoyer sur WhatsApp ({OFFICIAL_OWNER_PHONE_E164})</span>
+                  </a>
+                </div>
+
+                {omFeedback && (
+                  <div
+                    role="status"
+                    className={`rounded-xl border p-4 text-xs leading-relaxed ${
+                      omFeedback.ok
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-red-50 border-red-200 text-red-900'
+                    }`}
+                  >
+                    {omFeedback.text}
+                  </div>
+                )}
+              </form>
+            </div>
+          )}
+
+          {/* OPTION B : MAX IT BURKINA (QR CODE ORIGINAL EXACT) */}
+          {activeTab === 'maxit' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <div className="lg:col-span-6 flex flex-col items-center justify-center bg-[#F8FAFC] border border-[#DCE4ED] rounded-2xl p-5 sm:p-6 space-y-4">
+                  <div className="bg-white p-3 rounded-2xl shadow-md border border-[#DCE4ED] w-full max-w-[340px]">
+                    <img
+                      src={OFFICIAL_MAXIT_QR_PATH}
+                      alt="QR Code officiel Max it Burkina Orange Money BOUTIKA-Pro"
+                      className="w-full h-auto max-h-[420px] object-contain rounded-xl select-none"
+                    />
+                  </div>
+
+                  {/* Phrase obligatoire sous le QR code */}
+                  <p className="text-xs sm:text-sm text-center text-[#090B10] font-medium max-w-sm leading-relaxed">
+                    « Ouvrez votre application Max it Burkina, scannez ce QR code et vérifiez le montant avant de confirmer votre paiement. »
+                  </p>
+
+                  {/* Numéro à saisir directement sous le QR code */}
+                  <div className="w-full max-w-sm rounded-xl bg-[#090B10] text-white p-4 border border-[#D4AF37]/40 space-y-2">
+                    <p className="text-[11px] uppercase tracking-wider font-bold text-[#F3D97A] text-center">
+                      Numéro Orange Money inscrit sous le QR code
+                    </p>
+                    <div className="flex items-center justify-between gap-2 bg-white/10 rounded-lg px-3 py-2">
+                      <span className="font-mono text-base font-bold text-white">
+                        {OFFICIAL_ORANGE_MONEY_NUMBER}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyValue('num', OFFICIAL_ORANGE_MONEY_NUMBER)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#D4AF37] text-[#090B10] text-xs font-bold inline-flex items-center gap-1"
+                      >
+                        {copiedKey === 'num' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedKey === 'num' ? 'Copié' : 'Copier'}</span>
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-[#C6DAEE] text-center font-mono">
+                      Code marchand : {OFFICIAL_MAXIT_QR_MERCHANT_ID} · USSD : {OFFICIAL_ORANGE_MONEY_DISPLAY}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-6 space-y-4">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EFF5FB] border border-[#C6DAEE] text-[#1D5CA4] font-bold text-xs">
+                    <span>OPTION B — MAX IT BURKINA</span>
+                  </div>
+                  <h2 className="text-xl font-display font-bold text-[#090B10]">
+                    Scannez le QR code officiel ({formatFCFA(LIFETIME_PRICE_FCFA)})
+                  </h2>
+                  <ol className="list-decimal list-inside space-y-2.5 text-xs sm:text-sm text-[#334155] leading-relaxed">
+                    <li>Ouvrez votre application <strong>Max it Burkina</strong>.</li>
+                    <li>Sélectionnez <strong>Scanner / Payer par QR code</strong>.</li>
+                    <li>Scannez le QR code original affiché ci-contre.</li>
+                    <li>
+                      Vérifiez que le montant est exactement de <strong>{formatFCFA(LIFETIME_PRICE_FCFA)}</strong> (paiement unique) avant de confirmer.
+                    </li>
+                    <li>
+                      Conservez la référence du paiement et envoyez-la au propriétaire sur WhatsApp (<strong>{OFFICIAL_OWNER_PHONE_E164}</strong>) avec votre ID installation pour recevoir votre code d’activation individuel.
+                    </li>
+                  </ol>
+
+                  <div className="pt-2 flex flex-col sm:flex-row gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('orange')}
+                      className="px-5 py-3 min-h-[44px] rounded-xl bg-[#090B10] text-white text-xs font-bold hover:bg-[#1D5CA4] transition-colors"
+                    >
+                      Déclarer ma référence de paiement
+                    </button>
+                    <a
+                      href={whatsappPaymentUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] text-xs font-bold transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Envoyer la preuve WhatsApp</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SAISIE DU CODE D'ACTIVATION INDIVIDUEL */}
+          {activeTab === 'code' && (
+            <div className="space-y-6 max-w-2xl mx-auto">
+              <div className="text-center space-y-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 border border-[#D4AF37]/50 text-[#8A6D14] font-bold text-xs">
+                  <KeyRound className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  <span>ACTIVATION HORS LIGNE SIGNÉE (ECDSA P-256)</span>
+                </div>
+                <h2 className="text-xl font-display font-bold text-[#090B10]">
+                  Saisir votre code individuel d’activation
+                </h2>
+                <p className="text-xs sm:text-sm text-[#5A6B7C] leading-relaxed">
+                  Après vérification de votre paiement de {formatFCFA(LIFETIME_PRICE_FCFA)}, le propriétaire vous remet un code unique lié à votre ID installation (
+                  <strong className="font-mono text-[#090B10]">{licenseSnapshot.installationId}</strong>
+                  ). La vérification fonctionne 100 % hors ligne.
+                </p>
+              </div>
+
+              <form onSubmit={(e) => void handleCodeSubmit(e)} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="lifetime-code-input"
+                    className="block text-xs font-semibold text-[#090B10] mb-1.5"
+                  >
+                    Code d’activation (commence par BTK1.)
+                  </label>
+                  <textarea
+                    id="lifetime-code-input"
+                    value={activationCodeInput}
+                    onChange={(e) => setActivationCodeInput(e.target.value)}
+                    placeholder="BTK1.eyJ2IjoxLCJwcm9kdWN0IjoiUFJPMzAwMCIs... .signature"
+                    rows={4}
+                    required
+                    className="w-full rounded-xl border border-[#DCE4ED] p-3.5 text-xs font-mono text-[#090B10] bg-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#D4AF37] resize-none"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={codeSubmitting || !activationCodeInput.trim()}
+                  className="w-full py-3.5 min-h-[48px] rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#B89425] hover:from-[#C7A12E] hover:to-[#A6831E] text-[#090B10] font-display font-extrabold text-xs sm:text-sm uppercase tracking-wider shadow-md transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>
+                    {codeSubmitting
+                      ? 'Vérification cryptographique…'
+                      : 'Valider et activer mon accès à vie'}
+                  </span>
+                </button>
+
+                {codeFeedback && (
+                  <div
+                    role="status"
+                    className={`rounded-xl border p-4 text-xs sm:text-sm leading-relaxed ${
+                      codeFeedback.ok
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-red-50 border-red-200 text-red-900'
+                    }`}
+                  >
+                    {codeFeedback.text}
+                  </div>
+                )}
+              </form>
+
+              <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-4 space-y-2 text-xs text-[#334155]">
+                <p className="font-bold text-[#090B10] flex items-center gap-1.5">
+                  <RefreshCw className="w-4 h-4 text-[#1D5CA4]" />
+                  <span>Changement de téléphone ou réinstallation ?</span>
+                </p>
+                <p className="leading-relaxed">
+                  Pour protéger votre licence contre le partage non autorisé, chaque code est lié à une installation unique. Si vous changez légitimement de téléphone, exportez votre sauvegarde chiffrée (`.boutika`), installez BOUTIKA-Pro sur le nouvel appareil, puis contactez le propriétaire au{' '}
+                  <strong>{OFFICIAL_OWNER_PHONE_E164}</strong> avec votre ancien reçu et votre nouvel ID installation pour obtenir un code de transfert.
+                </p>
+                {onExportBackup && (
+                  <button
+                    type="button"
+                    onClick={onExportBackup}
+                    className="inline-flex items-center gap-1.5 text-[#1D5CA4] font-semibold hover:underline pt-1"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Exporter une sauvegarde de ma boutique maintenant</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

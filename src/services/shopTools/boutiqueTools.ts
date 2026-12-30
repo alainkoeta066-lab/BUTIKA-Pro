@@ -113,7 +113,7 @@ function makeBoutiqueOverviewTool(): ShopTool<Record<string, never>> {
       const fin = calculateBoutiqueFinancials(validSales, products, expenses);
 
       const lines = [
-        `• Abonnement : ${snap.plan.name} — ${snap.subscription.status} (exp. ${snap.subscription.expirationDate})`,
+        `• Abonnement : ${(snap.plan || { name: 'Essai / À vie' }).name} — ${snap.subscription.status} (exp. ${snap.subscription.expirationDate})`,
         `• Produits : ${products.length} référence(s) (${outCount} fini(s), ${lowCount} stock bas)`,
         `• Ventes validées : ${validSales.length} (${formatFCFA(fin.totalRevenue)})`,
         `• Commandes en cours : ${pendingOrders} sur ${orders.length}`,

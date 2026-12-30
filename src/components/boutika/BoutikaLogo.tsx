@@ -8,21 +8,21 @@ export const BoutikaLogo: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
       <span
         className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border"
         style={{
-          backgroundColor: dark ? '#132E4A' : '#0B1F33',
-          borderColor: dark ? 'rgba(196, 154, 58, 0.45)' : '#0B1F33',
+          backgroundColor: '#090B10',
+          borderColor: 'rgba(212, 175, 55, 0.55)',
         }}
       >
         <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" aria-hidden="true">
           <path d="M4 7.5L12 3.5L20 7.5V16.5L12 20.5L4 16.5V7.5Z" stroke="#FFFFFF" strokeWidth="1.9" />
-          <circle cx="12" cy="12" r="2.7" fill="#C49A3A" />
+          <circle cx="12" cy="12" r="2.7" fill="#D4AF37" />
         </svg>
       </span>
       <span
         className="font-display font-bold tracking-tight text-base"
-        style={{ color: dark ? '#FFFFFF' : '#0B1F33' }}
+        style={{ color: dark ? '#FFFFFF' : '#090B10' }}
       >
         BOUTIKA
-        <span style={{ color: dark ? '#DFBE6D' : '#1D5CA4' }}> AI</span>
+        <span style={{ color: dark ? '#E5C158' : '#1D5CA4' }}>-Pro</span>
       </span>
     </span>
   );
@@ -30,18 +30,29 @@ export const BoutikaLogo: React.FC<{ dark?: boolean }> = ({ dark = false }) => {
 
 export const BoutiqueEmblem: React.FC<{
   preset: BoutiqueProfile['logoPreset'];
+  photoDataUrl?: string | null;
   size?: 'sm' | 'md' | 'lg';
-}> = ({ preset, size = 'md' }) => {
+}> = ({ preset, photoDataUrl, size = 'md' }) => {
   const dims =
     size === 'sm' ? 'w-8 h-8 rounded-lg' : size === 'lg' ? 'w-12 h-12 rounded-xl' : 'w-10 h-10 rounded-lg';
 
+  if (photoDataUrl) {
+    return (
+      <img
+        src={photoDataUrl}
+        alt="Photo boutique"
+        className={`${dims} object-cover shrink-0 border border-[#D4AF37]`}
+      />
+    );
+  }
+
   const palette: Record<BoutiqueProfile['logoPreset'], { bg: string; fg: string; border: string }> = {
-    'gold-loom': { bg: '#0B1F33', fg: '#DFBE6D', border: '#B98E2F' },
+    'gold-loom': { bg: '#090B10', fg: '#E5C158', border: '#D4AF37' },
     'electric-arch': { bg: '#1D5CA4', fg: '#FFFFFF', border: '#3574BD' },
-    'emerald-crown': { bg: '#16794B', fg: '#FFFFFF', border: '#279361' },
-    'midnight-seal': { bg: '#132E4A', fg: '#FFFFFF', border: '#274E78' },
+    'emerald-crown': { bg: '#0F131B', fg: '#D4AF37', border: '#1D5CA4' },
+    'midnight-seal': { bg: '#090B10', fg: '#FFFFFF', border: '#1D5CA4' },
   };
-  const colors = palette[preset];
+  const colors = palette[preset] ?? palette['midnight-seal'];
 
   return (
     <span

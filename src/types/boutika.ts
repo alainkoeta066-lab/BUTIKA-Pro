@@ -1,7 +1,7 @@
 import type { BilanReport } from '../utils/bilan';
 import type { DailyActionsReport } from '../utils/boutiqueKnowledge';
 
-export type PlanId = 'decouverte' | 'standard' | 'premium' | 'business' | (string & {});
+export type PlanId = 'decouverte' | 'lifetime' | 'standard' | 'premium' | 'business' | (string & {});
 
 export type SubscriptionStatus =
   | 'En attente de paiement'
@@ -35,11 +35,58 @@ export type MerchantSection =
 
 export type AppSurface = 'public' | 'auth' | 'onboarding' | 'merchant' | 'admin';
 
+export interface LifetimeLicenseRecord {
+  version: 1;
+  productCode: 'PRO3000';
+  offerName: string;
+  priceFCFA: number;
+  installationId: string;
+  boutiqueId: string;
+  activationCode: string;
+  codeHash: string;
+  nonce: string;
+  issuedAt: string;
+  activatedAt: string;
+  integritySeal: string;
+}
+
+export interface OrangeMoneyPaymentDeclaration {
+  declarationId: string;
+  boutiqueId: string;
+  installationId: string;
+  amountFCFA: number;
+  orangeMoneyCode: string;
+  transactionReference: string;
+  declaredAt: string;
+  status: 'EN_ATTENTE_VALIDATION_PROPRIETAIRE';
+}
+
+export type InstallationLicenseStatus =
+  | 'trial_active'
+  | 'trial_expired'
+  | 'lifetime_active'
+  | 'clone_locked';
+
+export interface InstallationLicenseSnapshot {
+  status: InstallationLicenseStatus;
+  isUnlocked: boolean;
+  installationId: string;
+  trialStartedAt: string | null;
+  trialEndsAt: string | null;
+  remainingMs: number;
+  remainingLabel: string;
+  lifetimeActivatedAt: string | null;
+  pendingPaymentDeclaration: OrangeMoneyPaymentDeclaration | null;
+  lockReason: string | null;
+  clockRollbackDetected: boolean;
+}
+
 export interface SubscriptionPlan {
   id: PlanId;
   name: string;
   priceFCFA: number;
   durationDays: number;
+  isLifetime?: boolean;
   tagline: string;
   dashboardAccess: boolean;
   maxBoutiques: number;
@@ -267,6 +314,7 @@ export interface BoutiqueProfile {
   subdomainSlug: string;
   name: string;
   logoPreset: 'emerald-crown' | 'electric-arch' | 'gold-loom' | 'midnight-seal';
+  photoDataUrl?: string | null;
   ownerName: string;
   phone: string;
   city: string;

@@ -68,7 +68,7 @@ export interface HttpResponseLike {
 }
 
 export interface AssistantHandlerDependencies {
-  verifyIdToken: (token: string) => Promise<VerifiedFirebaseUser>;
+  verifyIdToken?: (token: string) => Promise<VerifiedFirebaseUser>;
   checkSubscription?: (params: {
     uid: string;
     email?: string;
@@ -91,6 +91,161 @@ export interface AssistantHandlerDependencies {
     model: string;
     usage?: TokenUsageSummary;
   }) => void;
+}
+
+export function createAssistantPostHandler(deps: {
+  verifyIdToken?: (token: string) => Promise<VerifiedFirebaseUser>;
+  rateLimiter: UidRateLimiter;
+  isAiConfigured: () => boolean;
+  generateReply: AssistantHandlerDependencies['generateReply'];
+  maxBodyBytes?: number;
+  onUsageLogged?: AssistantHandlerDependencies['onUsageLogged'];
+  checkSubscription?: (params: {
+    boutiqueId: string;
+    subscription: ShopSnapshot['subscription'];
+    installationId?: string;
+  }) => Promise<SubscriptionCheckResult> | SubscriptionCheckResult;
+}) {
+  const maxBodyBytes = deps.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+
+  return async (req: HttpRequestLike, res: HttpResponseLike): Promise<void> => {
+    let serializedSize = 0;
+    try {
+      serializedSize = Buffer.byteLength(JSON.stringify(req.body ?? {}), 'utf8');
+    } catch {
+      res.status(400).json({ ok: false, error: 'Corps de requête JSON invalide.' });
+      return;
+    }
+
+    if (serializedSize > maxBodyBytes) {
+      res.status(413).json({
+        ok: false,
+        code: 'PAYLOAD_TOO_LARGE',
+        error: 'Requête trop volumineuse pour l’assistant IA en ligne.',
+      });
+      return;
+    }
+
+    const validated = validateAssistantPayload(req.body);
+    if (validated.ok === false) {
+      res.status(400).json({ ok: false, error: validated.error });
+      return;
+    }
+
+    const { query, snapshot, history } = validated.value;
+    const rawInstallHeader =
+      req.headers['x-boutika-installation-id'] ?? req.headers['X-Boutika-Installation-Id'];
+    const installationId = Array.isArray(rawInstallHeader)
+      ? rawInstallHeader[0]?.trim()
+      : typeof rawInstallHeader === 'string'
+        ? rawInstallHeader.trim()
+        : undefined;
+
+    const rateKey = installationId || snapshot.boutique.id || 'boutika-pro-client';
+    const rate = deps.rateLimiter.consume(rateKey);
+    if (!rate.allowed) {
+      res.setHeader('Retry-After', String(rate.retryAfterSeconds));
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: `Trop de requêtes envoyées en peu de temps. Patientez ${rate.retryAfterSeconds} seconde(s) avant de réessayer.`,
+      });
+      return;
+    }
+
+    if (!isActiveSubscriptionStatus(snapshot.subscription.status)) {
+      res.status(403).json({
+        ok: false,
+        code: 'SUBSCRIPTION_INACTIVE',
+        error: formatBlockedSubscriptionMessage(snapshot.subscription.status),
+      });
+      return;
+    }
+
+    let effectiveSnapshot = snapshot;
+    if (deps.checkSubscription) {
+      const subResult = await deps.checkSubscription({
+        boutiqueId: snapshot.boutique.id,
+        subscription: snapshot.subscription,
+        installationId,
+      });
+      if (!subResult.allowed) {
+        res.status(subResult.statusCode ?? 403).json({
+          ok: false,
+          code: subResult.code ?? 'SUBSCRIPTION_INACTIVE',
+          error: subResult.error || formatBlockedSubscriptionMessage(subResult.status),
+        });
+        return;
+      }
+      if (subResult.status) {
+        effectiveSnapshot = {
+          ...snapshot,
+          subscription: {
+            ...snapshot.subscription,
+            status: subResult.status as SubscriptionStatus,
+          },
+        };
+      }
+    }
+
+    if (!deps.isAiConfigured()) {
+      res.status(503).json({
+        ok: false,
+        error:
+          'Clé serveur GEMINI_API_KEY absente ou non configurée. Configurez GEMINI_API_KEY côté serveur pour activer l’IA en ligne.',
+      });
+      return;
+    }
+
+    const systemInstruction = buildShopSystemInstruction(effectiveSnapshot);
+
+    try {
+      const result = await deps.generateReply({
+        query,
+        systemInstruction,
+        history,
+        snapshot: effectiveSnapshot,
+      });
+
+      const text = result.text.trim();
+      if (!text) {
+        res.status(502).json({
+          ok: false,
+          error: 'Le modèle IA a renvoyé une réponse vide.',
+        });
+        return;
+      }
+
+      deps.onUsageLogged?.({
+        uid: rateKey,
+        boutiqueId: snapshot.boutique.id,
+        model: result.model,
+        usage: result.usageMetadata,
+      });
+
+      res.json({
+        ok: true,
+        text,
+        model: result.model,
+        usageMetadata: result.usageMetadata,
+        sources: [
+          `IA en ligne · ${snapshot.boutique.name}`,
+          `Produits (${snapshot.products.length})`,
+          `Ventes (${snapshot.sales.length})`,
+          `Clients (${snapshot.clients.length})`,
+        ],
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Erreur lors de la génération IA côté serveur.';
+      res.status(502).json({
+        ok: false,
+        error: `Service IA temporairement indisponible : ${message}`,
+      });
+    }
+  };
 }
 
 interface FirestoreField {
@@ -422,177 +577,4 @@ export function buildShopSystemInstruction(snapshot: ShopSnapshot): string {
     ``,
     shopContext,
   ].join('\n');
-}
-
-export function createAssistantPostHandler(deps: AssistantHandlerDependencies) {
-  const maxBodyBytes = deps.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
-
-  return async (req: HttpRequestLike, res: HttpResponseLike): Promise<void> => {
-    const token = extractBearerToken(req.headers.authorization ?? req.headers.Authorization);
-    if (!token) {
-      res.status(401).json({
-        ok: false,
-        code: 'AUTH_REQUIRED',
-        error:
-          'Connexion Google requise pour utiliser l’assistant IA en ligne. L’assistant hors ligne reste disponible gratuitement sur votre appareil.',
-      });
-      return;
-    }
-
-    let verifiedUser: VerifiedFirebaseUser;
-    try {
-      verifiedUser = await deps.verifyIdToken(token);
-    } catch {
-      res.status(401).json({
-        ok: false,
-        code: 'INVALID_TOKEN',
-        error: 'Session Google expirée ou invalide. Reconnectez-vous avec Google pour continuer.',
-      });
-      return;
-    }
-
-    if (!verifiedUser.uid || !verifiedUser.emailVerified) {
-      res.status(401).json({
-        ok: false,
-        code: 'UNVERIFIED_ACCOUNT',
-        error: 'Un compte Google vérifié est requis pour accéder à l’assistant IA en ligne.',
-      });
-      return;
-    }
-
-    let serializedSize = 0;
-    try {
-      serializedSize = Buffer.byteLength(JSON.stringify(req.body ?? {}), 'utf8');
-    } catch {
-      res.status(400).json({ ok: false, error: 'Corps de requête JSON invalide.' });
-      return;
-    }
-
-    if (serializedSize > maxBodyBytes) {
-      res.status(413).json({
-        ok: false,
-        code: 'PAYLOAD_TOO_LARGE',
-        error: 'Requête trop volumineuse pour l’assistant IA en ligne.',
-      });
-      return;
-    }
-
-    const validated = validateAssistantPayload(req.body);
-    if (validated.ok === false) {
-      res.status(400).json({ ok: false, error: validated.error });
-      return;
-    }
-
-    const { query, snapshot, history } = validated.value;
-    const clientOwnerUid =
-      typeof snapshot.boutique.ownerUid === 'string'
-        ? snapshot.boutique.ownerUid.trim()
-        : undefined;
-
-    if (clientOwnerUid && clientOwnerUid !== verifiedUser.uid && !deps.checkSubscription) {
-      res.status(403).json({
-        ok: false,
-        code: 'BOUTIQUE_OWNERSHIP_DENIED',
-        error: 'Accès refusé : cette boutique n’appartient pas à votre compte Google authentifié.',
-      });
-      return;
-    }
-
-    const rate = deps.rateLimiter.consume(verifiedUser.uid);
-    if (!rate.allowed) {
-      res.setHeader('Retry-After', String(rate.retryAfterSeconds));
-      res.status(429).json({
-        ok: false,
-        code: 'RATE_LIMITED',
-        error: `Trop de requêtes envoyées en peu de temps. Patientez ${rate.retryAfterSeconds} seconde(s) avant de réessayer.`,
-      });
-      return;
-    }
-
-    let effectiveSnapshot = snapshot;
-    if (deps.checkSubscription) {
-      const subResult = await deps.checkSubscription({
-        uid: verifiedUser.uid,
-        email: verifiedUser.email,
-        boutiqueId: snapshot.boutique.id,
-        idToken: token,
-        clientOwnerUid,
-      });
-      if (!subResult.allowed) {
-        res.status(subResult.statusCode ?? 403).json({
-          ok: false,
-          code: subResult.code ?? 'SUBSCRIPTION_INACTIVE',
-          error: subResult.error || formatBlockedSubscriptionMessage(subResult.status),
-        });
-        return;
-      }
-      if (subResult.status) {
-        effectiveSnapshot = {
-          ...snapshot,
-          subscription: {
-            ...snapshot.subscription,
-            status: subResult.status as SubscriptionStatus,
-          },
-        };
-      }
-    }
-
-    if (!deps.isAiConfigured()) {
-      res.status(503).json({
-        ok: false,
-        error:
-          'Clé serveur GEMINI_API_KEY absente ou non configurée. Configurez GEMINI_API_KEY côté serveur pour activer l’IA en ligne.',
-      });
-      return;
-    }
-
-    const systemInstruction = buildShopSystemInstruction(effectiveSnapshot);
-
-    try {
-      const result = await deps.generateReply({
-        query,
-        systemInstruction,
-        history,
-        snapshot: effectiveSnapshot,
-      });
-
-      const text = result.text.trim();
-      if (!text) {
-        res.status(502).json({
-          ok: false,
-          error: 'Le modèle IA a renvoyé une réponse vide.',
-        });
-        return;
-      }
-
-      deps.onUsageLogged?.({
-        uid: verifiedUser.uid,
-        boutiqueId: snapshot.boutique.id,
-        model: result.model,
-        usage: result.usageMetadata,
-      });
-
-      res.json({
-        ok: true,
-        text,
-        model: result.model,
-        usageMetadata: result.usageMetadata,
-        sources: [
-          `IA en ligne · ${snapshot.boutique.name}`,
-          `Produits (${snapshot.products.length})`,
-          `Ventes (${snapshot.sales.length})`,
-          `Clients (${snapshot.clients.length})`,
-        ],
-      });
-    } catch (err) {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Erreur lors de la génération IA côté serveur.';
-      res.status(502).json({
-        ok: false,
-        error: `Service IA temporairement indisponible : ${message}`,
-      });
-    }
-  };
 }

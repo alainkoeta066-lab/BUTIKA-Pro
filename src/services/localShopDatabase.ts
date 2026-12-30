@@ -10,6 +10,7 @@ import type {
   BoutiqueMemoryEntry,
   BoutiqueProfile,
   DigestLogEntry,
+  LifetimeLicenseRecord,
   LocalMerchantAccount,
   LocalSessionRecord,
   OwnerProfileRecord,
@@ -49,6 +50,12 @@ export interface PersistedIsolatedShop {
   digestLogs: DigestLogEntry[];
   unsupportedQuestions: UnsupportedQuestionEntry[];
   shopLock: ShopLockConfig;
+  lifetimeLicense?: LifetimeLicenseRecord | null;
+  importedForeignLicense?: {
+    sourceInstallationId: string;
+    detectedAt: string;
+    reason: string;
+  } | null;
   lastBackupAt: string | null;
   updatedAt: string;
 }

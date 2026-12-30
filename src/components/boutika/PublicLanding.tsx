@@ -10,6 +10,7 @@ import {
   Lock,
   Megaphone,
   Menu,
+  MessageCircle,
   PackageCheck,
   ShieldCheck,
   Smartphone,
@@ -36,6 +37,13 @@ import {
   formatPlanDurationLabel,
   type PublicTariffSummary,
 } from '../../utils/publicTariffs';
+import {
+  buildOwnerWhatsAppUrl,
+  OFFICIAL_MAXIT_QR_PATH,
+  OFFICIAL_ORANGE_MONEY_CODE,
+  OFFICIAL_ORANGE_MONEY_NUMBER,
+  OFFICIAL_OWNER_PHONE_DISPLAY,
+} from '../../utils/lifetimeLicensePublicKey';
 import { BoutikaLogo } from './BoutikaLogo';
 
 export interface PublicAutoUpdateBanner {
@@ -64,73 +72,42 @@ interface Props {
   onDismissUpdateBanner?: () => void;
 }
 
-function buildActiveOperatorsSummary(paymentConfig?: PublicPaymentConfig | null): {
+function buildActiveOperatorsSummary(_paymentConfig?: PublicPaymentConfig | null): {
   headline: string;
   subline: string;
   faqDetails: string;
 } {
-  if (!paymentConfig) {
-    return {
-      headline: 'Orange · Moov',
-      subline: 'Paiement mobile intégré',
-      faqDetails:
-        'Lors de la souscription ou du renouvellement, le commerçant règle via Orange Money ou Moov Money. La validation finale dépend exclusivement d’une confirmation serveur vérifiée (jamais d’une simple capture d’écran).',
-    };
-  }
-  const activeNames: string[] = [];
-  const activeNums: string[] = [];
-  if (paymentConfig.orangeMoney.active && paymentConfig.orangeMoney.number) {
-    activeNames.push('Orange Money');
-    activeNums.push(`Orange Money BF : ${paymentConfig.orangeMoney.number}`);
-  }
-  if (paymentConfig.moovMoney.active && paymentConfig.moovMoney.number) {
-    activeNames.push('Moov Money');
-    activeNums.push(`Moov Money BF : ${paymentConfig.moovMoney.number}`);
-  }
-  if (!paymentConfig.paymentSystemActive || activeNames.length === 0) {
-    return {
-      headline: 'Orange · Moov',
-      subline: paymentConfig.paymentSystemActive ? 'Paiement mobile intégré' : 'Activation en cours par le support',
-      faqDetails:
-        'Les règlements mobiles Orange Money BF et Moov Money BF sont validés par vérification serveur avant activation de l’abonnement.',
-    };
-  }
   return {
-    headline: activeNames.join(' · '),
-    subline:
-      activeNums.length > 0
-        ? activeNums.join(' / ')
-        : 'Numéros officiels vérifiés',
-    faqDetails: `Canaux actifs : ${activeNums.join(' · ')}.${paymentConfig.instructions ? ` ${paymentConfig.instructions}` : ''} Chaque paiement est validé côté serveur avant ouverture de la formule.`,
+    headline: 'Orange Money · Max it',
+    subline: `N° ${OFFICIAL_ORANGE_MONEY_NUMBER} · ${OFFICIAL_ORANGE_MONEY_CODE}`,
+    faqDetails: `Réglez votre accès à vie en un seul paiement de 3 000 F CFA par Orange Money (${OFFICIAL_ORANGE_MONEY_NUMBER} / ${OFFICIAL_ORANGE_MONEY_CODE}) ou en scannant le QR code Max it Burkina officiel. Envoyez votre référence sur WhatsApp (${OFFICIAL_OWNER_PHONE_DISPLAY}) pour recevoir votre code d’activation personnel.`,
   };
 }
 
 function buildFaqItems(
-  summary: PublicTariffSummary,
+  _summary: PublicTariffSummary,
   operatorsSummary: ReturnType<typeof buildActiveOperatorsSummary>,
 ) {
   return [
     {
-      q: 'Puis-je tester BOUTIKA-GESTION gratuitement avant de payer ?',
-      a: summary.trialAvailable
-        ? `Oui. L’Essai Gratuit vous donne accès à votre boutique pendant ${formatPlanDurationLabel(summary.trialDays)} lors de la première inscription (valable une seule fois par boutique, limité à ${summary.trialMaxDailySales} ventes/jour). Ensuite, choisissez une formule dès ${summary.entryPaidPriceFormatted} / ${formatPlanDurationLabel(summary.entryPaidPlan?.durationDays || 30)}.`
-        : `L’accès démarre avec nos formules d’abonnement dès ${summary.entryPaidPriceFormatted}. Consultez les tarifs ci-dessus pour choisir la formule adaptée à votre boutique.`,
+      q: 'Puis-je tester BOUTIKA-Pro gratuitement avant de payer ?',
+      a: 'Oui. Dès votre inscription locale (nom, boutique, téléphone, ville et code PIN), un essai gratuit de 48 heures s’active automatiquement sans compte Google ni serveur Cloud. Ensuite, débloquez l’accès à vie en un seul paiement unique de 3 000 F CFA.',
     },
     {
-      q: 'Comment fonctionnent les paiements Orange Money et Moov Money ?',
+      q: 'Y a-t-il un abonnement mensuel ou un renouvellement automatique ?',
+      a: 'Non. BOUTIKA-Pro fonctionne désormais avec un paiement unique de 3 000 F CFA pour un accès à vie sur votre appareil — sans prélèvement mensuel ni renouvellement automatique.',
+    },
+    {
+      q: 'Comment payer par Orange Money ou Max it Burkina ?',
       a: operatorsSummary.faqDetails,
     },
     {
-      q: 'Que deviennent mes produits et mes ventes si mon abonnement expire ?',
-      a: 'Toutes les données de votre boutique sont conservées en sécurité. L’accès au tableau de bord est simplement bloqué jusqu’au renouvellement de votre formule.',
+      q: 'Que deviennent mes produits et mes ventes après les 48 heures d’essai ?',
+      a: 'Toutes vos données commerciales restent conservées en sécurité sur votre appareil. Vous pouvez toujours consulter vos produits, ventes, bilans et exporter votre sauvegarde chiffrée (.boutika).',
     },
     {
-      q: 'L’assistant IA fonctionne-t-il en mooré et en dioula ?',
-      a: 'La première version est entièrement conçue en français simple et naturel (avec connexion Internet). L’architecture prévoit l’ajout progressif des commandes vocales et textuelles en mooré et en dioula pour accompagner un maximum de commerçants.',
-    },
-    {
-      q: 'Un autre commerçant peut-il voir les chiffres de ma boutique ?',
-      a: 'Non. Chaque boutique dispose d’un identifiant unique et d’une isolation stricte au niveau de la base de données. Même en modifiant une URL, aucun utilisateur ne peut consulter les données d’une autre boutique.',
+      q: 'Dois-je avoir Internet ou un compte Google pour utiliser BOUTIKA-Pro ?',
+      a: 'Non. L’inscription, la connexion par code PIN, les ventes, le stock, les crédits clients, les dépenses, les bilans et l’activation par code fonctionnent 100 % hors ligne sur votre téléphone.',
     },
   ];
 }
@@ -489,68 +466,74 @@ export const PublicLanding: React.FC<Props> = ({
       )}
 
       {/* B. Section principale (Hero) */}
-      <section id="accueil" className="bg-[#0B1F33] text-white border-b border-[#25476B]">
+      <section id="accueil" className="bg-[#090B10] text-white border-b border-[#1E2430]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 lg:py-20">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
             <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
               <div className="flex flex-wrap items-center gap-2 text-xs text-[#C6DAEE]">
-                <span className="font-semibold text-white">Burkina Faso &amp; Espace UEMOA</span>
+                <span className="font-semibold text-[#D4AF37]">BOUTIKA-Pro · Version autonome</span>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#7FD4D7] font-semibold">Gestion commerciale hors ligne</span>
+                <span className="text-white font-semibold">100 % hors ligne</span>
                 <span aria-hidden="true">·</span>
-                <span>Devise F CFA</span>
+                <span>Sans compte Google ni Cloud</span>
               </div>
 
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold tracking-tight leading-[1.1] [text-wrap:balance]">
-                Pilotez votre boutique avec la rigueur d’une grande enseigne.
+                Pilotez votre boutique en toute autonomie, sans abonnement mensuel.
               </h1>
 
               <p className="text-base sm:text-lg text-[#D5E1EC] leading-relaxed max-w-xl">
-                Encaissez vite, maîtrisez vos stocks au franc près, suivez vos crédits clients et recevez vos bilans PDF quotidiens — accompagné par BOUTIKA-GESTION.
+                Encaissez vite, maîtrisez vos stocks au franc près, suivez vos crédits clients et générez vos bilans PDF quotidiens — essai gratuit 48 h puis <strong>accès à vie à 3 000 F CFA</strong>.
               </p>
               {liveWelcomeMessage && (
-                <p className="text-xs sm:text-sm text-[#7FD4D7] font-medium max-w-xl">
+                <p className="text-xs sm:text-sm text-[#D4AF37] font-medium max-w-xl">
                   {liveWelcomeMessage}
                 </p>
               )}
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-2">
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] text-sm font-semibold text-white bg-[#1D5CA4] hover:bg-[#06696D] rounded-xl transition-colors whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] text-sm font-bold text-[#090B10] bg-[#D4AF37] hover:bg-[#c19c2e] rounded-xl transition-colors whitespace-nowrap"
                 >
-                  <span>
-                    {tariffSummary.trialAvailable
-                      ? `Créer ma boutique (Essai ${tariffSummary.trialDays} jours)`
-                      : 'Créer ma boutique'}
-                  </span>
+                  <span>Démarrer mon essai gratuit 48 h</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
                 <a
-                  href="#tarifs"
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] text-sm font-semibold text-white border border-[#3E648B] hover:border-[#7FD4D7] hover:text-[#7FD4D7] rounded-xl transition-colors whitespace-nowrap"
+                  href={buildOwnerWhatsAppUrl(
+                    'Bonjour, je viens de découvrir BOUTIKA-Pro et je souhaite plus d’informations.',
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] text-sm font-semibold text-white bg-[#16794B] hover:bg-[#12623D] rounded-xl transition-colors whitespace-nowrap"
                 >
-                  <span>Comparer les formules</span>
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  <span>WhatsApp {OFFICIAL_OWNER_PHONE_DISPLAY}</span>
+                </a>
+                <a
+                  href="#tarifs"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3.5 min-h-[48px] text-sm font-semibold text-white border border-[#1D5CA4] hover:bg-[#1D5CA4]/20 rounded-xl transition-colors whitespace-nowrap"
+                >
+                  <span>Voir l’accès à vie</span>
                 </a>
               </div>
 
-              <div className="pt-6 border-t border-[#25476B] grid grid-cols-1 min-[400px]:grid-cols-3 gap-3 sm:gap-4 text-xs text-[#D5E1EC]">
+              <div className="pt-6 border-t border-[#1E2430] grid grid-cols-1 min-[400px]:grid-cols-3 gap-3 sm:gap-4 text-xs text-[#D5E1EC]">
                 <div>
-                  <p className="font-mono text-base font-bold text-white tabular-nums">
-                    {tariffSummary.entryPaidPriceFormatted}
+                  <p className="font-mono text-base font-bold text-[#D4AF37] tabular-nums">
+                    3 000 F CFA
                   </p>
                   <p className="text-[#9DB4CA] mt-0.5">
-                    {tariffSummary.entryPaidPlan?.name || 'Formule Standard'} /{' '}
-                    {formatPlanDurationLabel(tariffSummary.entryPaidPlan?.durationDays || 30)}
+                    Accès à vie · Paiement unique
                   </p>
                 </div>
                 <div>
-                  <p className="font-mono text-base font-bold text-[#7FD4D7]">{operatorsSummary.headline}</p>
+                  <p className="font-mono text-base font-bold text-white">{operatorsSummary.headline}</p>
                   <p className="text-[#9DB4CA] mt-0.5">{operatorsSummary.subline}</p>
                 </div>
                 <div>
-                  <p className="font-mono text-base font-bold text-[#72D6A3]">Mode 100 % local</p>
+                  <p className="font-mono text-base font-bold text-[#72D6A3]">Essai 48 h gratuit</p>
                   <p className="text-[#9DB4CA] mt-0.5">Téléphone + code PIN</p>
                 </div>
               </div>
@@ -819,35 +802,32 @@ export const PublicLanding: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* E. Section des tarifs */}
+      {/* E. Section des tarifs — Essai gratuit 48h & Accès à vie */}
       <section id="tarifs" className="bg-white border-b border-[#DCE4ED]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 lg:py-20 space-y-10">
           <div className="max-w-2xl space-y-3">
             <p className="text-xs font-semibold text-[#1D5CA4]">
-              {tariffSummary.trialAvailable
-                ? `Abonnements SaaS · Essai gratuit ${tariffSummary.trialDays} jours`
-                : `Abonnements SaaS · Dès ${tariffSummary.entryPaidPriceFormatted}`}
+              Offre simple &amp; transparente · Zéro abonnement mensuel
             </p>
-            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#0B1F33] [text-wrap:balance]">
-              Des formules transparentes en F CFA, adaptées à chaque taille de boutique.
+            <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#090B10] [text-wrap:balance]">
+              Testez gratuitement 48 h, puis activez votre accès à vie à 3 000 F CFA.
             </h2>
             <p className="text-sm sm:text-base text-[#5A6B7C]">
-              {tariffSummary.trialAvailable
-                ? `Testez gratuitement pendant ${tariffSummary.trialDays} jours lors de la première inscription (valable une seule fois par boutique, ${tariffSummary.trialMaxDailySales} ventes/jour max), puis choisissez une formule dès ${tariffSummary.entryPaidPriceFormatted} / ${formatPlanDurationLabel(tariffSummary.entryPaidPlan?.durationDays || 30)}.`
-                : `Choisissez une formule transparente en F CFA dès ${tariffSummary.entryPaidPriceFormatted} / ${formatPlanDurationLabel(tariffSummary.entryPaidPlan?.durationDays || 30)}.`}
+              Un seul paiement unique par Orange Money ou Max it Burkina. Aucun prélèvement mensuel,
+              aucun renouvellement automatique et toutes vos données restent sur votre téléphone.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
             {plans.map((plan) => {
-              const isHighlighted = Boolean(plan.highlighted);
+              const isHighlighted = Boolean(plan.highlighted) || plan.id === 'lifetime';
               return (
                 <div
                   key={plan.id}
-                  className={`rounded-xl p-6 flex flex-col justify-between border shadow-xs ${
+                  className={`rounded-2xl p-6 flex flex-col justify-between border shadow-xs ${
                     isHighlighted
-                      ? 'bg-[#0B1F33] text-white border-[#1D5CA4]'
-                      : 'bg-white text-[#0F2336] border-[#DCE4ED]'
+                      ? 'bg-[#090B10] text-white border-[#D4AF37]'
+                      : 'bg-white text-[#090B10] border-[#DCE4ED]'
                   }`}
                 >
                   <div className="space-y-4">
@@ -855,7 +835,7 @@ export const PublicLanding: React.FC<Props> = ({
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-base font-display font-bold">{plan.name}</h3>
                         {isHighlighted && (
-                          <span className="text-xs font-semibold text-[#7FD4D7]">Recommandée</span>
+                          <span className="text-xs font-bold text-[#D4AF37]">Paiement unique</span>
                         )}
                       </div>
                       <p className={`text-xs leading-relaxed ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#5A6B7C]'}`}>
@@ -863,31 +843,25 @@ export const PublicLanding: React.FC<Props> = ({
                       </p>
                     </div>
 
-                    <div className={`pt-3 border-t ${isHighlighted ? 'border-[#25476B]' : 'border-[#DCE4ED]'}`}>
-                      <p className="text-2xl font-display font-bold font-mono tabular-nums">
+                    <div className={`pt-3 border-t ${isHighlighted ? 'border-[#1E2430]' : 'border-[#DCE4ED]'}`}>
+                      <p className={`text-2xl font-display font-bold font-mono tabular-nums ${isHighlighted ? 'text-[#D4AF37]' : 'text-[#090B10]'}`}>
                         {formatFCFA(plan.priceFCFA)}
                       </p>
                       <p className={`text-xs mt-0.5 ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#5A6B7C]'}`}>
                         {plan.priceFCFA === 0
-                          ? plan.dashboardAccess
-                            ? `${formatPlanDurationLabel(plan.durationDays)} gratuits à la 1re inscription · valable 1 seule fois par boutique · ${plan.maxDailySales ?? 100} ventes/jour max`
-                            : 'Présentation publique uniquement'
-                          : `Pour ${formatPlanDurationLabel(plan.durationDays)} (${plan.durationDays} jours)`}
+                          ? '48 heures gratuites à la 1re installation · valable 1 seule fois'
+                          : 'Paiement unique · Accès à vie sans abonnement'}
                       </p>
                     </div>
 
                     <ul className="space-y-2.5 text-xs pt-2">
                       {plan.features.map((feat) => (
                         <li key={feat} className="flex items-start gap-2">
-                          {plan.dashboardAccess ? (
-                            <Check
-                              className={`w-4 h-4 shrink-0 mt-0.5 ${
-                                isHighlighted ? 'text-[#7FD4D7]' : 'text-[#16794B]'
-                              }`}
-                            />
-                          ) : (
-                            <Lock className="w-4 h-4 text-[#5A6B7C] shrink-0 mt-0.5" />
-                          )}
+                          <Check
+                            className={`w-4 h-4 shrink-0 mt-0.5 ${
+                              isHighlighted ? 'text-[#D4AF37]' : 'text-[#16794B]'
+                            }`}
+                          />
                           <span className={isHighlighted ? 'text-[#DCE4ED]' : 'text-[#0F2336]'}>{feat}</span>
                         </li>
                       ))}
@@ -895,32 +869,61 @@ export const PublicLanding: React.FC<Props> = ({
                   </div>
 
                   <div className="pt-6">
-                    {plan.dashboardAccess ? (
-                      <button
-                        type="button"
-                        onClick={() => onStartAuth('register', plan.id)}
-                        className={`w-full py-2.5 min-h-[44px] text-sm font-semibold rounded-xl transition-colors ${
-                          isHighlighted
-                            ? 'bg-[#1D5CA4] hover:bg-[#06696D] text-white'
-                            : 'bg-[#0B1F33] hover:bg-[#1E4163] text-white'
-                        }`}
-                      >
-                        {plan.priceFCFA === 0
-                          ? `Tester ${plan.durationDays} jours gratuits`
-                          : `Choisir ${plan.name.replace('Formule ', '')}`}
-                      </button>
-                    ) : (
-                      <a
-                        href="#apercu"
-                        className="w-full py-2.5 min-h-[44px] text-sm font-semibold rounded-xl border border-[#DCE4ED] text-[#0B1F33] hover:bg-[#F1F5F9] flex items-center justify-center"
-                      >
-                        Voir l’aperçu public
-                      </a>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => onStartAuth('register', plan.id)}
+                      className={`w-full py-2.5 min-h-[44px] text-sm font-bold rounded-xl transition-colors ${
+                        isHighlighted
+                          ? 'bg-[#D4AF37] hover:bg-[#c19c2e] text-[#090B10]'
+                          : 'bg-[#1D5CA4] hover:bg-[#174A85] text-white'
+                      }`}
+                    >
+                      {plan.priceFCFA === 0
+                        ? 'Démarrer l’essai gratuit 48 h'
+                        : 'Créer ma boutique & activer'}
+                    </button>
                   </div>
                 </div>
               );
             })}
+
+            {/* Carte Paiement Mobile & QR Max it Burkina */}
+            <div className="rounded-2xl p-6 border border-[#DCE4ED] bg-[#F8FAFC] flex flex-col justify-between gap-4 shadow-xs">
+              <div className="space-y-3 text-center">
+                <p className="text-xs font-bold text-[#1D5CA4]">
+                  Paiement officiel · Orange Money &amp; Max it
+                </p>
+                <div className="rounded-xl bg-white border border-[#DCE4ED] p-3 flex flex-col items-center gap-2">
+                  <img
+                    src={OFFICIAL_MAXIT_QR_PATH}
+                    alt="QR code officiel Max it Burkina Orange Money BOUTIKA-Pro"
+                    className="w-44 h-auto rounded-lg object-contain"
+                  />
+                  <p className="text-xs font-mono font-bold text-[#090B10]">
+                    Orange Money : {OFFICIAL_ORANGE_MONEY_NUMBER}
+                  </p>
+                  <p className="text-[11px] font-mono text-[#1D5CA4]">
+                    {OFFICIAL_ORANGE_MONEY_CODE}
+                  </p>
+                </div>
+                <p className="text-[11px] text-[#5A6B7C] leading-relaxed">
+                  Ouvrez votre application Max it Burkina, scannez ce QR code et vérifiez le montant
+                  avant de confirmer votre paiement.
+                </p>
+              </div>
+
+              <a
+                href={buildOwnerWhatsAppUrl(
+                  'Bonjour, je viens de découvrir BOUTIKA-Pro et je souhaite activer mon accès à vie (3 000 F CFA).',
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#16794B] hover:bg-[#12623D] text-white text-xs font-bold transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span>Écrire sur WhatsApp ({OFFICIAL_OWNER_PHONE_DISPLAY})</span>
+              </a>
+            </div>
           </div>
         </div>
       </section>
@@ -1018,12 +1021,12 @@ export const PublicLanding: React.FC<Props> = ({
       </section>
 
       {/* H. Pied de page */}
-      <footer className="bg-[#0B1F33] text-[#D5E1EC] border-t border-[#25476B]">
+      <footer className="bg-[#090B10] text-[#D5E1EC] border-t border-[#1E2430]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 md:grid-cols-12 gap-8">
           <div className="md:col-span-5 space-y-3">
             <BoutikaLogo dark />
             <p className="text-xs text-[#C6DAEE] leading-relaxed max-w-sm">
-              Plateforme SaaS de gestion commerciale intelligente conçue pour les commerçants du Burkina Faso et d’Afrique francophone.
+              Application autonome de gestion commerciale conçue pour les commerçants du Burkina Faso et d’Afrique francophone — sans compte Google ni serveur Cloud.
             </p>
           </div>
 
@@ -1032,7 +1035,7 @@ export const PublicLanding: React.FC<Props> = ({
             <div className="space-y-1.5 text-[#C6DAEE]">
               <a href="#accueil" className="block hover:text-white">Accueil</a>
               <a href="#fonctionnalites" className="block hover:text-white">Fonctionnalités</a>
-              <a href="#tarifs" className="block hover:text-white">Tarifs</a>
+              <a href="#tarifs" className="block hover:text-white">Accès à vie</a>
               <a href="#comment-ca-marche" className="block hover:text-white">Comment ça marche</a>
             </div>
           </div>
@@ -1043,7 +1046,7 @@ export const PublicLanding: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onEnterMerchantSpace}
-                className="block text-left text-[#7FD4D7] hover:text-white font-medium"
+                className="block text-left text-[#D4AF37] hover:text-white font-medium"
               >
                 Ouvrir mon espace Commerçant
               </button>
@@ -1054,23 +1057,25 @@ export const PublicLanding: React.FC<Props> = ({
               >
                 Connexion (téléphone + code PIN)
               </button>
-              <button
-                type="button"
-                onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
-                className="block text-left text-[#D5E1EC] hover:text-white"
+              <a
+                href={buildOwnerWhatsAppUrl(
+                  'Bonjour, je viens de découvrir BOUTIKA-Pro et j’ai une question.',
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[#72D6A3] hover:text-white font-medium"
               >
-                {tariffSummary.trialAvailable
-                  ? `Créer ma boutique vierge (Essai ${tariffSummary.trialDays} jours)`
-                  : 'Créer ma boutique vierge'}
-              </button>
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>WhatsApp {OFFICIAL_OWNER_PHONE_DISPLAY}</span>
+              </a>
             </div>
           </div>
         </div>
 
-        <div className="border-t border-[#25476B]">
+        <div className="border-t border-[#1E2430]">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#9DB4CA]">
-            <span>© 2026 BOUTIKA-GESTION · Tous droits réservés</span>
-            <span>Ouagadougou, Burkina Faso · Paiements F CFA</span>
+            <span>© 2026 BOUTIKA-Pro · Tous droits réservés</span>
+            <span>Ouagadougou, Burkina Faso · Paiement unique 3 000 F CFA</span>
           </div>
         </div>
       </footer>

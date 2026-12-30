@@ -21,7 +21,11 @@ vi.mock('../../firebase', () => ({
   db: {},
 }));
 
-import { createBoutikaApiApp, resolveUseViteDevServer } from '../../../server';
+import {
+  createBoutikaApiApp,
+  resolveStrictProductionMode,
+  resolveUseViteDevServer,
+} from '../../../server';
 import { migrateLocalStoresToFirestore, probeFirestoreAdminAccess } from '../firestoreMigration';
 import { createMerchantPhoneKey } from '../merchantPhonePinServer';
 
@@ -701,5 +705,75 @@ describe('BOUTIKA-GESTION — Firestore Admin, Migration Idempotente & Santé Ba
         distIndexExists: false,
       }),
     ).toBe(true);
+  });
+
+  it('resolveStrictProductionMode active le mode fail-closed uniquement avec secrets Cloud Run dédiés hors conteneur géré AI Studio', () => {
+    expect(
+      resolveStrictProductionMode({
+        NODE_ENV: 'production',
+      } as NodeJS.ProcessEnv),
+    ).toBe(false);
+
+    expect(
+      resolveStrictProductionMode({
+        NODE_ENV: 'production',
+        K_SERVICE: 'ais-pre-4pmzjhi5qrex6cbgffbzet',
+        APP_URL: 'https://ais-pre-4pmzjhi5qrex6cbgffbzet-142585068757.europe-west2.run.app',
+        ADMIN_SESSION_SECRET: 'some-secret-32-characters-minimum-length',
+        APK_REGISTRY_TOKEN_SECRET: 'some-secret-32-characters-minimum-length',
+        MERCHANT_PIN_PEPPER: 'some-secret-32-characters-minimum-length',
+      } as NodeJS.ProcessEnv),
+    ).toBe(false);
+
+    expect(
+      resolveStrictProductionMode({
+        NODE_ENV: 'production',
+        K_SERVICE: 'boutika-api',
+        APP_URL: 'https://boutika-api.example.com',
+        ADMIN_SESSION_SECRET: 'prod-admin-session-secret-minimum-32-chars',
+        APK_REGISTRY_TOKEN_SECRET: 'prod-apk-registry-secret-minimum-32-chars',
+        MERCHANT_PIN_PEPPER: 'prod-merchant-pin-pepper-minimum-32-chars',
+      } as NodeJS.ProcessEnv),
+    ).toBe(true);
+  });
+
+  it('démarre sans crash en NODE_ENV=production sans secrets Cloud Run (mode hébergé tolérant AI Studio)', async () => {
+    const dir = createTempDir();
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevAdminSecret = process.env.ADMIN_SESSION_SECRET;
+    const prevApkSecret = process.env.APK_REGISTRY_TOKEN_SECRET;
+    const prevPepper = process.env.MERCHANT_PIN_PEPPER;
+    process.env.NODE_ENV = 'production';
+    delete process.env.ADMIN_SESSION_SECRET;
+    delete process.env.APK_REGISTRY_TOKEN_SECRET;
+    delete process.env.MERCHANT_PIN_PEPPER;
+
+    try {
+      const { app, ready } = createBoutikaApiApp({
+        disableFirestoreRest: true,
+        firestoreDb: createPermissionDeniedFirestore(),
+        adminSecurityOptions: {
+          stateFilePath: path.join(dir, 'admin-sec.json'),
+        },
+        apkRegistryOptions: {
+          stateFilePath: path.join(dir, 'apk-reg.json'),
+        },
+      });
+      await expect(ready).resolves.toBe('skipped');
+      const server = http.createServer(app);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+      activeServers.push(server);
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const cfgRes = await fetch(`${baseUrl}/api/public/platform-config`);
+      expect(cfgRes.status).toBe(200);
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      if (prevAdminSecret === undefined) delete process.env.ADMIN_SESSION_SECRET;
+      else process.env.ADMIN_SESSION_SECRET = prevAdminSecret;
+      if (prevApkSecret === undefined) delete process.env.APK_REGISTRY_TOKEN_SECRET;
+      else process.env.APK_REGISTRY_TOKEN_SECRET = prevApkSecret;
+      if (prevPepper === undefined) delete process.env.MERCHANT_PIN_PEPPER;
+      else process.env.MERCHANT_PIN_PEPPER = prevPepper;
+    }
   });
 });

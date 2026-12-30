@@ -7,3 +7,4 @@ coverage/
 .env*
 !.env.example
 .boutika-apk-registry.json
+.boutika-owner-keys/

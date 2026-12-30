@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   BellOff,
   BellRing,
   Check,
-  Cloud,
   Download,
   HardDrive,
   Info,
@@ -14,12 +14,12 @@ import {
   ShieldCheck,
   Smartphone,
   Store,
+  UserCheck,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
 import { formatFCFA, slugifyBoutique } from '../../data/boutikaSeed';
-import { formatPlanDurationLabel } from '../../utils/publicTariffs';
 import type {
   AiConversationThread,
   AiUsageLogEntry,
@@ -32,6 +32,7 @@ import type {
   BoutiqueProfile,
   DigestLogEntry,
   DigestLogStatus,
+  InstallationLicenseSnapshot,
   LocalMerchantAccount,
   MerchantBillingProfile,
   MerchantTrialRecord,
@@ -49,7 +50,7 @@ import type {
   SubscriptionStatus,
   UnsupportedQuestionEntry,
 } from '../../types/boutika';
-import { MerchantBillingPanel } from './MerchantBillingPanel';
+import { LifetimeActivationView } from './LifetimeActivationView';
 import { BoutiqueEmblem } from './BoutikaLogo';
 import { BilanCenter } from './BilanCenter';
 import { DailyDigestPanel } from './DailyDigestPanel';
@@ -70,12 +71,8 @@ import {
   validateClosingPin,
   type ShopLockConfig,
 } from '../../utils/shopLock';
-import { subscriptionDaysRemaining } from '../../utils/ownerSecurity';
-import {
-  formatSubscriptionDateTime,
-  isSubscriptionPeriodExpired,
-} from '../../utils/trialLimits';
-import { computeCumulativeExpirationDate } from '../../utils/subscriptionReminders';
+import type { LocalPhoneAccountSummary } from '../../utils/googleAuthDraft';
+import { evaluateInstallationLicense } from '../../services/installationLicense';
 import type {
   NormalizedPermissionState,
   SyncScheduleOutcome,
@@ -325,6 +322,12 @@ export const BoutiqueSettingsView: React.FC<{
   onRequestGoogleReconnect?: () => void;
   notificationPermission?: NormalizedPermissionState;
   onRequestNotificationPermission?: () => void;
+  onChangeLocalAccountPin?: (params: {
+    currentPin: string;
+    newPin: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  localAccountsSummary?: LocalPhoneAccountSummary[];
+  onSwitchLocalProfile?: (accountId: string) => void;
 }> = ({
   boutique,
   sessions,
@@ -380,6 +383,9 @@ export const BoutiqueSettingsView: React.FC<{
   onRequestGoogleReconnect,
   notificationPermission,
   onRequestNotificationPermission,
+  onChangeLocalAccountPin,
+  localAccountsSummary = [],
+  onSwitchLocalProfile,
 }) => {
   const [form, setForm] = useState<BoutiqueProfile>(boutique);
   const [saved, setSaved] = useState(false);
@@ -387,10 +393,12 @@ export const BoutiqueSettingsView: React.FC<{
   const [closingPinFeedback, setClosingPinFeedback] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
-  const [cloudEnableFeedback, setCloudEnableFeedback] = useState<{
-    ok: boolean;
-    text: string;
-  } | null>(null);
+  const [currentAccountPin, setCurrentAccountPin] = useState('');
+  const [newAccountPin, setNewAccountPin] = useState('');
+  const [confirmAccountPin, setConfirmAccountPin] = useState('');
+  const [accountPinFeedback, setAccountPinFeedback] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
   const [backupButtonFeedback, setBackupButtonFeedback] = useState<string | null>(null);
   const { isPending, isPendingKey, runDelayed, runWithMinDelay } = useDelayedValidation();
 
@@ -550,99 +558,60 @@ export const BoutiqueSettingsView: React.FC<{
         <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#DCE4ED] text-xs">
           <div className="p-5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-bold text-[#0B1F33]">
-                <Cloud className="w-4 h-4 text-[#1D5CA4] shrink-0" />
-                <span>Sauvegarde Cloud Google</span>
+              <div className="flex items-center gap-2 font-bold text-[#090B10]">
+                <HardDrive className="w-4 h-4 text-[#1D5CA4] shrink-0" />
+                <span>Mode autonome local</span>
               </div>
-              <StatusBadge tone={isCloudMode || cloudUserEmail ? 'success' : 'info'}>
-                {isCloudMode || cloudUserEmail ? 'Mode actuel : Cloud' : 'Mode actuel : Local'}
-              </StatusBadge>
+              <StatusBadge tone="success">100 % hors ligne</StatusBadge>
             </div>
-            {cloudUserEmail || isCloudMode ? (
+            {localAccount ? (
               <>
-                <p className="font-semibold text-[#16794B] break-all">
-                  Active{cloudUserEmail ? ` · ${cloudUserEmail}` : ''}
+                <p className="font-semibold text-[#1D5CA4] break-all">
+                  Compte local · {localAccount.phoneDisplay}
                 </p>
                 <p className="text-[#5A6B7C] leading-relaxed">
-                  {isOnline
-                    ? 'Synchronisation automatique en temps réel activée.'
-                    : 'Mode hors ligne actif : vos ventes locales seront synchronisées dès reconnexion.'}
+                  Votre boutique fonctionne directement sur cet appareil sans compte Google,
+                  sans SMS et sans serveur Cloud obligatoire.
                 </p>
               </>
             ) : (
               <>
-                {localAccount ? (
-                  <>
-                    <p className="font-semibold text-[#1D5CA4] break-all">
-                      Compte téléphone local · {localAccount.phoneDisplay}
-                    </p>
-                    <p className="text-[#5A6B7C] leading-relaxed">
-                      Boutique enregistrée sur cet appareil (numéro utilisé comme identifiant local,
-                      sans vérification SMS). Pour synchroniser plusieurs téléphones de gérants sur
-                      cette même boutique en temps réel, la liaison Google native devra être activée.
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <p className="font-semibold text-[#1D5CA4]">Sauvegarde locale sur l’appareil</p>
-                    <p className="text-[#5A6B7C] leading-relaxed">
-                      Vos données sont enregistrées directement sur cet appareil avec votre numéro
-                      de téléphone et votre code PIN personnel. Le numéro et le code PIN ne suffisent
-                      pas à synchroniser ou récupérer une boutique perdue sans sauvegarde chiffrée (.boutika).
-                    </p>
-                  </>
-                )}
-
-                <div className="rounded-lg border border-[#DCE4ED] bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#475569] leading-relaxed">
-                  <strong className="text-[#0B1F33]">Multi-appareils (plusieurs gérants) :</strong>{' '}
-                  Google Sign-In natif Android peut relier plusieurs téléphones à la même boutique
-                  sans ouvrir de navigateur externe. Ce mode est volontairement en attente dans
-                  cette version APK (en attendant l’activation de la clé Release SHA-1 côté Google).
-                  En attendant, utilisez la sauvegarde chiffrée (.boutika) ou le transfert direct.
-                </div>
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onExportBackup?.();
-                      const exportSection = document.getElementById('local-backup-export-section');
-                      if (exportSection) {
-                        exportSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        const passInput = exportSection.querySelector<HTMLInputElement>('input[type="password"]');
-                        passInput?.focus();
-                      }
-                      setBackupButtonFeedback(
-                        onExportBackup
-                          ? 'Sauvegarde JSON exportée. Vous pouvez aussi créer une sauvegarde chiffrée (.boutika) ci-dessous.'
-                          : 'Utilisez la section Sauvegarde chiffrée (.boutika) ci-dessous pour exporter votre fichier.',
-                      );
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold border border-[#C6DAEE] bg-[#EDF4FC] hover:bg-[#E1EEF9] text-[#0B1F33] transition-colors"
-                  >
-                    <Download className="w-3.5 h-3.5 shrink-0 text-[#1D5CA4]" />
-                    <span>Exporter une sauvegarde</span>
-                  </button>
-                </div>
-
-                {cloudEnableFeedback && (
-                  <div
-                    className={`rounded-lg border px-3 py-2 text-xs leading-relaxed ${
-                      cloudEnableFeedback.ok
-                        ? 'border-[#B6DFCA] bg-[#ECF7F1] text-[#16794B]'
-                        : 'border-[#9EC0E5] bg-[#EDF4FC] text-[#0B1F33]'
-                    }`}
-                  >
-                    {cloudEnableFeedback.text}
-                  </div>
-                )}
-
-                {backupButtonFeedback && (
-                  <div className="rounded-lg border border-[#9EC0E5] bg-[#EDF4FC] px-3 py-2 text-xs text-[#0B1F33] leading-relaxed">
-                    {backupButtonFeedback}
-                  </div>
-                )}
+                <p className="font-semibold text-[#1D5CA4]">Sauvegarde locale sur l’appareil</p>
+                <p className="text-[#5A6B7C] leading-relaxed">
+                  Vos données sont stockées directement sur ce téléphone et protégées par votre
+                  code PIN personnel. Pensez à exporter régulièrement votre fichier chiffré (.boutika).
+                </p>
               </>
+            )}
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onExportBackup?.();
+                  const exportSection = document.getElementById('local-backup-export-section');
+                  if (exportSection) {
+                    exportSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const passInput = exportSection.querySelector<HTMLInputElement>('input[type="password"]');
+                    passInput?.focus();
+                  }
+                  setBackupButtonFeedback(
+                    onExportBackup
+                      ? 'Sauvegarde exportée. Vous pouvez aussi créer une sauvegarde chiffrée (.boutika) ci-dessous.'
+                      : 'Utilisez la section Sauvegarde chiffrée (.boutika) ci-dessous pour exporter votre fichier.',
+                  );
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-xs font-semibold border border-[#C6DAEE] bg-[#EDF4FC] hover:bg-[#E1EEF9] text-[#090B10] transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0 text-[#1D5CA4]" />
+                <span>Exporter une sauvegarde</span>
+              </button>
+            </div>
+
+            {backupButtonFeedback && (
+              <div className="rounded-lg border border-[#9EC0E5] bg-[#EDF4FC] px-3 py-2 text-xs text-[#090B10] leading-relaxed">
+                {backupButtonFeedback}
+              </div>
             )}
           </div>
 
@@ -919,25 +888,138 @@ export const BoutiqueSettingsView: React.FC<{
         </div>
       </form>
 
-      {/* Sécurité & sessions */}
+      {/* Sécurité, code PIN & profils locaux */}
       <aside className="lg:col-span-5 rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs space-y-4">
-        <div className="flex items-center gap-2 text-[#0B1F33]">
+        <div className="flex items-center gap-2 text-[#090B10]">
           <ShieldCheck className="w-5 h-5 text-[#1D5CA4]" />
-          <h2 className="text-base font-display font-bold">Sécurité &amp; Sessions connectées</h2>
+          <h2 className="text-base font-display font-bold">Sécurité locale &amp; profils</h2>
         </div>
-        <p className="text-xs text-[#5A6B7C] leading-relaxed">
-          Votre formule <strong className="text-[#0F2336]">{currentPlan.name}</strong> autorise{' '}
-          <strong className="text-[#0F2336]">
-            {maxDevicesAllowed} {maxDevicesAllowed > 1 ? 'téléphones' : 'téléphone'}
-          </strong>{' '}
-          sur cette même boutique (sans payer un 2e abonnement). Déconnectez tout appareil inconnu en un clic.
-        </p>
-        <div className="rounded-lg border border-[#C6DAEE] bg-[#F8FBFF] px-3 py-2.5 text-[11px] text-[#334155] leading-relaxed">
-          <strong className="text-[#0B1F33]">Comment relier plusieurs gérants ?</strong>{' '}
-          L’enregistrement APK rattache déjà plusieurs téléphones à la même boutique (même numéro
-          propriétaire) pour le suivi de l’abonnement. Pour partager <strong>les ventes, produits et stocks en temps réel</strong> entre
-          les téléphones de vos gérants, il faudra activer la synchronisation Google native (voir carte « Sauvegarde Cloud Google » ci-dessus).
-        </div>
+
+        {localAccount && onChangeLocalAccountPin && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAccountPinFeedback(null);
+              if (newAccountPin !== confirmAccountPin) {
+                setAccountPinFeedback({
+                  ok: false,
+                  text: 'Les deux nouveaux codes PIN ne correspondent pas.',
+                });
+                return;
+              }
+              void runWithMinDelay('change-local-pin', async () => {
+                const res = await onChangeLocalAccountPin({
+                  currentPin: currentAccountPin,
+                  newPin: newAccountPin,
+                });
+                if (res.ok) {
+                  setCurrentAccountPin('');
+                  setNewAccountPin('');
+                  setConfirmAccountPin('');
+                  setAccountPinFeedback({
+                    ok: true,
+                    text: 'Votre code PIN personnel a bien été modifié.',
+                  });
+                } else {
+                  setAccountPinFeedback({
+                    ok: false,
+                    text: res.error || 'Impossible de modifier le code PIN.',
+                  });
+                }
+              });
+            }}
+            className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-[#090B10]">
+              <KeyRound className="w-4 h-4 text-[#D4AF37]" />
+              <span>Modifier mon code PIN de connexion</span>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              <input
+                type="password"
+                inputMode="numeric"
+                value={currentAccountPin}
+                onChange={(e) => setCurrentAccountPin(e.target.value)}
+                placeholder="Code PIN actuel"
+                className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#090B10] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                required
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  value={newAccountPin}
+                  onChange={(e) => setNewAccountPin(e.target.value)}
+                  placeholder="Nouveau PIN"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#090B10] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                  required
+                />
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  value={confirmAccountPin}
+                  onChange={(e) => setConfirmAccountPin(e.target.value)}
+                  placeholder="Confirmer"
+                  className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-[#DCE4ED] bg-white text-[#090B10] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                  required
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={isPendingKey('change-local-pin')}
+              className="w-full py-2 min-h-[38px] text-xs font-semibold rounded-lg bg-[#090B10] hover:bg-[#1D5CA4] text-white transition-colors disabled:opacity-70"
+            >
+              {isPendingKey('change-local-pin') ? 'Mise à jour…' : 'Enregistrer le nouveau PIN'}
+            </button>
+            {accountPinFeedback && (
+              <p
+                className={`text-[11px] font-medium ${
+                  accountPinFeedback.ok ? 'text-[#16794B]' : 'text-[#B83737]'
+                }`}
+              >
+                {accountPinFeedback.text}
+              </p>
+            )}
+          </form>
+        )}
+
+        {localAccountsSummary.length > 1 && onSwitchLocalProfile && (
+          <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3.5 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#090B10]">
+              <UserCheck className="w-4 h-4 text-[#1D5CA4]" />
+              <span>Profils locaux sur cet appareil</span>
+            </div>
+            <div className="space-y-1.5">
+              {localAccountsSummary.map((acc) => {
+                const isActiveProfile = localAccount?.accountId === acc.accountId;
+                return (
+                  <button
+                    key={acc.accountId}
+                    type="button"
+                    disabled={isActiveProfile}
+                    onClick={() => onSwitchLocalProfile(acc.accountId)}
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-left text-xs transition-colors ${
+                      isActiveProfile
+                        ? 'border-[#1D5CA4] bg-[#EFF5FB] text-[#090B10]'
+                        : 'border-[#DCE4ED] bg-white hover:bg-[#F1F5F9] text-[#090B10]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold truncate">{acc.boutiqueName}</p>
+                      <p className="text-[11px] text-[#5A6B7C] font-mono truncate">
+                        {acc.ownerName} · {acc.phoneDisplay}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-bold shrink-0 text-[#1D5CA4]">
+                      {isActiveProfile ? 'Actif' : 'Changer'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="divide-y divide-[#DCE4ED]">
           {sessions.map((s) => (
@@ -960,7 +1042,7 @@ export const BoutiqueSettingsView: React.FC<{
           className="w-full py-2.5 min-h-[44px] text-xs font-semibold border border-[#EFC2C2] text-[#B83737] bg-[#FDF1F1] hover:bg-[#FCE6E6] disabled:opacity-40 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
         >
           <LogOut className="w-3.5 h-3.5" />
-          <span>Déconnecter les autres appareils</span>
+          <span>Déconnecter les autres sessions</span>
         </button>
       </aside>
 
@@ -1271,7 +1353,9 @@ export const BoutiqueSettingsView: React.FC<{
               Transparence &amp; Protection des Données
             </h2>
             <p className="text-xs text-[#5A6B7C] leading-relaxed">
-              Votre boutique fonctionne en isolation stricte : l’annuaire de vos clients (noms, téléphones, commandes détaillées) reste exclusivement accessible à votre compte. La supervision technique de la plateforme porte uniquement sur l’état du service, les incidents de synchronisation, les alertes de sécurité et la conformité des abonnements, sans accès aux données personnelles de vos clients ni suppression de vos ventes.
+              Votre boutique fonctionne en mode autonome et en isolation stricte sur cet appareil :
+              vos produits, ventes, crédits et clients restent exclusivement sous votre contrôle,
+              sans compte Google ni serveur Cloud obligatoire.
             </p>
           </div>
         </div>
@@ -1281,7 +1365,7 @@ export const BoutiqueSettingsView: React.FC<{
   );
 };
 
-/* ── 11. MON ABONNEMENT ── */
+/* ── 11. ACCÈS À VIE (PAIEMENT UNIQUE 3 000 F CFA) ── */
 export const SubscriptionView: React.FC<{
   plans: SubscriptionPlan[];
   subscription: SubscriptionRecord;
@@ -1314,374 +1398,77 @@ export const SubscriptionView: React.FC<{
     provider: 'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA',
     reference?: string,
   ) => Promise<{ ok: boolean; text: string }> | void;
+  licenseSnapshot?: InstallationLicenseSnapshot;
+  onRecordOrangeMoneyPayment?: (
+    reference: string,
+    proofFileName?: string | null,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onActivateLifetimeLicenseWithCode?: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  onExportBackup?: () => void;
 }> = ({
-  plans,
   subscription,
-  payments,
   boutique,
-  today,
-  isCloudMode = false,
-  publicPaymentConfig = null,
-  merchantProfile = null,
-  merchantTrial = null,
-  billingPaymentRequests = [],
-  serverNowMs,
-  serverClockSynced = false,
-  onSubmitPaymentRequest,
-  onInitializeMerchantProfile,
-  reminderOptedOut = false,
-  notificationPermission = 'unsupported',
-  onOptOutReminders,
-  onEnableReminders,
-  onRequestNotificationPermission,
-  onRenewSubscription,
+  licenseSnapshot,
+  onRecordOrangeMoneyPayment,
+  onActivateLifetimeLicenseWithCode,
+  onExportBackup,
 }) => {
-  const [selectedPlan, setSelectedPlan] = useState<PlanId>(
-    subscription.planId === 'decouverte' ? 'standard' : subscription.planId,
+  const [fallbackSnapshot, setFallbackSnapshot] = useState<InstallationLicenseSnapshot | null>(
+    null,
   );
-  const [provider, setProvider] = useState<'Orange Money' | 'Moov Money' | 'Agrégateur UEMOA'>(
-    'Orange Money',
-  );
-  const [paymentReference, setPaymentReference] = useState('');
-  const [renewFeedback, setRenewFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-  const { isPendingKey, runWithMinDelay } = useDelayedValidation();
-  const submitting = isPendingKey('renew-plan');
 
-  const currentPlan =
-    plans.find((p) => p.id === subscription.planId) || plans[2] || plans[0];
-  const selectedPlanObj = plans.find((p) => p.id === selectedPlan) || currentPlan;
-  const nowMs = Date.now();
-  const isPeriodExpired =
-    subscription.status === 'Actif' &&
-    isSubscriptionPeriodExpired({
-      planId: subscription.planId,
-      startDate: subscription.startDate,
-      expirationDate: subscription.expirationDate,
-      nowMs,
+  useEffect(() => {
+    if (licenseSnapshot) return;
+    let active = true;
+    void evaluateInstallationLicense().then((snap) => {
+      if (active) setFallbackSnapshot(snap);
     });
-  const effectiveStatus = isPeriodExpired ? 'Expiré' : subscription.status;
-  const remainingDays = today
-    ? subscriptionDaysRemaining(subscription.expirationDate, today, nowMs)
-    : null;
-  const cumulativePreviewDate = today
-    ? computeCumulativeExpirationDate({
-        currentExpirationDate: subscription.expirationDate,
-        currentStatus: effectiveStatus,
-        currentPlanId: subscription.planId,
-        newPlanId: selectedPlan,
-        durationDays: selectedPlanObj.durationDays || 30,
-        today,
-        nowMs,
-      })
-    : null;
+    return () => {
+      active = false;
+    };
+  }, [licenseSnapshot]);
 
-  const handleRenewSubmit = async () => {
-    if (submitting) return;
-    setRenewFeedback(null);
-    await runWithMinDelay('renew-plan', async () => {
-      const result = await onRenewSubscription(selectedPlan, provider, paymentReference.trim() || undefined);
-      if (result) {
-        setRenewFeedback(result);
-        if (result.ok) {
-          setPaymentReference('');
-        }
-      } else {
-        setRenewFeedback({
-          ok: true,
-          text: `Demande de paiement (${provider}) enregistrée en attente de validation Admin.`,
-        });
-      }
-    });
-  };
+  const resolvedSnapshot: InstallationLicenseSnapshot = licenseSnapshot ??
+    fallbackSnapshot ?? {
+      status: 'trial_active',
+      isUnlocked: true,
+      installationId: 'BTK-INIT',
+      trialStartedAt: subscription.startDate,
+      trialEndsAt: subscription.expirationDate,
+      remainingMs: 48 * 60 * 60 * 1000,
+      remainingLabel: '48h 00m',
+      lifetimeActivatedAt: null,
+      pendingPaymentDeclaration: null,
+      lockReason: null,
+      clockRollbackDetected: false,
+    };
 
-  const payStatusTone = (status: SubscriptionPayment['status']) => {
-    if (status === 'Confirmé' || status === 'Confirmé (Démo)') return 'success' as const;
-    if (status === 'Échoué') return 'danger' as const;
-    return 'warning' as const;
-  };
-
-  const subStatusTone =
-    effectiveStatus === 'Actif'
-      ? ('success' as const)
-      : effectiveStatus === 'En attente de paiement'
-        ? ('warning' as const)
-        : ('danger' as const);
+  if (!boutique) {
+    return (
+      <TrustCallout tone="warning" icon={<AlertTriangle className="w-4 h-4" />}>
+        <p className="text-xs">
+          Aucune boutique active sélectionnée. Créez ou ouvrez votre boutique locale pour activer
+          votre accès à vie BOUTIKA-Pro (3 000 F CFA, paiement unique).
+        </p>
+      </TrustCallout>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      {boutique && (
-        <MerchantBillingPanel
-          isCloudMode={isCloudMode}
-          boutique={boutique}
-          subscription={subscription}
-          plans={plans}
-          publicPaymentConfig={publicPaymentConfig}
-          merchantProfile={merchantProfile}
-          merchantTrial={merchantTrial}
-          paymentRequests={billingPaymentRequests}
-          serverNowMs={serverNowMs ?? nowMs}
-          serverClockSynced={serverClockSynced}
-          onSubmitPaymentRequest={onSubmitPaymentRequest}
-          onInitializeMerchantProfile={onInitializeMerchantProfile}
-        />
-      )}
-
-      {!boutique && isCloudMode && (
-        <TrustCallout tone="info" icon={<Info className="w-4 h-4" />}>
-          <p className="text-xs">
-            <strong>Activation sécurisée par l’administrateur :</strong> après paiement Mobile Money,
-            votre demande passe en statut « En attente » puis votre formule est activée directement
-            par l’administrateur BOUTIKA-GESTION.
-          </p>
-        </TrustCallout>
-      )}
-      {!boutique && !isCloudMode && (
-        <TrustCallout tone="warning" icon={<Info className="w-4 h-4" />}>
-          <p className="text-xs">
-            <strong>Mode local hors ligne :</strong> vos données commerciales restent intactes sur
-            cet appareil. Pour soumettre et faire valider un abonnement, connectez-vous à votre
-            compte en ligne avec une connexion Internet.
-          </p>
-        </TrustCallout>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-5 rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs space-y-5">
-          <h2 className="text-base font-display font-bold text-[#0B1F33]">Votre formule actuelle</h2>
-          <div className="p-4 rounded-xl bg-[#0B1F33] text-white space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-display font-bold">{currentPlan.name}</span>
-              <StatusBadge tone={subStatusTone}>{effectiveStatus}</StatusBadge>
-            </div>
-            <p className="font-mono text-xl font-bold text-white tabular-nums">
-              {formatFCFA(currentPlan.priceFCFA)} /{' '}
-              {currentPlan.id === 'decouverte'
-                ? `${currentPlan.durationDays * 24}h (1 seule fois)`
-                : formatPlanDurationLabel(currentPlan.durationDays)}
-            </p>
-            <p className="text-xs text-[#DCE4ED] font-mono">
-              Début : {formatSubscriptionDateTime(subscription.startDate)} · Fin :{' '}
-              {formatSubscriptionDateTime(subscription.expirationDate)}
-            </p>
-          </div>
-
-          <div className="space-y-3 pt-1">
-            <h3 className="text-sm font-display font-bold text-[#0B1F33]">
-              Renouveler ou changer de formule
-            </h3>
-            <select
-              value={selectedPlan}
-              onChange={(e) => setSelectedPlan(e.target.value as PlanId)}
-              className="w-full px-3 py-2.5 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-            >
-              {plans
-                .filter((p) => p.dashboardAccess && p.id !== 'decouverte' && p.priceFCFA > 0)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} — {formatFCFA(p.priceFCFA)} / {formatPlanDurationLabel(p.durationDays)}
-                  </option>
-                ))}
-            </select>
-            <p className="text-[11px] text-[#5A6B7C]">
-              L’essai gratuit de 2 jours est réservé à la première inscription et valable une seule fois par boutique.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(['Orange Money', 'Moov Money', 'Agrégateur UEMOA'] as const).map((prov) => (
-                <button
-                  key={prov}
-                  type="button"
-                  onClick={() => setProvider(prov)}
-                  className={`p-2.5 min-h-[54px] text-xs font-semibold rounded-lg border transition-colors ${
-                    provider === prov
-                      ? 'bg-[#1D5CA4] text-white border-[#1D5CA4]'
-                      : 'bg-white text-[#5A6B7C] border-[#DCE4ED] hover:bg-[#F1F5F9]'
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5 mx-auto mb-1" />
-                  {prov}
-                </button>
-              ))}
-            </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="renew-payment-ref"
-                className="block text-xs font-medium text-[#5A6B7C]"
-              >
-                Référence de transaction {provider} (optionnel)
-              </label>
-              <input
-                id="renew-payment-ref"
-                type="text"
-                maxLength={80}
-                value={paymentReference}
-                onChange={(e) => setPaymentReference(e.target.value)}
-                placeholder="Ex : OM-2026-845920"
-                className="w-full px-3 py-2.5 text-sm rounded-lg border border-[#DCE4ED] bg-white text-[#0F2336] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
-              />
-            </div>
-            {renewFeedback && (
-              <TrustCallout tone={renewFeedback.ok ? 'success' : 'danger'}>
-                <p className="text-xs font-medium">{renewFeedback.text}</p>
-              </TrustCallout>
-            )}
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => void handleRenewSubmit()}
-              className="w-full py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#0B1F33] hover:bg-[#1E4163] disabled:opacity-75 rounded-xl inline-flex items-center justify-center gap-2 transition-colors"
-            >
-              {submitting ? (
-                <>
-                  <ValidationSpinner size="sm" />
-                  <span>Vérification &amp; envoi…</span>
-                </>
-              ) : (
-                `Envoyer demande de paiement (${provider})`
-              )}
-            </button>
-
-            {remainingDays !== null &&
-              remainingDays > 0 &&
-              effectiveStatus === 'Actif' &&
-              subscription.planId !== 'decouverte' &&
-              cumulativePreviewDate && (
-                <TrustCallout tone="success">
-                  <p className="text-xs">
-                    Renouvellement cumulatif : vos <strong>{remainingDays} jour(s) restant(s)</strong>{' '}
-                    s&apos;ajouteront automatiquement (nouvelle échéance estimée :{' '}
-                    <strong className="font-mono">
-                      {formatSubscriptionDateTime(cumulativePreviewDate)}
-                    </strong>
-                    ).
-                  </p>
-                </TrustCallout>
-              )}
-          </div>
-
-          {/* Préférences des rappels toutes les 5 heures (dès J-5) */}
-          <div className="pt-4 border-t border-[#DCE4ED] space-y-2.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[#0B1F33]">
-                Rappels de renouvellement (dès J-5, toutes les 5 h)
-              </span>
-              <StatusBadge tone={reminderOptedOut ? 'neutral' : 'success'}>
-                {reminderOptedOut ? 'Refusés' : 'Actifs'}
-              </StatusBadge>
-            </div>
-            <p className="text-[#5A6B7C] leading-relaxed">
-              À partir de 5 jours avant l&apos;échéance, un rappel vous invite à renouveler toutes
-              les 5 heures (même hors application si les alertes système sont autorisées).
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {!reminderOptedOut && onOptOutReminders && (
-                <button
-                  type="button"
-                  onClick={onOptOutReminders}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#DCE4ED] bg-[#F1F5F9] text-[#0F2336] hover:bg-[#DCE4ED] transition-colors"
-                >
-                  <BellOff className="w-3.5 h-3.5" />
-                  <span>Refuser de recevoir d&apos;autres rappels</span>
-                </button>
-              )}
-              {reminderOptedOut && onEnableReminders && (
-                <button
-                  type="button"
-                  onClick={onEnableReminders}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#C6DAEE] bg-[#EFF5FB] text-[#1D5CA4] hover:bg-[#E2ECF7] transition-colors"
-                >
-                  <BellRing className="w-3.5 h-3.5" />
-                  <span>Réactiver les rappels</span>
-                </button>
-              )}
-              {!reminderOptedOut &&
-                notificationPermission === 'default' &&
-                onRequestNotificationPermission && (
-                  <button
-                    type="button"
-                    onClick={onRequestNotificationPermission}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg bg-[#0B1F33] hover:bg-[#1E4163] text-white transition-colors"
-                  >
-                    <BellRing className="w-3.5 h-3.5" />
-                    <span>Autoriser les alertes hors appli</span>
-                  </button>
-                )}
-            </div>
-          </div>
-        </div>
-
-        <section className="lg:col-span-7 rounded-xl border border-[#DCE4ED] bg-white shadow-xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#DCE4ED]">
-            <h2 className="text-base font-display font-bold text-[#0B1F33]">
-              Historique des paiements d’abonnement
-            </h2>
-          </div>
-
-          {payments.length === 0 ? (
-            <p className="p-6 text-xs text-[#5A6B7C] text-center">
-              Aucun paiement enregistré pour le moment.
-            </p>
-          ) : (
-            <>
-              <div className="sm:hidden divide-y divide-[#DCE4ED]">
-                {payments.map((pay) => (
-                  <div key={pay.id} className="p-4 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#0F2336] break-words">
-                          {pay.planName}
-                        </p>
-                        <p className="text-xs text-[#5A6B7C]">{pay.provider}</p>
-                      </div>
-                      <span className="font-mono text-sm font-bold tabular-nums text-[#0B1F33] shrink-0">
-                        {formatFCFA(pay.amountFCFA)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono text-[#5A6B7C]">
-                        {pay.date} · {pay.reference}
-                      </span>
-                      <StatusBadge tone={payStatusTone(pay.status)}>{pay.status}</StatusBadge>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead>
-                    <tr className="border-b border-[#DCE4ED] text-xs text-[#5A6B7C] bg-[#F1F5F9]">
-                      <th className="py-3 px-4 font-semibold">Date</th>
-                      <th className="py-3 px-4 font-semibold">Formule</th>
-                      <th className="py-3 px-4 font-semibold">Moyen</th>
-                      <th className="py-3 px-4 font-semibold">Référence</th>
-                      <th className="py-3 px-4 font-semibold">Statut</th>
-                      <th className="py-3 px-4 text-right font-semibold">Montant</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#DCE4ED]">
-                    {payments.map((pay) => (
-                      <tr key={pay.id} className="hover:bg-[#F1F5F9] transition-colors">
-                        <td className="py-3 px-4 font-mono text-xs text-[#5A6B7C]">{pay.date}</td>
-                        <td className="py-3 px-4 font-medium text-[#0F2336]">{pay.planName}</td>
-                        <td className="py-3 px-4 text-xs text-[#5A6B7C]">{pay.provider}</td>
-                        <td className="py-3 px-4 font-mono text-xs text-[#5A6B7C]">
-                          {pay.reference}
-                        </td>
-                        <td className="py-3 px-4">
-                          <StatusBadge tone={payStatusTone(pay.status)}>{pay.status}</StatusBadge>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-[#0B1F33]">
-                          {formatFCFA(pay.amountFCFA)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </section>
-      </div>
-    </div>
+    <LifetimeActivationView
+      boutique={boutique}
+      subscription={subscription}
+      licenseSnapshot={resolvedSnapshot}
+      onRecordOrangeMoneyPayment={
+        onRecordOrangeMoneyPayment ??
+        (async () => ({ ok: false, error: 'Enregistrement indisponible dans cette vue.' }))
+      }
+      onActivateWithCode={
+        onActivateLifetimeLicenseWithCode ??
+        (async () => ({ ok: false, error: 'Activation indisponible dans cette vue.' }))
+      }
+      onExportBackup={onExportBackup}
+    />
   );
 };
+

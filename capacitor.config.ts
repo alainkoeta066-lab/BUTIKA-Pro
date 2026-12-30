@@ -2,30 +2,26 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.boutika',
-  appName: 'BOUTIKA-GESTION',
+  appName: 'BOUTIKA-Pro',
   webDir: 'dist',
   plugins: {
     SplashScreen: {
       launchAutoHide: true,
       launchShowDuration: 1000,
-      backgroundColor: '#17324D',
+      backgroundColor: '#090B10',
       showSpinner: false,
     },
     StatusBar: {
       overlaysWebView: false,
       style: 'DARK',
-      backgroundColor: '#17324D',
+      backgroundColor: '#090B10',
     },
     SystemBars: {
       insetsHandling: 'native',
       style: 'DARK',
     },
     LocalNotifications: {
-      iconColor: '#17324D',
-    },
-    FirebaseAuthentication: {
-      skipNativeAuth: false,
-      providers: ['google.com', 'phone'],
+      iconColor: '#D4AF37',
     },
   },
 };

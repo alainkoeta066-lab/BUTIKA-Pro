@@ -5,17 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="light only" />
     <meta name="supported-color-schemes" content="light" />
-    <title>BOUTIKA-GESTION — Assistant commercial intelligent pour boutiques</title>
-    <meta name="description" content="Plateforme SaaS intelligente de gestion commerciale pour les commerçants du Burkina Faso et d'Afrique francophone." />
-    <meta property="og:title" content="BOUTIKA-GESTION — Assistant commercial intelligent" />
-    <meta property="og:description" content="Gérez vos stocks, vos ventes et vos clients avec BOUTIKA-GESTION." />
+    <title>BOUTIKA-Pro — Gestion commerciale autonome & hors ligne</title>
+    <meta name="description" content="Application commerciale simple, rapide et 100% autonome pour gérer votre boutique hors ligne : ventes, stocks, crédits clients, bilans PDF et accès à vie." />
+    <meta property="og:title" content="BOUTIKA-Pro — Gestion commerciale autonome" />
+    <meta property="og:description" content="Gérez vos stocks, vos ventes, vos crédits clients et vos bilans hors ligne avec BOUTIKA-Pro." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#17324D" />
+    <meta name="theme-color" content="#090B10" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="BOUTIKA-GESTION" />
+    <meta name="apple-mobile-web-app-title" content="BOUTIKA-Pro" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <script>
@@ -404,24 +404,24 @@
           var bootPhase = sanitizeText(window.__BTK_BOOT_STAGE__ || 'unknown');
           var safeStage = baseStage === 'watchdog' && bootPhase ? baseStage + ':' + bootPhase : baseStage;
           window.__BTK_LAST_REPORT__ =
-            'BOUTIKA AI — Diagnostic de démarrage\n' +
+            'BOUTIKA-Pro — Diagnostic de démarrage\n' +
             'Identifiant : ' + diagId + '\n' +
             'Étape : ' + safeStage + '\n' +
             'Environnement : ' + envInfo + '\n' +
             'Détail technique : ' + safeDetail;
 
           root.innerHTML =
-            '<div style="min-height:100vh;background:#F4F7FA;color:#172B3A;font-family:system-ui,-apple-system,sans-serif;padding:20px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">' +
+            '<div style="min-height:100vh;background:#F4F7FA;color:#090B10;font-family:system-ui,-apple-system,sans-serif;padding:20px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;">' +
               '<div style="max-width:420px;width:100%;background:#FFFFFF;border:1px solid #DCE4ED;border-radius:16px;padding:22px;box-sizing:border-box;">' +
-                '<div style="font-size:17px;font-weight:700;color:#071B3A;margin-bottom:4px;">BOUTIKA AI rencontre un problème de démarrage</div>' +
-                '<div style="font-size:12px;font-family:monospace;color:#5A6B7C;margin-bottom:12px;">Diagnostic : <b style="color:#172B3A;">' + escapeHtml(diagId) + '</b></div>' +
-                '<div style="font-size:13px;line-height:1.5;color:#172B3A;margin-bottom:12px;">' + escapeHtml(explainError(safeDetail)) + '</div>' +
-                '<div style="font-size:11px;line-height:1.45;background:#F7F9FC;border:1px solid #DCE4ED;border-radius:10px;padding:10px;color:#172B3A;word-break:break-word;margin-bottom:14px;">' +
+                '<div style="font-size:17px;font-weight:700;color:#090B10;margin-bottom:4px;">BOUTIKA-Pro rencontre un problème de démarrage</div>' +
+                '<div style="font-size:12px;font-family:monospace;color:#5A6B7C;margin-bottom:12px;">Diagnostic : <b style="color:#090B10;">' + escapeHtml(diagId) + '</b></div>' +
+                '<div style="font-size:13px;line-height:1.5;color:#0F131B;margin-bottom:12px;">' + escapeHtml(explainError(safeDetail)) + '</div>' +
+                '<div style="font-size:11px;line-height:1.45;background:#F7F9FC;border:1px solid #DCE4ED;border-radius:10px;padding:10px;color:#0F131B;word-break:break-word;margin-bottom:14px;">' +
                   escapeHtml(safeDetail) + '<br><span style="color:#5A6B7C;">Étape : ' + escapeHtml(safeStage) + ' · ' + escapeHtml(envInfo) + '</span>' +
                 '</div>' +
                 '<div style="display:flex;flex-direction:column;gap:8px;">' +
-                  '<button type="button" onclick="window.__BTK_RETRY_CLEAN_BOOT__(this)" style="width:100%;min-height:44px;background:#071B3A;color:#FFFFFF;border:0;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;">Réessayer</button>' +
-                  '<button type="button" onclick="window.__BTK_COPY_BOOT_DIAG__(this)" style="width:100%;min-height:44px;background:#FFFFFF;color:#172B3A;border:1px solid #DCE4ED;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;">Copier le diagnostic</button>' +
+                  '<button type="button" onclick="window.__BTK_RETRY_CLEAN_BOOT__(this)" style="width:100%;min-height:44px;background:#090B10;color:#FFFFFF;border:0;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;">Réessayer</button>' +
+                  '<button type="button" onclick="window.__BTK_COPY_BOOT_DIAG__(this)" style="width:100%;min-height:44px;background:#FFFFFF;color:#090B10;border:1px solid #DCE4ED;border-radius:12px;font-size:13px;font-weight:600;cursor:pointer;">Copier le diagnostic</button>' +
                 '</div>' +
               '</div>' +
             '</div>';
@@ -487,11 +487,11 @@
       })();
     </script>
   </head>
-  <body class="bg-[#F4F7FA] text-[#172B3A] antialiased selection:bg-[#2864A5] selection:text-white">
+  <body class="bg-[#F4F7FA] text-[#090B10] antialiased selection:bg-[#1D5CA4] selection:text-white">
     <div id="root">
-      <div style="min-height:100vh;background:#17324D;color:#FFFFFF;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:24px;box-sizing:border-box;text-align:center;">
-        <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em;margin-bottom:8px;">BOUTIKA<span style="color:#DFBE6D;"> AI</span></div>
-        <div style="font-size:13px;color:#CBD5E1;">Chargement de votre boutique…</div>
+      <div style="min-height:100vh;background:#090B10;color:#FFFFFF;font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:24px;box-sizing:border-box;text-align:center;">
+        <div style="font-size:20px;font-weight:700;letter-spacing:-0.02em;margin-bottom:8px;">BOUTIKA<span style="color:#D4AF37;">-Pro</span></div>
+        <div style="font-size:13px;color:#CBD5E1;">Chargement de votre boutique locale…</div>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>

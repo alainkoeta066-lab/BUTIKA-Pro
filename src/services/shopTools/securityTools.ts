@@ -90,7 +90,7 @@ function makeAccountOwnerTool(): ShopTool<Record<string, never>> {
         ...(snap.ownerProfile?.secondaryPhone ? [`• Téléphone secondaire : ${snap.ownerProfile.secondaryPhone}`] : []),
         ...(snap.ownerProfile?.email ? [`• Email : ${snap.ownerProfile.email}`] : []),
         `• Protection mot de passe propriétaire : ${hasPwd ? 'Activée' : 'Non configurée (Paramètres > Espace Propriétaire)'}`,
-        `• Abonnement : ${snap.plan.name} (${snap.subscription.status}, exp. ${snap.subscription.expirationDate}${daysLeft !== null ? `, ${daysLeft} j` : ''})`,
+        `• Abonnement : ${(snap.plan || { name: 'Essai / À vie' }).name} (${snap.subscription.status}, exp. ${snap.subscription.expirationDate}${daysLeft !== null ? `, ${daysLeft} j` : ''})`,
         ...(curSession ? [`• Appareil principal : ${curSession.device}`] : []),
       ];
 
@@ -132,15 +132,16 @@ function makeAiQuotaStatusTool(): ShopTool<Record<string, never>> {
     run(snap) {
       const logs = readBoutiqueRows(snap.boutique.id, snap.aiUsage, 'aiUsage');
       const used = logs.reduce((sum, u) => sum + u.creditsUsed, 0);
-      const quota = Math.max(0, snap.plan.aiMonthlyQuota);
+      const planName = snap.plan?.name ?? 'BOUTIKA-Pro';
+      const quota = Math.max(0, snap.plan?.aiMonthlyQuota ?? 0);
       const remaining = Math.max(0, quota - used);
       const freeCalls = logs.filter((u) => u.creditsUsed === 0).length;
 
       return {
         ok: true,
-        text: `Quota IA (${snap.plan.name}) :\n• Crédits utilisés : ${used} / ${quota}\n• Crédits restants : ${remaining}\n• Appels métier sans crédit (0 crédit) : ${freeCalls} sur ${logs.length} requête(s)`,
+        text: `Quota IA (${planName}) :\n• Crédits utilisés : ${used} / ${quota}\n• Crédits restants : ${remaining}\n• Appels métier sans crédit (0 crédit) : ${freeCalls} sur ${logs.length} requête(s)`,
         data: { used, quota, remaining, freeCalls },
-        sources: [`Journal IA (${logs.length})`, `Formule ${snap.plan.name}`],
+        sources: [`Journal IA (${logs.length})`, `Formule ${planName}`],
         rowsUsed: logs.length,
       };
     },

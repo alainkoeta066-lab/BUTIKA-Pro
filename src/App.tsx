@@ -5,8 +5,6 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { lazyWithRetry } from './utils/lazyWithRetry';
-import { AdminAccessDeniedView } from './components/boutika/AdminAccessDeniedView';
-import { AdminSecurityGate } from './components/boutika/AdminSecurityGate';
 import { AuthAndBillingFlow } from './components/boutika/AuthAndBillingFlow';
 import { ShopLockScreen } from './components/boutika/ShopLockScreen';
 import { onAuthStateChanged, type User } from 'firebase/auth';
@@ -146,11 +144,6 @@ import {
   type LocalPhoneAccountSummary,
 } from './utils/googleAuthDraft';
 
-const AdminConsoleView = lazyWithRetry(() =>
-  import('./components/boutika/AdminConsoleView').then((m) => ({
-    default: m.AdminConsoleView,
-  })),
-);
 const MerchantShell = lazyWithRetry(() =>
   import('./components/boutika/MerchantShell').then((m) => ({
     default: m.MerchantShell,
@@ -158,6 +151,7 @@ const MerchantShell = lazyWithRetry(() =>
 );
 import { CLOUD_FALLBACK_TO_LOCAL_MSG } from './services/nativeGoogleAuth';
 import {
+  changeLocalAccountPin,
   createLocalPhoneAccount,
   listLegacyUnattachedShops,
   listLocalAccountsSummary,
@@ -169,6 +163,11 @@ import {
   validateLocalAccountPin,
   verifyActiveLocalAccountPin,
 } from './services/localMerchantAuth';
+import {
+  activateLifetimeLicenseWithCode,
+  evaluateInstallationLicense,
+  recordOrangeMoneyPaymentDeclaration,
+} from './services/installationLicense';
 import {
   ackApkCommand,
   fetchPublicPlatformConfigFromApi,
@@ -278,6 +277,7 @@ import {
   BoutiqueSupplier,
   DigestLogEntry,
   DigestLogStatus,
+  InstallationLicenseSnapshot,
   LocalMerchantAccount,
   MerchantSection,
   MobileMoneyOperatorConfig,
@@ -541,33 +541,23 @@ function emptyAdminCloudState(): AdminCloudState {
   };
 }
 
-function isAdminUrlRequested(): boolean {
-  if (typeof window === 'undefined') return false;
-  const normalizedPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
-  const params = new URLSearchParams(window.location.search);
-  return (
-    normalizedPath === '/admin' ||
-    params.get('admin') === '1' ||
-    window.location.hash.toLowerCase() === '#/admin'
-  );
-}
-
 export default function App() {
   const initialEntryPref = useMemo(() => safeLoad(ENTRY_PREF_KEY, isEntryPrefValue), []);
   const [surface, setSurface] = useState<AppSurface>(() => {
-    if (isAdminUrlRequested()) {
-      return 'admin';
-    }
     const hasLocalSession = Boolean(readSyncLocalSession());
-    return initialEntryPref?.surface === 'merchant' &&
-      (initialEntryPref.mode === 'cloud' ||
-        initialEntryPref.hasOnboardedLocal === true ||
-        hasLocalSession)
-      ? 'merchant'
-      : 'public';
+    if (hasLocalSession) {
+      return initialEntryPref?.surface === 'public' ? 'public' : 'merchant';
+    }
+    if (initialEntryPref?.surface === 'public') {
+      return 'public';
+    }
+    if (initialEntryPref?.surface === 'merchant' && initialEntryPref.hasOnboardedLocal === true) {
+      return 'merchant';
+    }
+    return 'auth';
   });
-  const [adminEntryMode, setAdminEntryMode] = useState<'direct_url' | 'shield' | 'settings'>(() =>
-    isAdminUrlRequested() ? 'direct_url' : 'shield',
+  const [adminEntryMode, setAdminEntryMode] = useState<'direct_url' | 'shield' | 'settings'>(
+    'shield',
   );
   const [adminSession, setAdminSession] = useState<{ token: string; expiresAt: number } | null>(
     null,
@@ -634,47 +624,21 @@ export default function App() {
     const prev = safeLoad(ENTRY_PREF_KEY, isEntryPrefValue);
     safeSave(ENTRY_PREF_KEY, {
       surface: 'public',
-      mode: prev?.mode ?? 'local',
+      mode: 'local',
       hasOnboardedLocal: prev?.hasOnboardedLocal ?? false,
     });
-    if (typeof window !== 'undefined' && isAdminUrlRequested()) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('admin');
-      if (url.hash.toLowerCase() === '#/admin') {
-        url.hash = '';
-      }
-      if (url.pathname.replace(/\/+$/, '').toLowerCase() === '/admin') {
-        url.pathname = '/';
-      }
-      window.history.replaceState(null, '', url.toString());
-    }
-    setAdminEntryMode('direct_url');
+    setAdminEntryMode('shield');
     setSurface('public');
   }, []);
 
   const openAdminPortal = useCallback(() => {
     setAdminEntryMode('settings');
-    setSurface('admin');
+    setSurface('public');
   }, []);
 
   const openAdminPortalFromShield = useCallback(() => {
     setAdminEntryMode('shield');
-    setSurface('admin');
-  }, []);
-
-  useEffect(() => {
-    const syncAdminFromUrl = () => {
-      if (isAdminUrlRequested()) {
-        setAdminEntryMode('direct_url');
-        setSurface('admin');
-      }
-    };
-    window.addEventListener('hashchange', syncAdminFromUrl);
-    window.addEventListener('popstate', syncAdminFromUrl);
-    return () => {
-      window.removeEventListener('hashchange', syncAdminFromUrl);
-      window.removeEventListener('popstate', syncAdminFromUrl);
-    };
+    setSurface('public');
   }, []);
 
   // Configuration native Capacitor (barre d'état, écran de démarrage, bouton Retour Android)
@@ -710,7 +674,7 @@ export default function App() {
         requestExitRef.current('apk_exit');
         return;
       }
-      if (current.surface === 'auth' || current.surface === 'onboarding' || current.surface === 'admin') {
+      if (current.surface === 'auth' || current.surface === 'onboarding') {
         setSurface('public');
         return;
       }
@@ -768,6 +732,19 @@ export default function App() {
   const [subscriptionPayments, setSubscriptionPayments] = useState<SubscriptionPayment[]>(
     () => initialLocalShop?.subscriptionPayments ?? [],
   );
+  const [licenseSnapshot, setLicenseSnapshot] = useState<InstallationLicenseSnapshot>({
+    status: 'trial_active',
+    isUnlocked: true,
+    installationId: 'BTK-INIT',
+    trialStartedAt: null,
+    trialEndsAt: null,
+    remainingMs: 48 * 60 * 60 * 1000,
+    remainingLabel: '48h 00m',
+    lifetimeActivatedAt: null,
+    pendingPaymentDeclaration: null,
+    lockReason: null,
+    clockRollbackDetected: false,
+  });
   const [ownerProfile, setOwnerProfile] = useState<OwnerProfileRecord>(() => {
     const base = initialLocalShop?.ownerProfile ?? defaultOwnerProfile();
     const persistedPhoto = loadStoredProfilePhoto(initialLocalShop?.boutique?.id);
@@ -1446,143 +1423,21 @@ export default function App() {
     startMerchantCloudSubscription(uid);
   }, [firebaseUser, startMerchantCloudSubscription]);
 
-  // Vérification autoritaire côté serveur du rôle plateforme propriétaire (aucune décision purement frontend par e-mail)
+  // Console Admin Cloud définitivement désactivée : aucune vérification serveur admin ni blocage Cloud au démarrage
   useEffect(() => {
-    if (!authReady) return;
-    if (!firebaseUser) {
-      setServerAdminAuth({ status: 'denied', role: 'unauthenticated' });
-      setAdminSession(null);
-      return;
-    }
-    // Ne pas appeler l'endpoint admin hors de la surface /admin (aucune vérification par e-mail côté client)
-    if (surface !== 'admin') {
-      setServerAdminAuth((prev) => ({ status: 'idle', role: prev.role }));
-      setAdminSession(null);
-      return;
-    }
-
-    let cancelled = false;
-    setServerAdminAuth((prev) => ({
-      status: 'checking',
-      role: prev.role,
-      iamCapabilities: prev.iamCapabilities,
-    }));
-
-    void verifyServerAdminRole({
-      directAdminUrl: surface === 'admin' && adminEntryMode === 'direct_url',
-      forceRefresh: adminRoleCheckNonce > 0,
-    }).then((res) => {
-      if (cancelled) return;
-      if (res.ok && res.authorized && res.role === 'platform_owner') {
-        setServerAdminAuth({
-          status: 'authorized',
-          role: res.role,
-          iamCapabilities: res.iamCapabilities,
-        });
-        return;
-      }
-
-      if (res.denied) {
-        setServerAdminAuth({
-          status: 'denied',
-          role: res.role,
-          iamCapabilities: res.iamCapabilities,
-          errorCode: res.code,
-          errorMessage: res.error,
-        });
-        setAdminSession(null);
-        setAdminCloud(emptyAdminCloudState());
-        if (surface === 'admin') {
-          void postPlatformEvent({
-            boutiqueId: merchantCloud.boutique?.id || 'platform',
-            boutiqueName: merchantCloud.boutique?.name || 'Console Admin',
-            type: 'unauthorized_admin_attempt',
-            severity: 'critical',
-            message: 'Tentative d’accès direct à /admin refusée (compte non propriétaire)',
-          });
-        }
-        return;
-      }
-
-      setServerAdminAuth({
-        status: 'error',
-        role: res.role,
-        iamCapabilities: res.iamCapabilities,
-        errorCode: res.code,
-        errorMessage:
-          res.error ||
-          'Impossible de vérifier vos droits administrateur auprès du serveur. Réessayez.',
-      });
-      setAdminSession(null);
-      setAdminCloud(emptyAdminCloudState());
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    authReady,
-    firebaseUser?.uid,
-    firebaseUser?.emailVerified,
-    surface,
-    adminEntryMode,
-    adminRoleCheckNonce,
-  ]);
-
-  const isCloudAdmin = serverAdminAuth.status === 'authorized';
-  const isCloudMerchantActive = Boolean(
-    firebaseUser && merchantCloud.boutique && merchantCloud.subscription,
-  );
-
-  // Chargement des données globales Admin UNIQUEMENT après confirmation serveur + 2FA déverrouillé
-  useEffect(() => {
-    if (
-      !firebaseUser ||
-      !isCloudAdmin ||
-      surface !== 'admin' ||
-      !adminSession ||
-      adminSession.expiresAt <= Date.now()
-    ) {
-      setAdminCloud(emptyAdminCloudState());
-      setAdminSupportThreads([]);
-      setAdminPaymentSettings(null);
-      setAdminPaymentSettingsHistory([]);
-      setAdminPaymentSettingsError(null);
-      setAdminBilling(createEmptyAdminBillingState());
-      setAdminRemoteControl(createEmptyAdminRemoteControlState());
-      return;
-    }
-
-    setAdminCloud((prev) => ({ ...prev, loading: true, error: null }));
+    setServerAdminAuth({ status: 'denied', role: 'unauthenticated' });
+    setAdminSession(null);
+    setAdminCloud(emptyAdminCloudState());
+    setAdminSupportThreads([]);
+    setAdminPaymentSettings(null);
+    setAdminPaymentSettingsHistory([]);
     setAdminPaymentSettingsError(null);
-    const unsubAdmin = subscribeAdminCloudData((next) => {
-      setAdminCloud(next);
-    });
-    const unsubSupportThreads = subscribeAdminSupportThreads((threads) => {
-      setAdminSupportThreads(threads);
-    });
-    const unsubPaymentSettings = subscribeAdminPaymentSettings({
-      onSettings: (settings) => {
-        setAdminPaymentSettingsError(null);
-        setAdminPaymentSettings(settings);
-      },
-      onHistory: (entries) => setAdminPaymentSettingsHistory(entries),
-      onError: (err) => setAdminPaymentSettingsError(formatAuthErrorFr(err)),
-    });
-    const unsubBilling = subscribeAdminBillingData((next) => {
-      setAdminBilling(next);
-    });
-    const unsubRemote = subscribeAdminRemoteControlData((next) => {
-      setAdminRemoteControl(next);
-    });
-    return () => {
-      unsubAdmin();
-      unsubSupportThreads();
-      unsubPaymentSettings();
-      unsubBilling();
-      unsubRemote();
-    };
-  }, [firebaseUser, isCloudAdmin, surface, adminSession, adminRefreshNonce]);
+    setAdminBilling(createEmptyAdminBillingState());
+    setAdminRemoteControl(createEmptyAdminRemoteControlState());
+  }, []);
+
+  const isCloudAdmin = false;
+  const isCloudMerchantActive = false;
 
   // Synchronisation temps réel du contrôle à distance côté commerçant
   const effectiveRemoteConfig = useMemo<EffectiveBoutiqueRemoteConfig | null>(() => {
@@ -1897,20 +1752,9 @@ export default function App() {
   }, [adminCloud.platformSettings]);
 
   useEffect(() => {
-    if (!isCloudAdmin || surface !== 'admin') {
-      if (adminSession !== null) setAdminSession(null);
-      return;
-    }
-    if (!adminSession) return;
-    const msLeft = adminSession.expiresAt - Date.now();
-    if (msLeft <= 0) {
+    if (adminSession !== null) {
       setAdminSession(null);
-      return;
     }
-    const timer = window.setTimeout(() => {
-      setAdminSession(null);
-    }, msLeft);
-    return () => window.clearTimeout(timer);
   }, [isCloudAdmin, surface, adminSession]);
 
   useEffect(() => {
@@ -3034,6 +2878,155 @@ export default function App() {
     return res;
   }, []);
 
+  const refreshInstallationLicense = useCallback(
+    async (opts?: { shop?: PersistedIsolatedShop | null }) => {
+      const snap = await evaluateInstallationLicense(
+        opts?.shop !== undefined ? { shop: opts.shop } : undefined,
+      );
+      setLicenseSnapshot(snap);
+      return snap;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void refreshInstallationLicense();
+    const timer = window.setInterval(() => {
+      void refreshInstallationLicense();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [refreshInstallationLicense, boutique.id]);
+
+  const handleRecordOrangeMoneyPayment = useCallback(
+    async (
+      reference: string,
+      _proofFileName?: string | null,
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const res = await recordOrangeMoneyPaymentDeclaration({
+        boutiqueId: boutique.id,
+        reference,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      await refreshInstallationLicense();
+      return { ok: true };
+    },
+    [boutique.id, refreshInstallationLicense],
+  );
+
+  const handleActivateLifetimeLicenseWithCode = useCallback(
+    async (code: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await activateLifetimeLicenseWithCode({
+        code,
+        boutiqueId: boutique.id,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
+      const nextSub: SubscriptionRecord = {
+        ...subscription,
+        planId: 'lifetime',
+        status: 'Actif',
+        startDate: res.record.issuedAt,
+        expirationDate: '2126-12-31T23:59:59.000Z',
+        autoRenew: false,
+      };
+      setSubscription(nextSub);
+      const shopToPersist: PersistedIsolatedShop = {
+        boutiqueId: boutique.id,
+        accountId: localAccount?.accountId ?? boutique.ownerAccountId ?? null,
+        accountMode: 'local',
+        boutique,
+        subscription: nextSub,
+        subscriptionPayments,
+        ownerProfile,
+        products,
+        movements,
+        sales,
+        orders,
+        clients,
+        expenses,
+        memories,
+        conversations,
+        usageLogs,
+        digestSettings,
+        digestLogs: digestLogs.slice(0, 10),
+        unsupportedQuestions: unsupportedQuestions.slice(0, 30),
+        shopLock,
+        lastBackupAt,
+        lifetimeLicense: res.record,
+        updatedAt: new Date().toISOString(),
+      };
+      try {
+        await saveIsolatedShop(shopToPersist);
+      } catch {
+        // Ne pas bloquer l'activation visuelle si l'écriture différée prend le relais
+      }
+      await refreshInstallationLicense({ shop: shopToPersist });
+      return { ok: true };
+    },
+    [
+      boutique,
+      subscription,
+      localAccount,
+      subscriptionPayments,
+      ownerProfile,
+      products,
+      movements,
+      sales,
+      orders,
+      clients,
+      expenses,
+      memories,
+      conversations,
+      usageLogs,
+      digestSettings,
+      digestLogs,
+      unsupportedQuestions,
+      shopLock,
+      lastBackupAt,
+      refreshInstallationLicense,
+    ],
+  );
+
+  const handleChangeLocalAccountPin = useCallback(
+    async (params: {
+      currentPin: string;
+      newPin: string;
+    }): Promise<{ ok: boolean; error?: string }> => {
+      if (!localAccount) {
+        return { ok: false, error: 'Aucun compte local actif.' };
+      }
+      const res = await changeLocalAccountPin({
+        accountId: localAccount.accountId,
+        currentPin: params.currentPin,
+        newPin: params.newPin,
+        newPinConfirm: params.newPin,
+      });
+      if (!res.ok) return { ok: false, error: res.error };
+      setLocalAccount(res.account);
+      await refreshLocalAccountsSummary();
+      return { ok: true };
+    },
+    [localAccount, refreshLocalAccountsSummary],
+  );
+
+  const handleSwitchLocalProfile = useCallback(
+    (accountId: string) => {
+      if (localAccount?.accountId === accountId) return;
+      setAuthMode('login');
+      setSurface('auth');
+    },
+    [localAccount],
+  );
+
+  const blockIfLicenseLocked = useCallback((): boolean => {
+    if (!licenseSnapshot.isUnlocked) {
+      setMerchantSection('subscription');
+      return true;
+    }
+    return false;
+  }, [licenseSnapshot.isUnlocked]);
+
   const handleCreateLocalPhoneAccount = useCallback(
     async (params: {
       phoneRaw: string;
@@ -3046,6 +3039,8 @@ export default function App() {
       address?: string;
       openingHours?: string;
       category?: string;
+      notes?: string;
+      photoDataUrl?: string | null;
       acceptedPayments?: PaymentMethodBF[];
       currency?: string;
       logoPreset: BoutiqueProfile['logoPreset'];
@@ -3060,26 +3055,22 @@ export default function App() {
       if (!res.ok) {
         return { ok: false, error: res.error };
       }
-      if (firebaseUser) {
-        setMerchantCloud(emptyMerchantCloudState());
-        setFirebaseUser(null);
-        await signOutCloud().catch(() => {});
-      }
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       applyIsolatedShopToReactState(res.shop, res.account);
       initPendingPostSignupGoal(res.shop.boutiqueId);
       await refreshLocalAccountsSummary();
-      setCloudFallbackNotice(params.fallbackFromCloud ? CLOUD_FALLBACK_TO_LOCAL_MSG : null);
+      await refreshInstallationLicense({ shop: res.shop });
+      setCloudFallbackNotice(null);
       enterMerchantSurface('local', true);
       setMerchantSection('dashboard');
       return { ok: true };
     },
     [
       plans,
-      firebaseUser,
       applyIsolatedShopToReactState,
       refreshLocalAccountsSummary,
+      refreshInstallationLicense,
       enterMerchantSurface,
     ],
   );
@@ -3094,21 +3085,22 @@ export default function App() {
       if (!res.ok) {
         return { ok: false, error: res.error };
       }
-      if (firebaseUser) {
-        setMerchantCloud(emptyMerchantCloudState());
-        setFirebaseUser(null);
-        await signOutCloud().catch(() => {});
-      }
       safeRemove(LOCAL_SHOP_STORAGE_KEY);
       safeRemove(LEGACY_LOCAL_SHOP_STORAGE_KEY);
       applyIsolatedShopToReactState(res.shop, res.account);
       await refreshLocalAccountsSummary();
+      await refreshInstallationLicense({ shop: res.shop });
       setCloudFallbackNotice(null);
       enterMerchantSurface('local', true);
       setMerchantSection('dashboard');
       return { ok: true };
     },
-    [firebaseUser, applyIsolatedShopToReactState, refreshLocalAccountsSummary, enterMerchantSurface],
+    [
+      applyIsolatedShopToReactState,
+      refreshLocalAccountsSummary,
+      refreshInstallationLicense,
+      enterMerchantSurface,
+    ],
   );
 
   const handleLocalSignOut = useCallback(async (): Promise<void> => {
@@ -3561,7 +3553,7 @@ export default function App() {
         setAdminSession(null);
       }
       await signOutCloud();
-      if (surface !== 'admin' && surface !== 'auth' && surface !== 'onboarding') {
+      if (surface !== 'auth' && surface !== 'onboarding') {
         safeSave(ENTRY_PREF_KEY, {
           surface: 'public',
           mode: 'local',
@@ -3801,7 +3793,7 @@ export default function App() {
   };
 
   const handleAddProduct = (p: Omit<BoutikaProduct, 'id' | 'boutiqueId' | 'createdAt'>) => {
-    if (isCloudMerchantBillingBlocked) {
+    if (blockIfLicenseLocked() || isCloudMerchantBillingBlocked) {
       setMerchantSection('subscription');
       return;
     }
@@ -3851,6 +3843,7 @@ export default function App() {
     id: string,
     p: Omit<BoutikaProduct, 'id' | 'boutiqueId' | 'createdAt'>,
   ) => {
+    if (blockIfLicenseLocked()) return;
     if (isCloudMerchantActive && firebaseUser) {
       const existing = activeProducts.find((item) => item.id === id);
       if (!existing) return;
@@ -3861,6 +3854,7 @@ export default function App() {
   };
 
   const handleDeleteProduct = (id: string) => {
+    if (blockIfLicenseLocked()) return;
     if (isCloudMerchantActive) {
       void deleteCloudProduct(activeBoutique.id, id, Math.max(0, activeProducts.length - 1));
       return;
@@ -3874,6 +3868,7 @@ export default function App() {
     quantity: number;
     reason: string;
   }) => {
+    if (blockIfLicenseLocked()) return;
     const target = activeProducts.find((p) => p.id === params.productId);
     if (!target) return;
 
@@ -3923,8 +3918,8 @@ export default function App() {
     clientName: string;
     advancePaid?: number;
   }) => {
-    if (trialStatus.expired || trialStatus.salesLimitReached || isCloudMerchantBillingBlocked) {
-      if (isCloudMerchantBillingBlocked) setMerchantSection('subscription');
+    if (blockIfLicenseLocked() || trialStatus.expired || trialStatus.salesLimitReached || isCloudMerchantBillingBlocked) {
+      if (!licenseSnapshot.isUnlocked || isCloudMerchantBillingBlocked) setMerchantSection('subscription');
       return;
     }
     const subtotal = params.items.reduce((acc, i) => acc + i.lineTotal, 0);
@@ -4136,7 +4131,7 @@ export default function App() {
     quantity: number;
     paymentMethod: PaymentMethodBF;
   }) => {
-    if (isCloudMerchantBillingBlocked) {
+    if (blockIfLicenseLocked() || isCloudMerchantBillingBlocked) {
       setMerchantSection('subscription');
       return;
     }
@@ -4170,6 +4165,7 @@ export default function App() {
   };
 
   const handleUpdateOrderStatus = (orderId: string, status: BoutikaOrder['status']) => {
+    if (blockIfLicenseLocked()) return;
     const existing = activeOrders.find((o) => o.id === orderId);
     if (!existing) return;
 
@@ -4226,6 +4222,7 @@ export default function App() {
   };
 
   const handleAddClient = (c: { name: string; phone: string; city: string }) => {
+    if (blockIfLicenseLocked()) return;
     const newClient: BoutikaClient = {
       id: `CLI-${Date.now().toString().slice(-6)}`,
       boutiqueId: activeBoutique.id,
@@ -4244,6 +4241,7 @@ export default function App() {
   };
 
   const handleRecordCreditRepayment = (clientId: string, amount: number) => {
+    if (blockIfLicenseLocked()) return;
     const target = activeClients.find((c) => c.id === clientId);
     if (!target) return;
     const today = todayDate();
@@ -4264,7 +4262,7 @@ export default function App() {
   };
 
   const handleAddExpense = (e: { label: string; category: string; amount: number }) => {
-    if (isCloudMerchantBillingBlocked) {
+    if (blockIfLicenseLocked() || isCloudMerchantBillingBlocked) {
       setMerchantSection('subscription');
       return;
     }
@@ -5423,36 +5421,7 @@ export default function App() {
             initialPlanId={authPlanId}
             plans={plans}
             initialBoutique={boutique}
-            cloudUserEmail={
-              firebaseUser?.email &&
-              (firebaseUser.emailVerified ||
-                firebaseUser.providerData?.some((p) => p?.providerId === 'password'))
-                ? firebaseUser.email
-                : null
-            }
-            cloudUserEmailVerified={Boolean(firebaseUser?.emailVerified)}
-            cloudUserAuthMethod={
-              firebaseUser?.providerData?.some((p) => p?.providerId === 'google.com')
-                ? 'google'
-                : firebaseUser?.providerData?.some((p) => p?.providerId === 'password')
-                  ? 'email'
-                  : firebaseUser?.phoneNumber
-                    ? 'phone'
-                    : null
-            }
-            cloudUserName={firebaseUser?.displayName ?? null}
-            cloudUserPhone={firebaseUser?.phoneNumber ?? null}
-            hasCloudBoutique={Boolean(merchantCloud.boutique)}
-            cloudBoutiqueLoading={firebaseUser !== null && merchantCloud.loading}
-            cloudBoutiqueError={merchantCloud.error ?? null}
-            onRetryCloudLookup={handleRetryMerchantCloudLookup}
-            cloudAuthBusy={cloudAuthBusy}
             onBackToPublic={exitToPublicSurface}
-            onGoogleAuthenticated={handleMerchantFirebaseAuthenticated}
-            onEmailAuthenticated={handleMerchantFirebaseAuthenticated}
-            onPhonePinAuthenticated={handleMerchantFirebaseAuthenticated}
-            onCompleteOnboarding={handleCompleteOnboarding}
-            onLoginExisting={() => enterMerchantSurface('local')}
             existingLocalAccounts={localAccountsSummary}
             onCreateLocalPhoneAccount={handleCreateLocalPhoneAccount}
             onLoginLocalPhoneAccount={handleLoginLocalPhoneAccount}
@@ -5508,11 +5477,6 @@ export default function App() {
             isOnline={isOnline}
             accountMode="local"
             onUnlock={() => setShopLock((prev) => ({ ...prev, locked: false }))}
-            onVerifyGoogleAccount={async () => ({
-              ok: false,
-              error:
-                'La vérification Google est désactivée pour les commerçants. Utilisez votre code PIN local.',
-            })}
             onVerifyLocalAccountPin={
               localAccount
                 ? async (pin) => {
@@ -5812,6 +5776,12 @@ export default function App() {
             onDismissRemoteAnnouncement={() => setRemoteAnnouncementBanner(null)}
             appVersion={APP_VERSION}
             currentDeviceRevokedReason={deviceRevokedReason}
+            licenseSnapshot={licenseSnapshot}
+            onRecordOrangeMoneyPayment={handleRecordOrangeMoneyPayment}
+            onActivateLifetimeLicenseWithCode={handleActivateLifetimeLicenseWithCode}
+            onChangeLocalAccountPin={handleChangeLocalAccountPin}
+            localAccountsSummary={localAccountsSummary}
+            onSwitchLocalProfile={handleSwitchLocalProfile}
           />
           </Suspense>
         )}
@@ -5853,141 +5823,7 @@ export default function App() {
         }}
       />
 
-      {surface === 'admin' &&
-        (!authReady ||
-        (firebaseUser !== null &&
-          (serverAdminAuth.status === 'checking' || serverAdminAuth.status === 'idle')) ? (
-          <div className="min-h-screen bg-[#17324D] text-white flex items-center justify-center p-6">
-            <div className="max-w-sm w-full rounded-xl border border-[#25476B] bg-[#102438] p-6 text-center space-y-3 shadow-2xl">
-              <div className="w-10 h-10 rounded-xl bg-[#17324D] text-white flex items-center justify-center mx-auto border border-[#25476B]">
-                <div className="w-4 h-4 rounded-full border-2 border-white border-t-[#087E83] animate-spin" />
-              </div>
-              <p className="text-sm font-display font-bold text-white">
-                Vérification des droits serveur…
-              </p>
-              <p className="text-xs text-[#C6DAEE]">
-                Aucune donnée d’administration n’est chargée avant validation serveur.
-              </p>
-            </div>
-          </div>
-        ) : adminEntryMode === 'direct_url' &&
-          (!firebaseUser || serverAdminAuth.status === 'denied') ? (
-          <Suspense
-            fallback={
-              <div className="min-h-screen bg-[#17324D] text-white flex items-center justify-center p-6">
-                <div className="w-6 h-6 rounded-full border-2 border-white border-t-[#087E83] animate-spin" />
-              </div>
-            }
-          >
-            <AdminAccessDeniedView
-              reason={
-                !firebaseUser
-                  ? 'unauthenticated'
-                  : !firebaseUser.emailVerified
-                    ? 'unverified'
-                    : serverAdminAuth.role === 'employee'
-                      ? 'employee'
-                      : 'merchant'
-              }
-              onBackToHome={exitToPublicSurface}
-              onGoToMerchant={
-                firebaseUser && merchantCloud.boutique
-                  ? () => enterMerchantSurface('cloud')
-                  : undefined
-              }
-            />
-          </Suspense>
-        ) : firebaseUser &&
-          serverAdminAuth.status === 'authorized' &&
-          adminSession !== null &&
-          adminSession.expiresAt > Date.now() ? (
-          <Suspense
-            fallback={
-              <div className="min-h-screen bg-[#102438] text-white flex items-center justify-center p-6">
-                <div className="w-6 h-6 rounded-full border-2 border-white border-t-[#087E83] animate-spin" />
-              </div>
-            }
-          >
-            <AdminConsoleView
-              plans={plans}
-              merchants={adminCloud.merchants}
-              platformPayments={adminCloud.platformPayments}
-              platformSettings={platformSettings}
-              unsupportedQuestions={adminCloud.unsupportedQuestions}
-              cloudUserEmail={firebaseUser?.email ?? null}
-              isCloudAdmin={isCloudAdmin}
-              cloudLoading={adminCloud.loading}
-              cloudError={adminCloud.error ?? null}
-              adminSessionToken={adminSession.token}
-              adminSessionExpiresAt={adminSession.expiresAt}
-              iamCapabilities={serverAdminAuth.iamCapabilities}
-              onLockAdmin={handleLockAdminConsole}
-              onSessionInvalidated={handleAdminSessionInvalidated}
-              onRefreshCloud={() => setAdminRefreshNonce((n) => n + 1)}
-              onSaveCloudConfig={handleSaveCloudConfig}
-              liveAppRelease={appRelease}
-              onUpdatePlan={handleUpdatePlan}
-              onReplacePlans={handleReplacePlans}
-              onUpdatePlatformSettings={setPlatformSettings}
-              onToggleMerchantStatus={handleToggleMerchantStatus}
-              onApprovePayment={handleApproveAdminPayment}
-              onRejectPayment={handleRejectAdminPayment}
-              paymentSettings={adminPaymentSettings}
-              paymentSettingsHistory={adminPaymentSettingsHistory}
-              paymentSettingsError={adminPaymentSettingsError}
-              onSavePaymentSettings={handleSavePaymentSettings}
-              onBackToPublic={exitToPublicSurface}
-              adminUid={firebaseUser?.uid ?? null}
-              supportThreads={adminSupportThreads}
-              billingMerchants={adminBilling.merchants}
-              billingTrials={adminBilling.trials}
-              billingPaymentRequests={adminBilling.paymentRequests}
-              billingSubscriptions={adminBilling.subscriptions}
-              billingLoading={adminBilling.loading}
-              billingError={adminBilling.error}
-              serverNowMs={serverNowMs}
-              billingActions={adminBillingActions}
-              remoteControlState={adminRemoteControl}
-              remoteControlActions={adminRemoteControlActions}
-            />
-          </Suspense>
-        ) : (
-          <Suspense
-            fallback={
-              <div className="min-h-screen bg-[#17324D] text-white flex items-center justify-center p-6">
-                <div className="w-6 h-6 rounded-full border-2 border-white border-t-[#087E83] animate-spin" />
-              </div>
-            }
-          >
-            <AdminSecurityGate
-              firebaseUserEmail={firebaseUser?.email ?? null}
-              firebaseEmailVerified={Boolean(firebaseUser?.emailVerified)}
-              isOwnerGoogleAuthorized={isCloudAdmin}
-              serverRoleStatus={serverAdminAuth.status}
-              serverRoleErrorCode={serverAdminAuth.errorCode ?? null}
-              serverRoleError={
-                serverAdminAuth.status === 'error'
-                  ? serverAdminAuth.errorMessage ??
-                    'Serveur de vérification momentanément indisponible.'
-                  : null
-              }
-              sessionNotice={adminGateNotice}
-              cloudAuthBusy={cloudAuthBusy}
-              cloudAuthError={cloudAuthError}
-              onGoogleSignIn={() => handleAdminOwnerSignIn()}
-              onGoogleSignOut={handleGoogleSignOut}
-              onRetryServerRoleCheck={retryServerAdminRoleCheck}
-              onVerified={(session) => {
-                setAdminGateNotice(null);
-                setAdminSession(session);
-              }}
-              onBackToPublic={exitToPublicSurface}
-            />
-          </Suspense>
-        ))}
-
-      {surface !== 'admin' &&
-        !(surface === 'merchant' && isShopLockActive(shopLock)) &&
+      {!(surface === 'merchant' && isShopLockActive(shopLock)) &&
         (() => {
           const effectiveRelease: AppReleaseInfo | null =
             appRelease ??

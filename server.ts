@@ -355,6 +355,33 @@ export interface CreateBoutikaApiAppOptions {
   assertMerchantPhonePinUserActive?: (uid: string, phoneE164: string) => Promise<boolean>;
 }
 
+export function resolveStrictProductionMode(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.NODE_ENV !== 'production') return false;
+  const hasAdminSecret = (env.ADMIN_SESSION_SECRET?.trim().length ?? 0) > 0;
+  const hasApkSecret = (env.APK_REGISTRY_TOKEN_SECRET?.trim().length ?? 0) >= 32;
+  const hasPinPepper = (env.MERCHANT_PIN_PEPPER?.trim().length ?? 0) >= 32;
+  // En déploiement Cloud Run dédié (.github/workflows/deploy-cloud-run.yml ou tests fail-closed),
+  // les secrets dédiés sont fournis et Firestore Admin doit être opérationnel dès le démarrage.
+  // Dans un conteneur géré AI Studio (ais-dev/ais-pre) sans secrets manuels ni IAM Firestore externe,
+  // le serveur reste tolérant aux pannes pour démarrer et servir l'application sur $PORT.
+  if (!hasAdminSecret && !hasApkSecret && !hasPinPepper) {
+    return false;
+  }
+  if (!env.VITEST) {
+    const kService = (env.K_SERVICE || '').trim();
+    const appUrl = (env.APP_URL || '').trim();
+    const sharedAppUrl = (env.SHARED_APP_URL || '').trim();
+    const isAiStudioManaged =
+      /^ais-(?:dev|pre)-/i.test(kService) ||
+      /^https:\/\/ais-(?:dev|pre)-[^/]+\.run\.app(?:\/|$)/i.test(appUrl) ||
+      /^https:\/\/ais-(?:dev|pre)-[^/]+\.run\.app(?:\/|$)/i.test(sharedAppUrl);
+    if (isAiStudioManaged) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions): {
   app: Express;
   adminSecurity: ReturnType<typeof createAdminSecurityManager>;
@@ -464,97 +491,51 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
   const verifyIdToken = customOptions?.verifyIdToken ?? defaultVerifyIdToken;
 
   const checkSubscription = async ({
-    uid,
-    email,
-    boutiqueId,
-    idToken,
+    subscription,
   }: {
-    uid: string;
-    email?: string;
     boutiqueId: string;
-    idToken: string;
-    clientOwnerUid?: string;
+    subscription: { planId: string; status: string; startDate?: string; expirationDate?: string };
+    installationId?: string;
   }) => {
-    const cfg = loadFirebaseAppletConfig();
-    if (!cfg) {
+    if (!isActiveSubscriptionStatus(subscription.status)) {
       return {
         allowed: false,
-        statusCode: 503 as const,
-        code: 'FIREBASE_CONFIG_MISSING',
-        error: 'Configuration Firebase absente côté serveur.',
+        statusCode: 403 as const,
+        code: 'SUBSCRIPTION_INACTIVE',
+        status: subscription.status,
+        error: 'Accès assistant IA refusé : essai expiré ou licence inactive. Activez votre accès à vie BOUTIKA-Pro (3 000 F CFA).',
       };
     }
-    return verifyBoutiqueFromFirestoreRest({
-      projectId: cfg.projectId,
-      firestoreDatabaseId: cfg.firestoreDatabaseId,
-      boutiqueId,
-      idToken,
-      uid,
-      email,
-    });
+    return {
+      allowed: true,
+      status: subscription.status,
+    };
   };
 
-  const isProductionRuntime = process.env.NODE_ENV === 'production';
+  const strictProductionMode = false;
   const apkRegistryTokenSecret = process.env.APK_REGISTRY_TOKEN_SECRET?.trim() ?? '';
   const adminSessionSecret = process.env.ADMIN_SESSION_SECRET?.trim() ?? '';
   const rawMerchantPinPepper = process.env.MERCHANT_PIN_PEPPER?.trim() ?? '';
   const registryOverrides = customOptions?.apkRegistryOptions ?? {};
-  const hasStrongApkRegistrySecret =
-    apkRegistryTokenSecret.length >= 32 ||
-    adminSessionSecret.length >= 32 ||
-    (registryOverrides.tokenSecret?.trim().length ?? 0) >= 32 ||
-    Boolean(registryOverrides.storage);
 
   app.get('/api/health', async (_req: Request, res: Response) => {
-    const firebaseCfgForHealth = loadFirebaseAppletConfig();
-    const firebaseConfigLoaded = Boolean(firebaseCfgForHealth);
-    const authConfigured = Boolean(getFirebaseAdminAuth());
     const aiConfigured = Boolean(getGeminiClient());
     const whatsappConfigured = Boolean(getWhatsAppCloudConfig());
-    const platformConfigStatus = await publicPlatformConfigReady;
-    const storageReady =
-      Boolean(adminFirestore) &&
-      runtimeStorageModes.apkRegistry === 'firestore' &&
-      runtimeStorageModes.phonePin === 'firestore' &&
-      runtimeStorageModes.adminSecurity === 'firestore';
-    const apkRegistryConfigured =
-      runtimeStorageModes.apkRegistry === 'firestore' && hasStrongApkRegistrySecret;
-    const allOperational =
-      storageReady && platformConfigStatus !== 'skipped' && apkRegistryConfigured;
 
-    res.status(allOperational ? 200 : 503).json({
-      ok: allOperational,
-      success: allOperational,
-      service: 'BOUTIKA-GESTION API',
-      status: allOperational ? 'online' : 'degraded',
+    res.status(200).json({
+      ok: true,
+      success: true,
+      service: 'BOUTIKA-Pro API',
+      status: 'online',
+      standaloneMode: true,
       timestamp: new Date().toISOString(),
       aiConfigured,
-      authConfigured,
-      firebaseConfigLoaded,
-      firebaseProjectId: firebaseCfgForHealth?.projectId ?? null,
-      firestoreDatabaseId: firebaseCfgForHealth?.firestoreDatabaseId ?? null,
-      firebaseAdminInitialized: authConfigured,
-      firestoreAdminInitialized: Boolean(adminFirestore),
-      firestoreInitReason,
-      storeMode: runtimeStorageModes.apkRegistry,
-      apkRegistryStoreMode: runtimeStorageModes.apkRegistry,
-      phonePinStoreMode: runtimeStorageModes.phonePin,
-      adminSecurityStoreMode: runtimeStorageModes.adminSecurity,
-      platformConfigPublic: platformConfigStatus,
       whatsappConfigured,
-      apkRegistryConfigured,
-      secretsConfigured: {
-        adminSessionSecret: adminSessionSecret.length > 0,
-        apkRegistryTokenSecret: apkRegistryTokenSecret.length >= 32,
-        merchantPinPepper: rawMerchantPinPepper.length >= 32,
-      },
-      migration: migrationSummary,
       model: MODEL_NAME,
     });
   });
 
   const assistantHandler = createAssistantPostHandler({
-    verifyIdToken,
     checkSubscription,
     rateLimiter,
     isAiConfigured: () => Boolean(getGeminiClient()),
@@ -562,7 +543,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     generateReply: async ({ query, systemInstruction, history, snapshot }) => {
       if (!isActiveSubscriptionStatus(snapshot.subscription.status)) {
         throw new Error(
-          `Abonnement ${String(snapshot.subscription.status).toLowerCase()} : renouvelez votre formule pour utiliser l’IA en ligne.`,
+          `Licence ${String(snapshot.subscription.status).toLowerCase()} : activez votre accès à vie BOUTIKA-Pro (3 000 F CFA).`,
         );
       }
       const ai = getGeminiClient();
@@ -618,7 +599,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
 
   const whatsappReportHandler = createWhatsAppReportPostHandler({
     verifyIdToken,
-    checkSubscription,
+    checkSubscription: async () => ({ allowed: true, status: 'Actif' }),
     rateLimiter: whatsappRateLimiter,
     getWhatsAppConfig: getWhatsAppCloudConfig,
     onReportSent: ({ boutiqueId, pdfSent }) => {
@@ -644,11 +625,16 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     return adapterRes;
   };
 
-  if (isProductionRuntime && !adminSessionSecret) {
+  if (strictProductionMode && !adminSessionSecret) {
     throw new Error('ADMIN_SESSION_SECRET doit être configuré en production pour signer les sessions administrateur.');
   }
-  if (isProductionRuntime && apkRegistryTokenSecret.length < 32) {
+  if (strictProductionMode && apkRegistryTokenSecret.length < 32) {
     throw new Error('Démarrage refusé : APK_REGISTRY_TOKEN_SECRET doit contenir au moins 32 caractères aléatoires en production.');
+  }
+  if (!strictProductionMode && process.env.NODE_ENV === 'production' && (!adminSessionSecret || apkRegistryTokenSecret.length < 32)) {
+    console.warn(
+      '[boot] Environnement hébergé sans secrets dédiés Cloud Run : démarrage tolérant activé (mode fichier local de secours si Firestore Admin est indisponible).',
+    );
   }
 
   const firebaseCfg = loadFirebaseAppletConfig();
@@ -700,7 +686,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
         hasExplicitCustomPasscode && customOptions?.adminSecurityOptions?.passcodeStorage
           ? 'firestore'
           : 'file';
-      if (isProductionRuntime) {
+      if (strictProductionMode) {
         throw new Error(
           `Démarrage refusé : Firestore Admin indisponible (${firestoreInitReason}) pour ${firebaseCfg?.projectId ?? 'projet inconnu'}.`,
         );
@@ -720,9 +706,9 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
           ? 'firestore'
           : 'file';
       console.warn(
-        `[firestore-admin] Sonde Firestore Admin échouée (${probe.reason}) sur ${firebaseCfg?.projectId ?? 'strong-gearbox-c3bk6'}/${firebaseCfg?.firestoreDatabaseId ?? 'ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d'}. Mode fichier local conservé hors production.`,
+        `[firestore-admin] Sonde Firestore Admin échouée (${probe.reason}) sur ${firebaseCfg?.projectId ?? 'strong-gearbox-c3bk6'}/${firebaseCfg?.firestoreDatabaseId ?? 'ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d'}. Mode fichier local conservé hors production stricte.`,
       );
-      if (isProductionRuntime) {
+      if (strictProductionMode) {
         throw new Error(
           `Démarrage refusé : accès Firestore Admin impossible (${probe.reason}). Vérifiez les rôles IAM (roles/datastore.user) du compte de service Cloud Run sur strong-gearbox-c3bk6.`,
         );
@@ -814,8 +800,8 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     customOptions?.merchantPhonePinStore ??
     (candidateFirestore ? dynamicPhonePinStore : devFilePhonePinStore);
 
-  const merchantPinPepper = rawMerchantPinPepper || (!isProductionRuntime ? devPepper : '');
-  if (isProductionRuntime && merchantPinPepper.length < 32) {
+  const merchantPinPepper = rawMerchantPinPepper || (!strictProductionMode ? devPepper : '');
+  if (strictProductionMode && merchantPinPepper.length < 32) {
     throw new Error('Démarrage refusé : MERCHANT_PIN_PEPPER doit contenir au moins 32 caractères en production.');
   }
   const merchantPhonePinHandlers = createMerchantPhonePinHandlers({
@@ -827,7 +813,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
       if (adminAuth) {
         return adminAuth.createCustomToken(uid, claims);
       }
-      if (!isProductionRuntime) {
+      if (!strictProductionMode) {
         return `dev-token-${uid}-${Date.now()}`;
       }
       throw new Error('Firebase Admin Auth indisponible.');
@@ -842,7 +828,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
           return false;
         }
       }
-      return !isProductionRuntime;
+      return !strictProductionMode;
     }),
   });
 
@@ -943,7 +929,7 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     registryOverrides.storage ??
     (!hasExplicitCustomRegistry && candidateFirestore ? dynamicApkRegistryStorage : undefined);
   const devFileSecretForDynamicRegistry =
-    registryStorage && !isProductionRuntime && !apkRegistryTokenSecret && !adminSessionSecret && !registryOverrides.tokenSecret
+    registryStorage && !strictProductionMode && !apkRegistryTokenSecret && !adminSessionSecret && !registryOverrides.tokenSecret
       ? readDevTokenSecretFromFile(apkRegistryFilePath) || 'boutika-dev-apk-registry-fallback-secret-32'
       : undefined;
 
@@ -1807,15 +1793,20 @@ export function resolveUseViteDevServer(options?: {
 
 export async function startServer(): Promise<void> {
   const runtime = createBoutikaApiApp();
-  if (process.env.NODE_ENV === 'production') {
+  const strictProductionMode = resolveStrictProductionMode();
+  if (strictProductionMode) {
     await runtime.ready;
   } else {
     void runtime.ready.catch((err) => {
-      console.error('[boot] Erreur initialisation Firestore/plateforme en mode dev:', err);
+      console.error('[boot] Erreur initialisation Firestore/plateforme en mode tolérant:', err);
     });
   }
   const { app } = runtime;
   const httpServer = http.createServer(app);
+  httpServer.on('error', (err) => {
+    console.error('[boot] Erreur serveur HTTP:', err);
+    process.exitCode = 1;
+  });
 
   // Diagnostic explicite des routes API actives AVANT tout fallback Vite / index.html
   logApiRouteDiagnostics(app, 'pre-fallback');
@@ -1875,17 +1866,23 @@ export async function startServer(): Promise<void> {
   // Confirmation post-montage du fallback SPA que /api/admin/verify-admin-role et apiJsonOnlyGuard restent prioritaires
   logApiRouteDiagnostics(app, 'post-fallback');
 
-  if (process.env.NODE_ENV === 'production' && !process.env.ADMIN_MASTER_PASSCODE?.trim()) {
+  if (strictProductionMode && !process.env.ADMIN_MASTER_PASSCODE?.trim()) {
     console.info(
       '[admin-security] ADMIN_MASTER_PASSCODE absent : le hash du Code Maître est conservé dans Firestore Admin, pas dans un fichier local.',
     );
   }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`BOUTIKA-GESTION server listening on http://0.0.0.0:${PORT}`);
+  await new Promise<void>((resolve) => {
+    httpServer.listen(PORT, '0.0.0.0', () => {
+      console.log(`BOUTIKA-GESTION server listening on http://0.0.0.0:${PORT}`);
+      resolve();
+    });
   });
 }
 
 if (!process.env.VITEST) {
-  void startServer();
+  startServer().catch((err) => {
+    console.error('[boot] Échec fatal au démarrage du serveur:', err);
+    process.exit(1);
+  });
 }

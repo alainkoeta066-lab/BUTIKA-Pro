@@ -1,8 +1,8 @@
-import { auth } from '../firebase';
 import type { ShopSnapshot } from './shopTools/types';
 import type { AssistantHistoryTurn } from '../utils/assistantContext';
 import type { TokenUsageSummary } from '../utils/assistantSecurity';
 import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
+import { ensureInstallationIdentity } from './installationLicense';
 
 export type OnlineAssistantResult =
   | {
@@ -14,39 +14,17 @@ export type OnlineAssistantResult =
     }
   | { ok: false; error: string; requiresGoogleAuth?: boolean };
 
-
 export async function askShopGeminiAssistant(params: {
   query: string;
   snapshot: ShopSnapshot;
   history: AssistantHistoryTurn[];
 }): Promise<OnlineAssistantResult> {
-  const currentUser = auth?.currentUser ?? null;
-  if (!currentUser) {
-    return {
-      ok: false,
-      requiresGoogleAuth: true,
-      error:
-        'L’assistant IA en ligne nécessite une session serveur vérifiée. Tous vos outils locaux (bilans, stocks, crédits, ventes) restent disponibles hors ligne à 0 crédit.',
-    };
-  }
-
-  let idToken = '';
+  let installationId = '';
   try {
-    idToken = await currentUser.getIdToken();
+    const identity = await ensureInstallationIdentity();
+    installationId = identity.installationId;
   } catch {
-    return {
-      ok: false,
-      requiresGoogleAuth: true,
-      error: 'Impossible de vérifier votre session en ligne. Utilisez les outils locaux hors ligne.',
-    };
-  }
-
-  if (!idToken) {
-    return {
-      ok: false,
-      requiresGoogleAuth: true,
-      error: 'Session serveur requise pour appeler l’assistant IA en ligne.',
-    };
+    installationId = '';
   }
 
   const endpoint = `${resolveApiBaseUrl()}/api/assistant`;
@@ -55,7 +33,7 @@ export async function askShopGeminiAssistant(params: {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
+        ...(installationId ? { 'X-Boutika-Installation-Id': installationId } : {}),
       },
       body: JSON.stringify({
         query: params.query,
@@ -71,7 +49,7 @@ export async function askShopGeminiAssistant(params: {
         const sources = Array.isArray(rec.sources)
           ? rec.sources.filter((s): s is string => typeof s === 'string')
           : ['IA en ligne · Toute la boutique'];
-        const model = typeof rec.model === 'string' ? rec.model : 'gemini-4-hydrogen';
+        const model = typeof rec.model === 'string' ? rec.model : 'gemini-2.5-flash';
         const rawUsage = rec.usageMetadata as Record<string, unknown> | undefined;
         const usageMetadata: TokenUsageSummary | undefined =
           rawUsage && typeof rawUsage === 'object'
@@ -86,7 +64,6 @@ export async function askShopGeminiAssistant(params: {
       if (typeof rec.error === 'string') {
         return {
           ok: false,
-          requiresGoogleAuth: response.status === 401,
           error: rec.error,
         };
       }

@@ -68,6 +68,7 @@ import {
   DigestLogStatus,
   EffectiveBoutiqueRemoteConfig,
   FeatureFlagsConfig,
+  InstallationLicenseSnapshot,
   LocalMerchantAccount,
   MerchantAccessStatus,
   MerchantBillingProfile,
@@ -92,6 +93,11 @@ import {
   SupportThreadSummary,
   UnsupportedQuestionEntry,
 } from '../../types/boutika';
+import type { LocalPhoneAccountSummary } from '../../utils/googleAuthDraft';
+import {
+  buildOwnerWhatsAppUrl,
+  OFFICIAL_OWNER_PHONE_DISPLAY,
+} from '../../utils/lifetimeLicensePublicKey';
 import { SUPPORT_HOURS_SHORT_HINT } from '../../utils/supportSchedule';
 import type { FullEncryptedShopBundle } from '../../utils/encryptedBackup';
 import type { DirectTransferPanelProps } from './DirectShopTransferPanel';
@@ -334,6 +340,18 @@ interface Props {
   onDismissRemoteAnnouncement?: () => void;
   appVersion?: string;
   currentDeviceRevokedReason?: string | null;
+  licenseSnapshot?: InstallationLicenseSnapshot;
+  onRecordOrangeMoneyPayment?: (
+    reference: string,
+    proofFileName?: string | null,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onActivateLifetimeLicenseWithCode?: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  onChangeLocalAccountPin?: (params: {
+    currentPin: string;
+    newPin: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  localAccountsSummary?: LocalPhoneAccountSummary[];
+  onSwitchLocalProfile?: (accountId: string) => void;
 }
 
 const PRIMARY_NAV_ITEMS: {
@@ -363,7 +381,7 @@ const SECONDARY_NAV_ITEMS: {
   icon: React.ReactNode;
 }[] = [
   { id: 'orders', label: 'Commandes', icon: <ClipboardList className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'subscription', label: 'Mon abonnement', icon: <CreditCard className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'subscription', label: 'Accès à vie', icon: <CreditCard className="w-[18px] h-[18px] shrink-0" /> },
   { id: 'settings', label: 'Paramètres', icon: <Settings className="w-[18px] h-[18px] shrink-0" /> },
   { id: 'help', label: 'Aide', icon: <HelpCircle className="w-[18px] h-[18px] shrink-0" /> },
 ];
@@ -405,18 +423,18 @@ function formatBackupShortLabel(iso?: string | null, lastSynced?: string | null)
 }
 
 const SidebarBrandBlock: React.FC = () => (
-  <div className="px-4 py-5 border-b border-[#14305A] flex flex-col items-center text-center gap-2 shrink-0">
-    <div className="w-12 h-12 rounded-2xl bg-[#102B50] border border-[#FFD400]/50 flex items-center justify-center shadow-sm">
-      <ShoppingBag className="w-6 h-6 text-[#FFD400]" strokeWidth={2.4} />
+  <div className="px-4 py-5 border-b border-[#1E2430] bg-[#090B10] flex flex-col items-center text-center gap-2 shrink-0">
+    <div className="w-12 h-12 rounded-2xl bg-[#111827] border border-[#D4AF37]/60 flex items-center justify-center shadow-sm">
+      <ShoppingBag className="w-6 h-6 text-[#D4AF37]" strokeWidth={2.4} />
     </div>
     <div>
       <p className="font-display font-extrabold text-xl tracking-tight text-white leading-none">
-        BOUTIKA <span className="text-[#FFD400]">AI</span>
+        BOUTIKA-<span className="text-[#D4AF37]">Pro</span>
       </p>
       <p className="text-[11px] font-medium italic text-[#C5D6EC] leading-snug mt-1">
-        Votre assistant
+        Gestion commerciale
         <br />
-        commercial intelligent
+        autonome &amp; hors ligne
       </p>
     </div>
   </div>
@@ -530,16 +548,19 @@ export const MerchantShell: React.FC<Props> = (props) => {
   };
 
   const billingExpiredOrPending =
+    !props.licenseSnapshot &&
     props.billingAccessStatus != null &&
     props.billingAccessStatus !== 'ESSAI_ACTIF' &&
     props.billingAccessStatus !== 'ABONNEMENT_ACTIF';
-  const isLocked =
-    Boolean(props.trialStatus?.expired) ||
-    props.subscription.status !== 'Actif' ||
-    billingExpiredOrPending;
+  const isLocked = props.licenseSnapshot
+    ? !props.licenseSnapshot.isUnlocked
+    : Boolean(props.trialStatus?.expired) ||
+      props.subscription.status !== 'Actif' ||
+      billingExpiredOrPending;
   const allowReadOnlyDashboard =
     isLocked &&
-    (props.billingAccessStatus === 'ESSAI_EXPIRE' ||
+    (Boolean(props.licenseSnapshot) ||
+      props.billingAccessStatus === 'ESSAI_EXPIRE' ||
       props.billingAccessStatus === 'ABONNEMENT_EXPIRE' ||
       Boolean(props.trialStatus?.expired) ||
       props.subscription.status === 'Expiré');
@@ -1081,12 +1102,90 @@ export const MerchantShell: React.FC<Props> = (props) => {
             </div>
           )}
 
+          {props.licenseSnapshot && (() => {
+            const snap = props.licenseSnapshot;
+            const isLifetimeSnap = snap.status === 'lifetime_active';
+            const isCloneLockedSnap = snap.status === 'clone_locked';
+            const isLowTimeSnap =
+              snap.status === 'trial_active' &&
+              snap.remainingMs > 0 &&
+              snap.remainingMs <= 12 * 60 * 60 * 1000;
+            return (
+              <div
+                role="status"
+                className={`rounded-xl border px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs ${
+                  isLifetimeSnap
+                    ? 'border-[#D4AF37]/60 bg-[#090B10] text-white'
+                    : isCloneLockedSnap || !snap.isUnlocked
+                      ? 'border-[#EFC2C2] bg-[#FEF2F2] text-[#7F1D1D]'
+                      : isLowTimeSnap
+                        ? 'border-[#D4AF37] bg-[#FFFBEB] text-[#78350F]'
+                        : 'border-[#C6DAEE] bg-[#EFF5FB] text-[#090B10]'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {isLifetimeSnap ? (
+                    <ShieldCheck className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+                  ) : !snap.isUnlocked ? (
+                    <Lock className="w-4 h-4 text-[#B83737] shrink-0 mt-0.5" />
+                  ) : (
+                    <Info className="w-4 h-4 text-[#1D5CA4] shrink-0 mt-0.5" />
+                  )}
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="font-bold">
+                      {isLifetimeSnap
+                        ? 'BOUTIKA-Pro — Accès à vie activé'
+                        : isCloneLockedSnap
+                          ? 'Licence verrouillée (copie détectée sur un autre appareil)'
+                          : !snap.isUnlocked
+                            ? 'Essai gratuit de 48 heures terminé — données conservées'
+                            : isLowTimeSnap
+                              ? `Essai gratuit bientôt terminé : ${snap.remainingLabel}`
+                              : `Essai gratuit 48 h actif — ${snap.remainingLabel}`}
+                    </p>
+                    <p className={isLifetimeSnap ? 'text-[#C5D6EC]' : 'opacity-90'}>
+                      {isLifetimeSnap
+                        ? 'Aucun abonnement mensuel. Toutes les fonctions commerciales sont débloquées sur cet appareil.'
+                        : isCloneLockedSnap
+                          ? 'Vos données commerciales restent intactes et lisibles. Activez une licence valide pour cet appareil.'
+                          : !snap.isUnlocked
+                            ? 'Vos produits, ventes et clients restent consultables et exportables. Activez l’accès à vie (3 000 F CFA unique) pour reprendre les opérations.'
+                            : 'Activez l’accès à vie en un seul paiement de 3 000 F CFA (Orange Money ou Max it Burkina).'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {!isLifetimeSnap && (
+                    <button
+                      type="button"
+                      onClick={() => selectSection('subscription')}
+                      className="px-3.5 py-2 min-h-[36px] rounded-lg bg-[#D4AF37] hover:bg-[#c19c2e] text-[#090B10] font-bold transition-colors whitespace-nowrap"
+                    >
+                      Activer mon accès à vie
+                    </button>
+                  )}
+                  <a
+                    href={buildOwnerWhatsAppUrl(
+                      `Bonjour, je découvre BOUTIKA-Pro avec ma boutique "${props.boutique.name}".`,
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg bg-[#16794B] hover:bg-[#12623D] text-white font-semibold transition-colors whitespace-nowrap"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>WhatsApp {OFFICIAL_OWNER_PHONE_DISPLAY}</span>
+                  </a>
+                </div>
+              </div>
+            );
+          })()}
+
           {!isLocked && (
             <TrustSyncBanner
               isOnline={props.isOnline}
               isSimulatedOffline={props.isSimulatedOffline}
-              isCloudMode={Boolean(props.cloudUserEmail)}
-              cloudSyncing={props.cloudSyncing}
+              isCloudMode={false}
+              cloudSyncing={false}
               lastSyncedLabel={props.lastSyncedLabel}
               storageWarning={props.storageWarning}
               onOpenSettings={() => selectSection('settings')}
@@ -1271,17 +1370,16 @@ export const MerchantShell: React.FC<Props> = (props) => {
               <div className="w-12 h-12 rounded-xl bg-[#FFFBEB] border border-[#F2DAA3] text-[#E87500] flex items-center justify-center mx-auto">
                 <Wrench className="w-6 h-6" />
               </div>
-              <h2 className="text-xl font-display font-bold text-[#071B3A]">
+              <h2 className="text-xl font-display font-bold text-[#090B10]">
                 Module temporairement désactivé
               </h2>
               <p className="text-sm text-[#5A6B7C] leading-relaxed">
-                L’administration BOUTIKA AI a momentanément mis ce module en pause pour maintenance
-                ou réglage. Toutes vos données locales sont intactes et conservées.
+                Ce module est momentanément en pause. Toutes vos données locales sont intactes et conservées.
               </p>
               <button
                 type="button"
                 onClick={() => selectSection('dashboard')}
-                className="px-5 py-2.5 rounded-xl bg-[#071B3A] text-[#FFD400] text-xs font-extrabold"
+                className="px-5 py-2.5 rounded-xl bg-[#090B10] text-[#D4AF37] text-xs font-extrabold"
               >
                 Revenir à l’accueil
               </button>
@@ -1289,70 +1387,36 @@ export const MerchantShell: React.FC<Props> = (props) => {
           ) : isLocked &&
           section !== 'subscription' &&
           section !== 'help' &&
+          section !== 'settings' &&
+          section !== 'reports' &&
+          section !== 'products' &&
+          section !== 'sales' &&
+          section !== 'clients' &&
+          section !== 'expenses' &&
+          section !== 'orders' &&
+          section !== 'stock' &&
           !(allowReadOnlyDashboard && section === 'dashboard') ? (
             <div className="max-w-xl mx-auto my-10 rounded-2xl border border-[#EFC2C2] bg-white p-6 sm:p-8 text-center space-y-4 shadow-xs">
               <div className="w-12 h-12 rounded-xl bg-[#FDF1F1] border border-[#EFC2C2] text-[#B83737] flex items-center justify-center mx-auto">
                 <Lock className="w-6 h-6" />
               </div>
-              <h2 className="text-xl font-display font-bold text-[#071B3A]">
-                {props.billingAccessStatus === 'ESSAI_EN_ATTENTE'
-                  ? 'Demande d’essai gratuit (48 h) en attente d’autorisation'
-                  : props.billingAccessStatus === 'INSCRIPTION_EN_ATTENTE'
-                    ? 'Inscription en attente de validation Admin'
-                    : props.billingAccessStatus === 'COMPTE_REFUSE'
-                      ? 'Accès refusé par l’administration'
-                      : props.billingAccessStatus === 'COMPTE_SUSPENDU' ||
-                          props.subscription.status === 'Suspendu'
-                        ? 'Compte suspendu temporairement'
-                        : props.subscription.status === 'En attente de paiement'
-                          ? 'Abonnement en attente de validation Admin'
-                          : props.billingAccessStatus === 'ESSAI_EXPIRE' ||
-                              (props.trialStatus?.isTrial && props.trialStatus?.expired)
-                            ? 'Essai gratuit de 48 heures terminé'
-                            : `Accès restreint · Abonnement ${props.subscription.status.toLowerCase()}`}
+              <h2 className="text-xl font-display font-bold text-[#090B10]">
+                {props.licenseSnapshot?.status === 'clone_locked'
+                  ? 'Licence verrouillée sur cet appareil'
+                  : 'Essai gratuit de 48 heures terminé'}
               </h2>
               <p className="text-sm text-[#5A6B7C] leading-relaxed">
-                {props.billingAccessStatus === 'ESSAI_EN_ATTENTE' ? (
-                  <>
-                    Votre demande d’essai gratuit pour <strong>{props.boutique.name}</strong> est
-                    bien enregistrée. Un administrateur BOUTIKA doit autoriser votre période
-                    d’essai de 48 h avant l’activation de votre espace de vente.
-                  </>
-                ) : props.subscription.status === 'En attente de paiement' ? (
-                  <>
-                    Votre demande pour <strong>{props.boutique.name}</strong> ({currentPlan.name})
-                    est bien enregistrée en attente de confirmation.
-                  </>
-                ) : props.billingAccessStatus === 'ESSAI_EXPIRE' ||
-                  (props.trialStatus?.isTrial && props.trialStatus?.expired) ? (
-                  <>
-                    Essai gratuit de 48 h terminé — toutes vos données de{' '}
-                    <strong>{props.boutique.name}</strong> ({props.products.length} produits,{' '}
-                    {props.sales.length} ventes) sont conservées en sécurité.
-                  </>
-                ) : (
-                  <>
-                    Les données de <strong>{props.boutique.name}</strong> ({props.products.length}{' '}
-                    produits, {props.sales.length} ventes) sont intactes. Renouvelez votre formule (
-                    {formatFCFA(currentPlan.priceFCFA)} / {formatPlanDurationLabel(currentPlan.durationDays)}) pour réactiver l’accès complet.
-                  </>
-                )}
+                Toutes vos données de <strong>{props.boutique.name}</strong> ({props.products.length}{' '}
+                produits, {props.sales.length} ventes) sont conservées en sécurité. Activez votre
+                accès à vie (paiement unique 3 000 F CFA) pour réactiver toutes les opérations.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => selectSection('subscription')}
-                  className="px-5 py-3 min-h-[44px] text-sm font-bold text-[#071B3A] bg-[#FFD400] hover:bg-[#F5C800] rounded-xl"
+                  className="px-5 py-3 min-h-[44px] text-sm font-bold text-[#090B10] bg-[#D4AF37] hover:bg-[#c19c2e] rounded-xl"
                 >
-                  Voir mon abonnement
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectSection('help')}
-                  className="inline-flex items-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-[#071B3A] bg-[#F4F7FA] hover:bg-[#DCE4ED] border border-[#DCE4ED] rounded-xl"
-                >
-                  <HelpCircle className="w-4 h-4 text-[#1261C9]" />
-                  <span>Contacter l’Admin</span>
+                  Activer mon accès à vie
                 </button>
               </div>
             </div>
@@ -1564,6 +1628,9 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onRequestGoogleReconnect={props.onRequestGoogleReconnect}
                   notificationPermission={props.notificationPermission}
                   onRequestNotificationPermission={props.onRequestNotificationPermission}
+                  onChangeLocalAccountPin={props.onChangeLocalAccountPin}
+                  localAccountsSummary={props.localAccountsSummary}
+                  onSwitchLocalProfile={props.onSwitchLocalProfile}
                 />
               )}
               {section === 'subscription' && (
@@ -1573,7 +1640,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   payments={props.subscriptionPayments}
                   boutique={props.boutique}
                   today={props.today}
-                  isCloudMode={Boolean(props.cloudUserEmail)}
+                  isCloudMode={false}
                   publicPaymentConfig={props.publicPaymentConfig}
                   merchantProfile={props.merchantBillingProfile}
                   merchantTrial={props.merchantBillingTrial}
@@ -1589,6 +1656,10 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onRequestNotificationPermission={props.onRequestNotificationPermission}
                   onChangeSubscriptionStatus={props.onChangeSubscriptionStatus}
                   onRenewSubscription={props.onRenewSubscription}
+                  licenseSnapshot={props.licenseSnapshot}
+                  onRecordOrangeMoneyPayment={props.onRecordOrangeMoneyPayment}
+                  onActivateLifetimeLicenseWithCode={props.onActivateLifetimeLicenseWithCode}
+                  onExportBackup={props.onExportBackup}
                 />
               )}
               {section === 'help' && (
@@ -1632,7 +1703,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
             </span>
           </div>
           <p className="italic font-semibold text-[#E8EEF6] whitespace-nowrap shrink-0">
-            BOUTIKA AI — <span className="text-[#FFD400]">Ensemble, développons notre commerce !</span>
+            BOUTIKA-<span className="text-[#D4AF37]">Pro</span> — Gestion commerciale autonome !
           </p>
         </footer>
       </div>

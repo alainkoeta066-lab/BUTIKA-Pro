@@ -42,7 +42,15 @@ function makeSubscriptionStatusTool(): ShopTool<Record<string, never>> {
     },
     run(snap) {
       const sub = snap.subscription;
-      const plan = snap.plan;
+      const plan = snap.plan || {
+        name: 'Essai / À vie',
+        priceFCFA: 3000,
+        durationDays: 3650,
+        maxBoutiques: 1,
+        maxProducts: 9999,
+        aiMonthlyQuota: 500,
+        id: 'lifetime',
+      };
       const daysLeft = subscriptionDaysRemaining(sub.expirationDate, snap.today);
       const lastPay = snap.payments[0];
 

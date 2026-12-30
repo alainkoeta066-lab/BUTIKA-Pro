@@ -34,23 +34,23 @@
 
 :root {
   color-scheme: light only;
-  /* Palette FinTech BOUTIKA-GESTION — Banque & Confiance */
-  --btk-navy: #0B1F33;
-  --btk-navy-hover: #081726;
-  --btk-navy-soft: #132E4A;
+  /* Palette BOUTIKA-Pro — Noir profond, Bleu élégant, Doré, Blanc */
+  --btk-navy: #090B10;
+  --btk-navy-hover: #05070A;
+  --btk-navy-soft: #0F131B;
   --btk-blue: #1D5CA4;
   --btk-blue-hover: #164984;
-  --btk-teal: #0C6F73;
-  --btk-teal-hover: #09585B;
-  --btk-gold: #B98E2F;
-  --btk-gold-soft: #FBF6E9;
-  --btk-gold-border: #E8D5A7;
+  --btk-teal: #1D5CA4;
+  --btk-teal-hover: #164984;
+  --btk-gold: #D4AF37;
+  --btk-gold-soft: #FCF8EB;
+  --btk-gold-border: #E8D48B;
 
-  --btk-bg: #F1F5F9;
+  --btk-bg: #F4F6FA;
   --btk-surface: #FFFFFF;
-  --btk-surface-subtle: #F7F9FC;
-  --btk-text: #0F2336;
-  --btk-text-muted: #5A6B7C;
+  --btk-surface-subtle: #F8FAFC;
+  --btk-text: #090B10;
+  --btk-text-muted: #526071;
   --btk-border: #DCE4ED;
 
   --btk-success: #16794B;
@@ -68,20 +68,20 @@
   --btk-info-bg: #EDF4FC;
   --btk-info-border: #C1D7EE;
 
-  --btk-teal-bg: #EAF6F6;
-  --btk-teal-border: #B2DBDC;
+  --btk-teal-bg: #EDF4FC;
+  --btk-teal-border: #C1D7EE;
 
   --btk-radius-card: 12px;
   --btk-radius-control: 10px;
-  --btk-shadow-card: 0 1px 2px rgba(11, 31, 51, 0.04), 0 4px 12px rgba(11, 31, 51, 0.025);
-  --btk-shadow-pop: 0 10px 28px rgba(11, 31, 51, 0.14);
+  --btk-shadow-card: 0 1px 2px rgba(9, 11, 16, 0.04), 0 4px 12px rgba(9, 11, 16, 0.03);
+  --btk-shadow-pop: 0 10px 28px rgba(9, 11, 16, 0.16);
 
   /* Compatibilité tokens historiques */
-  --boutika-navy: #0B1F33;
-  --boutika-navy-soft: #132E4A;
+  --boutika-navy: #090B10;
+  --boutika-navy-soft: #0F131B;
   --boutika-electric: #1D5CA4;
   --boutika-electric-hover: #164984;
-  --boutika-gold: #B98E2F;
+  --boutika-gold: #D4AF37;
   --boutika-green: #16794B;
 
   --font-display: "Plus Jakarta Sans", "DM Sans", system-ui, -apple-system, Roboto, sans-serif;

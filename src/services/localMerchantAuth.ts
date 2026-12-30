@@ -12,6 +12,10 @@ import { normalizePhoneWithCountry } from '../utils/phoneCountry';
 import { createDefaultShopLockConfig } from '../utils/shopLock';
 import { addExactDurationIso, clampTrialExpirationDate, toSubscriptionIsoUtc } from '../utils/trialLimits';
 import {
+  activateSingleInstallationTrial,
+  loadInstallationState,
+} from './installationLicense';
+import {
   clearActiveLocalSession,
   getActiveLocalSession,
   getLocalShopDbDriver,
@@ -179,6 +183,8 @@ export interface CreateLocalPhoneAccountInput {
   address?: string;
   openingHours?: string;
   category?: string;
+  notes?: string;
+  photoDataUrl?: string | null;
   logoPreset?: BoutiqueProfile['logoPreset'];
   acceptedPayments?: PaymentMethodBF[];
   currency?: string;
@@ -271,11 +277,22 @@ export async function createLocalPhoneAccount(
     lastLoginAt: nowIso,
   };
 
-  const durationDays = input.plan?.durationDays ?? (input.planId === 'decouverte' ? 2 : 30);
-  const start = toSubscriptionIsoUtc(nowMs);
-  const rawExp = addExactDurationIso(nowMs, durationDays);
-  const expirationDate =
-    input.planId === 'decouverte' ? clampTrialExpirationDate(start, rawExp) : rawExp;
+  const prevInstallState = await loadInstallationState(driver);
+  const trialAlreadyUsed = prevInstallState.trialConsumed;
+  const installState = await activateSingleInstallationTrial(nowMs, driver);
+  const hasDeviceLifetime = Boolean(installState.lifetimeLicense);
+
+  const start =
+    hasDeviceLifetime && installState.lifetimeLicense
+      ? installState.lifetimeLicense.activatedAt
+      : (installState.trialStartedAt ?? toSubscriptionIsoUtc(nowMs));
+  const expirationDate = hasDeviceLifetime
+    ? '2099-12-31T23:59:59Z'
+    : (installState.trialEndsAt ?? clampTrialExpirationDate(start, addExactDurationIso(nowMs, 2)));
+
+  const expMs = Date.parse(expirationDate);
+  const trialStillActive =
+    hasDeviceLifetime || (Number.isFinite(expMs) ? nowMs < expMs : !trialAlreadyUsed);
 
   const boutique: BoutiqueProfile = {
     id: boutiqueId,
@@ -285,6 +302,7 @@ export async function createLocalPhoneAccount(
     subdomainSlug: slug,
     name: cleanBoutiqueName,
     logoPreset: input.logoPreset ?? 'emerald-crown',
+    photoDataUrl: input.photoDataUrl ?? null,
     ownerName: cleanOwner,
     phone: phoneCheck.display,
     city: cleanCity,
@@ -307,8 +325,8 @@ export async function createLocalPhoneAccount(
     accountMode: 'local',
     boutique,
     subscription: {
-      planId: input.planId,
-      status: 'Actif',
+      planId: hasDeviceLifetime ? 'lifetime' : 'decouverte',
+      status: trialStillActive ? 'Actif' : 'Expiré',
       startDate: start,
       expirationDate,
       autoRenew: false,
@@ -319,7 +337,7 @@ export async function createLocalPhoneAccount(
       whatsappPhone: phoneCheck.display,
       secondaryPhone: '',
       email: '',
-      notes: 'Compte local téléphone (identifiant non vérifié par SMS).',
+      notes: input.notes?.trim() || 'Boutique locale autonome BOUTIKA-Pro.',
       passwordHash: null,
       passwordSalt: null,
       updatedAt: today,
@@ -541,6 +559,51 @@ export async function verifyActiveLocalAccountPin(
     });
   }
   return { ok: true, account };
+}
+
+export async function changeLocalAccountPin(
+  params: {
+    accountId: string;
+    currentPin: string;
+    newPin: string;
+    newPinConfirm: string;
+  },
+  driver: LocalShopDbDriver = getLocalShopDbDriver(),
+): Promise<{ ok: true; account: LocalMerchantAccount } | { ok: false; error: string }> {
+  const currentCheck = await verifyActiveLocalAccountPin(
+    params.accountId,
+    params.currentPin,
+    driver,
+  );
+  if (currentCheck.ok === false) {
+    return currentCheck;
+  }
+
+  const newPinCheck = validateLocalAccountPin(params.newPin);
+  if (!newPinCheck.valid) {
+    return { ok: false, error: newPinCheck.reason || 'Nouveau code PIN invalide.' };
+  }
+  if (params.newPin.trim() !== params.newPinConfirm.trim()) {
+    return { ok: false, error: 'Les deux saisies du nouveau code PIN ne correspondent pas.' };
+  }
+  if (params.currentPin.trim() === params.newPin.trim()) {
+    return { ok: false, error: 'Choisissez un nouveau code PIN différent de l’ancien.' };
+  }
+
+  const pinSalt = generateCryptoSaltHex(16);
+  const derived = await deriveLocalPinHash(params.newPin, pinSalt);
+  const updated: LocalMerchantAccount = {
+    ...currentCheck.account,
+    pinHash: derived.hash,
+    pinSalt,
+    pinKdf: derived.kdf,
+    pinIterations: derived.iterations,
+    failedLoginAttempts: 0,
+    lockedUntilMs: null,
+    updatedAt: new Date().toISOString(),
+  };
+  await driver.putAccount(updated);
+  return { ok: true, account: updated };
 }
 
 export async function signOutLocalAccountSession(

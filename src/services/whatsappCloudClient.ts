@@ -1,4 +1,3 @@
-import { auth } from '../firebase';
 import { resolveApiBaseUrl } from '../utils/apiBaseUrl';
 
 export interface ServerCapabilities {
@@ -18,7 +17,6 @@ export type WhatsAppCloudSendResult =
       code?: string;
       error: string;
     };
-
 
 export function uint8ArrayToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -79,7 +77,7 @@ export async function fetchServerCapabilities(): Promise<ServerCapabilities> {
   }
 }
 
-export async function sendReportViaWhatsAppCloud(params: {
+export async function sendReportViaWhatsAppCloud(_params: {
   boutiqueId: string;
   clientOwnerUid?: string;
   recipientPhone: string;
@@ -87,91 +85,10 @@ export async function sendReportViaWhatsAppCloud(params: {
   pdfBytes?: Uint8Array;
   fileName?: string;
 }): Promise<WhatsAppCloudSendResult> {
-  const currentUser = auth?.currentUser ?? null;
-  if (!currentUser) {
-    return {
-      ok: false,
-      code: 'AUTH_REQUIRED',
-      error:
-        'Connectez votre compte Google pour activer l’envoi automatique silencieux via le serveur sans ouvrir l’app WhatsApp.',
-    };
-  }
-
-  let idToken = '';
-  try {
-    idToken = await currentUser.getIdToken();
-  } catch {
-    return {
-      ok: false,
-      code: 'AUTH_REQUIRED',
-      error: 'Session Google expirée. Reconnectez-vous pour réactiver l’envoi automatique WhatsApp.',
-    };
-  }
-
-  if (!idToken) {
-    return {
-      ok: false,
-      code: 'AUTH_REQUIRED',
-      error: 'Session Google invalide pour l’envoi automatique WhatsApp.',
-    };
-  }
-
-  const endpoint = `${resolveApiBaseUrl()}/api/whatsapp/send-report`;
-  const timeout = createFetchTimeout(20000);
-  try {
-    const pdfBase64 =
-      params.pdfBytes && params.pdfBytes.length > 0
-        ? uint8ArrayToBase64(params.pdfBytes)
-        : undefined;
-
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify({
-        boutiqueId: params.boutiqueId,
-        clientOwnerUid: params.clientOwnerUid,
-        recipientPhone: params.recipientPhone,
-        message: params.message,
-        pdfBase64,
-        fileName: params.fileName,
-      }),
-      signal: timeout.signal,
-    });
-
-    const data = (await response.json().catch(() => null)) as {
-      ok?: unknown;
-      pdfSent?: unknown;
-      warning?: unknown;
-      code?: unknown;
-      error?: unknown;
-    } | null;
-
-    if (data && data.ok === true) {
-      return {
-        ok: true,
-        pdfSent: data.pdfSent === true,
-        warning: typeof data.warning === 'string' ? data.warning : undefined,
-      };
-    }
-
-    return {
-      ok: false,
-      code: typeof data?.code === 'string' ? data.code : undefined,
-      error:
-        typeof data?.error === 'string'
-          ? data.error
-          : `Erreur HTTP ${response.status} lors de l’envoi WhatsApp Cloud.`,
-    };
-  } catch {
-    return {
-      ok: false,
-      code: 'NETWORK_ERROR',
-      error: 'Serveur BOUTIKA-GESTION inaccessible (hors ligne). Aucun onglet WhatsApp ouvert.',
-    };
-  } finally {
-    timeout.clear();
-  }
+  return {
+    ok: false,
+    code: 'LOCAL_WHATSAPP_ONLY',
+    error:
+      'En mode autonome BOUTIKA-Pro, le bilan PDF est généré localement et partagé directement vers votre WhatsApp sans compte Google ni serveur Cloud.',
+  };
 }

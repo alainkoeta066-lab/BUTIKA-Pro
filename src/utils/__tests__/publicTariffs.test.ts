@@ -19,10 +19,10 @@ describe('derivePublicTariffSummary', () => {
     expect(summary.trialAvailable).toBe(true);
     expect(summary.trialDays).toBe(2);
     expect(summary.trialMaxDailySales).toBe(100);
-    expect(summary.standardPlan?.priceFCFA).toBe(2500);
-    expect(summary.standardPlan?.durationDays).toBe(30);
-    expect(summary.entryPaidPriceFormatted).toContain('2');
-    expect(summary.entryPaidPriceFormatted.replace(/\u202f/g, ' ')).toBe('2 500 F CFA');
+    expect(summary.entryPaidPlan?.priceFCFA).toBe(3000);
+    expect(summary.entryPaidPlan?.durationDays).toBe(3650);
+    expect(summary.entryPaidPriceFormatted).toContain('3');
+    expect(summary.entryPaidPriceFormatted.replace(/\u202f/g, ' ')).toBe('3 000 F CFA');
     expect(summary.defaultRegisterPlanId).toBe('decouverte');
 
     const premium = INITIAL_PLANS.find((p) => p.id === 'premium');
@@ -60,8 +60,8 @@ describe('derivePublicTariffSummary', () => {
     expect(summary.trialAvailable).toBe(true);
     expect(summary.trialDays).toBe(2);
     expect(summary.trialMaxDailySales).toBe(50);
-    expect(summary.standardPlan?.priceFCFA).toBe(2500);
-    expect(summary.entryPaidPriceFormatted.replace(/\u202f/g, ' ')).toBe('2 500 F CFA');
+    expect(summary.entryPaidPlan?.priceFCFA).toBe(3000);
+    expect(summary.entryPaidPriceFormatted.replace(/\u202f/g, ' ')).toBe('3 000 F CFA');
   });
 
   it('falls back to paid plan when Admin disables dashboardAccess on trial plan', () => {
@@ -71,7 +71,7 @@ describe('derivePublicTariffSummary', () => {
 
     const summary = derivePublicTariffSummary(disabledTrial);
     expect(summary.trialAvailable).toBe(false);
-    expect(summary.defaultRegisterPlanId).toBe('standard');
+    expect(summary.defaultRegisterPlanId).toBe('decouverte');
   });
 });
 

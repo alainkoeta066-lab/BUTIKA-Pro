@@ -27,7 +27,7 @@ interface Props {
   isOnline: boolean;
   accountMode?: 'local' | 'google';
   onUnlock: () => void;
-  onVerifyGoogleAccount: () => Promise<{ ok: true; email: string } | { ok: false; error: string }>;
+  onVerifyGoogleAccount?: () => Promise<{ ok: true; email: string } | { ok: false; error: string }>;
   onVerifyLocalAccountPin?: (
     pin: string,
   ) => Promise<{ ok: true; label: string } | { ok: false; error: string }>;
@@ -47,7 +47,7 @@ export const ShopLockScreen: React.FC<Props> = ({
   onVerifyLocalAccountPin,
   onResetClosingPin,
 }) => {
-  const isLocalAccount = accountMode === 'local';
+  const isLocalAccount = accountMode === 'local' || !onVerifyGoogleAccount;
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -119,15 +119,15 @@ export const ShopLockScreen: React.FC<Props> = ({
         return;
       }
       setRecError(null);
-      setRecoveryStep('verify_identity');
+      setRecoveryStep(onVerifyLocalAccountPin ? 'verify_identity' : 'new_pin');
     });
   };
 
   const handleGoogleVerification = async () => {
-    if (isPending) return;
+    if (isPending || !onVerifyGoogleAccount) return;
     setRecError(null);
     if (!isOnline) {
-      setRecError('Connexion Internet requise pour la vérification finale avec votre compte Google.');
+      setRecError('Connexion Internet requise.');
       return;
     }
     await runWithMinDelay('recovery-identity', async () => {

@@ -1,6 +1,6 @@
 {
-  "name": "BOUTIKA AI",
-  "description": "Assistant commercial intelligent et plateforme SaaS de gestion de boutique pour le Burkina Faso et l'Afrique francophone.",
+  "name": "BOUTIKA-Pro",
+  "description": "Application commerciale autonome hors ligne de gestion de boutique : ventes, stocks, crédits clients, bilans PDF et accès à vie.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
