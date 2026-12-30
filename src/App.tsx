@@ -165,9 +165,11 @@ import {
 } from './services/localMerchantAuth';
 import {
   activateLifetimeLicenseWithCode,
+  checkRemoteLicenseActivation,
   evaluateInstallationLicense,
-  recordOrangeMoneyPaymentDeclaration,
+  recordLifetimePaymentDeclaration,
 } from './services/installationLicense';
+import type { LifetimePaymentMethod } from './types/boutika';
 import {
   ackApkCommand,
   fetchPublicPlatformConfigFromApi,
@@ -2900,11 +2902,14 @@ export default function App() {
   const handleRecordOrangeMoneyPayment = useCallback(
     async (
       reference: string,
-      _proofFileName?: string | null,
+      proofFileName?: string | null,
+      paymentMethod: LifetimePaymentMethod = 'ORANGE_MONEY',
     ): Promise<{ ok: boolean; error?: string }> => {
-      const res = await recordOrangeMoneyPaymentDeclaration({
+      const res = await recordLifetimePaymentDeclaration({
         boutiqueId: boutique.id,
         reference,
+        proofFileName,
+        paymentMethod,
       });
       if (!res.ok) return { ok: false, error: res.error };
       await refreshInstallationLicense();
@@ -2913,20 +2918,13 @@ export default function App() {
     [boutique.id, refreshInstallationLicense],
   );
 
-  const handleActivateLifetimeLicenseWithCode = useCallback(
-    async (code: string): Promise<{ ok: boolean; error?: string }> => {
-      const res = await activateLifetimeLicenseWithCode({
-        code,
-        boutiqueId: boutique.id,
-      });
-      if (!res.ok) {
-        return { ok: false, error: res.error };
-      }
+  const persistActivatedLifetimeRecord = useCallback(
+    async (record: NonNullable<PersistedIsolatedShop['lifetimeLicense']>) => {
       const nextSub: SubscriptionRecord = {
         ...subscription,
         planId: 'lifetime',
         status: 'Actif',
-        startDate: res.record.issuedAt,
+        startDate: record.issuedAt,
         expirationDate: '2126-12-31T23:59:59.000Z',
         autoRenew: false,
       };
@@ -2953,40 +2951,66 @@ export default function App() {
         unsupportedQuestions: unsupportedQuestions.slice(0, 30),
         shopLock,
         lastBackupAt,
-        lifetimeLicense: res.record,
+        lifetimeLicense: record,
         updatedAt: new Date().toISOString(),
       };
       try {
         await saveIsolatedShop(shopToPersist);
       } catch {
-        // Ne pas bloquer l'activation visuelle si l'écriture différée prend le relais
+        // Best effort local persistence; installation state is already saved.
       }
       await refreshInstallationLicense({ shop: shopToPersist });
-      return { ok: true };
     },
     [
       boutique,
-      subscription,
-      localAccount,
-      subscriptionPayments,
+      clients,
+      conversations,
+      digestLogs,
+      digestSettings,
+      expenses,
+      lastBackupAt,
+      localAccount?.accountId,
+      memories,
+      movements,
+      orders,
       ownerProfile,
       products,
-      movements,
-      sales,
-      orders,
-      clients,
-      expenses,
-      memories,
-      conversations,
-      usageLogs,
-      digestSettings,
-      digestLogs,
-      unsupportedQuestions,
-      shopLock,
-      lastBackupAt,
       refreshInstallationLicense,
+      sales,
+      shopLock,
+      subscription,
+      subscriptionPayments,
+      unsupportedQuestions,
+      usageLogs,
     ],
   );
+
+  const handleActivateLifetimeLicenseWithCode = useCallback(
+    async (code: string): Promise<{ ok: boolean; error?: string }> => {
+      const res = await activateLifetimeLicenseWithCode({
+        code,
+        boutiqueId: boutique.id,
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error };
+      }
+      await persistActivatedLifetimeRecord(res.record);
+      return { ok: true };
+    },
+    [boutique.id, persistActivatedLifetimeRecord],
+  );
+
+  const handleCheckRemoteActivation = useCallback(async (): Promise<{
+    ok: boolean;
+    error?: string;
+  }> => {
+    const res = await checkRemoteLicenseActivation({ boutiqueId: boutique.id });
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    await persistActivatedLifetimeRecord(res.record);
+    return { ok: true };
+  }, [boutique.id, persistActivatedLifetimeRecord]);
 
   const handleChangeLocalAccountPin = useCallback(
     async (params: {
@@ -5779,6 +5803,7 @@ export default function App() {
             licenseSnapshot={licenseSnapshot}
             onRecordOrangeMoneyPayment={handleRecordOrangeMoneyPayment}
             onActivateLifetimeLicenseWithCode={handleActivateLifetimeLicenseWithCode}
+            onCheckRemoteActivation={handleCheckRemoteActivation}
             onChangeLocalAccountPin={handleChangeLocalAccountPin}
             localAccountsSummary={localAccountsSummary}
             onSwitchLocalProfile={handleSwitchLocalProfile}

@@ -21,6 +21,7 @@ import { formatFCFA } from '../../data/boutikaSeed';
 import type {
   BoutiqueProfile,
   InstallationLicenseSnapshot,
+  LifetimePaymentMethod,
   SubscriptionRecord,
 } from '../../types/boutika';
 import {
@@ -45,8 +46,10 @@ export interface LifetimeActivationViewProps {
   onRecordOrangeMoneyPayment: (
     reference: string,
     proofFileName?: string | null,
+    paymentMethod?: LifetimePaymentMethod,
   ) => Promise<{ ok: boolean; error?: string }>;
   onActivateWithCode: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  onCheckRemoteActivation?: () => Promise<{ ok: boolean; error?: string }>;
   onExportBackup?: () => void;
 }
 
@@ -56,11 +59,18 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
   licenseSnapshot,
   onRecordOrangeMoneyPayment,
   onActivateWithCode,
+  onCheckRemoteActivation,
   onExportBackup,
 }) => {
+  const pendingMethod: LifetimePaymentMethod =
+    licenseSnapshot.pendingPaymentDeclaration?.paymentMethod === 'MAX_IT'
+      ? 'MAX_IT'
+      : 'ORANGE_MONEY';
   const [activeTab, setActiveTab] = useState<'orange' | 'maxit' | 'code'>('orange');
   const [omRef, setOmRef] = useState(
-    licenseSnapshot.pendingPaymentDeclaration?.transactionReference ?? '',
+    pendingMethod === 'ORANGE_MONEY'
+      ? licenseSnapshot.pendingPaymentDeclaration?.transactionReference ?? ''
+      : '',
   );
   const [proofName, setProofName] = useState<string | null>(null);
   const [proofPreview, setProofPreview] = useState<string | null>(null);
@@ -68,8 +78,20 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
   const [omSubmitting, setOmSubmitting] = useState(false);
   const [omFeedback, setOmFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const [maxItRef, setMaxItRef] = useState(
+    pendingMethod === 'MAX_IT'
+      ? licenseSnapshot.pendingPaymentDeclaration?.transactionReference ?? ''
+      : '',
+  );
+  const [maxItProofName, setMaxItProofName] = useState<string | null>(null);
+  const [maxItProofPreview, setMaxItProofPreview] = useState<string | null>(null);
+  const maxItProofInputRef = useRef<HTMLInputElement | null>(null);
+  const [maxItSubmitting, setMaxItSubmitting] = useState(false);
+  const [maxItFeedback, setMaxItFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
   const [activationCodeInput, setActivationCodeInput] = useState('');
   const [codeSubmitting, setCodeSubmitting] = useState(false);
+  const [remoteChecking, setRemoteChecking] = useState(false);
   const [codeFeedback, setCodeFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [copiedKey, setCopiedKey] = useState<'inst' | 'num' | 'ussd' | null>(null);
@@ -82,7 +104,10 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
 
   const shopLabel = boutique.name?.trim() || 'Ma Boutique';
   const whatsappPaymentUrl = buildOwnerWhatsAppUrl(
-    `Bonjour, j’ai payé ${LIFETIME_PRICE_FCFA} F CFA pour ACTIVER MON ACCÈS À VIE BOUTIKA-Pro.\n• Boutique : ${shopLabel}\n• ID installation : ${licenseSnapshot.installationId}\n• Référence de paiement : ${omRef.trim() || '(à compléter)'}\nMerci de m’envoyer mon code d’activation individuel.`,
+    `Bonjour, j’ai payé ${LIFETIME_PRICE_FCFA} F CFA par Orange Money pour ACTIVER MON ACCÈS À VIE BOUTIKA-Pro.\n• Boutique : ${shopLabel}\n• ID installation : ${licenseSnapshot.installationId}\n• Référence de paiement : ${omRef.trim() || '(à compléter)'}\nMerci de m’envoyer mon code d’activation individuel.`,
+  );
+  const whatsappMaxItPaymentUrl = buildOwnerWhatsAppUrl(
+    `Bonjour, j’ai payé ${LIFETIME_PRICE_FCFA} F CFA via Max it Burkina (QR code) pour ACTIVER MON ACCÈS À VIE BOUTIKA-Pro.\n• Boutique : ${shopLabel}\n• ID installation : ${licenseSnapshot.installationId}\n• Référence de paiement : ${maxItRef.trim() || '(à compléter)'}\nMerci de m’envoyer mon code d’activation individuel.`,
   );
   const whatsappNewMerchantUrl = buildOwnerWhatsAppUrl(
     `Bonjour, je découvre BOUTIKA-Pro et je souhaite obtenir des informations / activer mon accès à vie (3 000 F CFA). Mon ID installation : ${licenseSnapshot.installationId}.`,
@@ -120,23 +145,65 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const handleMaxItProofFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      setMaxItFeedback({
+        ok: false,
+        text: 'Le fichier joint est trop volumineux (max. 4 Mo).',
+      });
+      return;
+    }
+    setMaxItProofName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string' && file.type.startsWith('image/')) {
+        setMaxItProofPreview(reader.result);
+      } else {
+        setMaxItProofPreview(null);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleOmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (omSubmitting) return;
     setOmFeedback(null);
     setOmSubmitting(true);
     try {
-      const res = await onRecordOrangeMoneyPayment(omRef, proofName);
+      const res = await onRecordOrangeMoneyPayment(omRef, proofName, 'ORANGE_MONEY');
       if (res.ok) {
         setOmFeedback({
           ok: true,
-          text: 'Votre déclaration de paiement a été enregistrée localement. Ce paiement n’active PAS la licence automatiquement : envoyez votre référence au propriétaire sur WhatsApp en 1 clic pour vérification et réception de votre code individuel.',
+          text: 'Votre déclaration Orange Money a été enregistrée localement (en attente de vérification). Ce paiement n’active PAS la licence automatiquement : envoyez votre référence au propriétaire sur WhatsApp pour recevoir votre code individuel.',
         });
       } else {
-        setOmFeedback({ ok: false, text: res.error || 'Référence invalide.' });
+        setOmFeedback({ ok: false, text: res.error || 'Référence Orange Money invalide.' });
       }
     } finally {
       setOmSubmitting(false);
+    }
+  };
+
+  const handleMaxItSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (maxItSubmitting) return;
+    setMaxItFeedback(null);
+    setMaxItSubmitting(true);
+    try {
+      const res = await onRecordOrangeMoneyPayment(maxItRef, maxItProofName, 'MAX_IT');
+      if (res.ok) {
+        setMaxItFeedback({
+          ok: true,
+          text: 'Votre déclaration Max it Burkina a été enregistrée localement (type MAX_IT, en attente de vérification). Ce paiement n’active PAS la licence automatiquement : envoyez votre référence au propriétaire sur WhatsApp pour recevoir votre code individuel.',
+        });
+      } else {
+        setMaxItFeedback({ ok: false, text: res.error || 'Référence Max it Burkina invalide.' });
+      }
+    } finally {
+      setMaxItSubmitting(false);
     }
   };
 
@@ -161,6 +228,30 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
       }
     } finally {
       setCodeSubmitting(false);
+    }
+  };
+
+  const handleRemoteCheck = async () => {
+    if (!onCheckRemoteActivation || remoteChecking) return;
+    setCodeFeedback(null);
+    setRemoteChecking(true);
+    try {
+      const res = await onCheckRemoteActivation();
+      if (res.ok) {
+        setCodeFeedback({
+          ok: true,
+          text: 'Activation à distance réussie ! Votre licence individuelle signée a été vérifiée et activée sur cette installation.',
+        });
+      } else {
+        setCodeFeedback({
+          ok: false,
+          text:
+            res.error ||
+            'Aucune licence signée disponible à distance pour cette installation.',
+        });
+      }
+    } finally {
+      setRemoteChecking(false);
     }
   };
 
@@ -360,11 +451,23 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
       {licenseSnapshot.pendingPaymentDeclaration && !isLifetime && (
         <div className="rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="text-xs text-[#0B1F33] space-y-0.5">
-            <p className="font-bold">Paiement déclaré en attente de validation du propriétaire</p>
+            <p className="font-bold">
+              Paiement{' '}
+              {licenseSnapshot.pendingPaymentDeclaration.paymentMethod === 'MAX_IT'
+                ? 'Max it Burkina'
+                : 'Orange Money'}{' '}
+              déclaré en attente de validation du propriétaire
+            </p>
             <p className="text-[#334155]">
               Référence :{' '}
               <strong className="font-mono">
                 {licenseSnapshot.pendingPaymentDeclaration.transactionReference}
+              </strong>{' '}
+              · Type :{' '}
+              <strong className="font-mono">
+                {licenseSnapshot.pendingPaymentDeclaration.paymentMethod === 'MAX_IT'
+                  ? 'MAX_IT'
+                  : 'ORANGE_MONEY'}
               </strong>{' '}
               · Montant : {formatFCFA(licenseSnapshot.pendingPaymentDeclaration.amountFCFA)}
             </p>
@@ -666,40 +769,136 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                     <span>OPTION B — MAX IT BURKINA</span>
                   </div>
                   <h2 className="text-xl font-display font-bold text-[#090B10]">
-                    Scannez le QR code officiel ({formatFCFA(LIFETIME_PRICE_FCFA)})
+                    Payer avec Max it Burkina
                   </h2>
-                  <ol className="list-decimal list-inside space-y-2.5 text-xs sm:text-sm text-[#334155] leading-relaxed">
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3">
+                      <p className="text-[#5A6B7C]">Moyen de paiement</p>
+                      <p className="font-bold text-[#090B10] mt-0.5">Max it Burkina (QR)</p>
+                    </div>
+                    <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3">
+                      <p className="text-[#5A6B7C]">Montant exact</p>
+                      <p className="font-bold text-[#090B10] mt-0.5">
+                        {formatFCFA(LIFETIME_PRICE_FCFA)} (unique)
+                      </p>
+                    </div>
+                  </div>
+                  <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-[#334155] leading-relaxed">
                     <li>Ouvrez votre application <strong>Max it Burkina</strong>.</li>
                     <li>Sélectionnez <strong>Scanner / Payer par QR code</strong>.</li>
                     <li>Scannez le QR code original affiché ci-contre.</li>
                     <li>
-                      Vérifiez que le montant est exactement de <strong>{formatFCFA(LIFETIME_PRICE_FCFA)}</strong> (paiement unique) avant de confirmer.
+                      Vérifiez impérativement que le montant est de{' '}
+                      <strong>{formatFCFA(LIFETIME_PRICE_FCFA)}</strong> avant de confirmer votre paiement.
                     </li>
                     <li>
-                      Conservez la référence du paiement et envoyez-la au propriétaire sur WhatsApp (<strong>{OFFICIAL_OWNER_PHONE_E164}</strong>) avec votre ID installation pour recevoir votre code d’activation individuel.
+                      Saisissez votre référence Max it Burkina ci-dessous puis appuyez sur{' '}
+                      <strong>« J&apos;ai effectué mon paiement »</strong>.
                     </li>
                   </ol>
-
-                  <div className="pt-2 flex flex-col sm:flex-row gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('orange')}
-                      className="px-5 py-3 min-h-[44px] rounded-xl bg-[#090B10] text-white text-xs font-bold hover:bg-[#1D5CA4] transition-colors"
-                    >
-                      Déclarer ma référence de paiement
-                    </button>
-                    <a
-                      href={whatsappPaymentUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] text-xs font-bold transition-colors"
-                    >
-                      <MessageCircle className="w-4 h-4" />
-                      <span>Envoyer la preuve WhatsApp</span>
-                    </a>
-                  </div>
                 </div>
               </div>
+
+              {/* Confirmation manuelle indépendante Max it Burkina */}
+              <form
+                onSubmit={(e) => void handleMaxItSubmit(e)}
+                className="border-t border-[#DCE4ED] pt-6 space-y-4 max-w-2xl"
+              >
+                <div className="space-y-1">
+                  <h3 className="text-base font-display font-bold text-[#090B10]">
+                    Déclarer mon paiement Max it Burkina (vérification manuelle)
+                  </h3>
+                  <p className="text-xs text-[#5A6B7C]">
+                    Cette déclaration est enregistrée avec le type distinct{' '}
+                    <strong className="font-mono text-[#1D5CA4]">MAX_IT</strong> et reste en attente de vérification par le propriétaire. Elle n&apos;active jamais la licence automatiquement.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="lifetime-maxit-ref"
+                    className="block text-xs font-semibold text-[#090B10] mb-1"
+                  >
+                    Référence de paiement Max it Burkina *
+                  </label>
+                  <input
+                    id="lifetime-maxit-ref"
+                    type="text"
+                    required
+                    value={maxItRef}
+                    onChange={(e) => setMaxItRef(e.target.value)}
+                    placeholder="Ex. MX261230.9876.B12345"
+                    className="w-full px-4 py-3 min-h-[46px] rounded-xl border border-[#DCE4ED] text-sm font-mono text-[#090B10] focus:outline-none focus:ring-2 focus:ring-[#1D5CA4]"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-[#090B10]">
+                    Preuve de paiement Max it (facultatif)
+                  </label>
+                  <input
+                    ref={maxItProofInputRef}
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={handleMaxItProofFileChange}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => maxItProofInputRef.current?.click()}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] hover:bg-[#EFF5FB] text-xs font-semibold text-[#090B10]"
+                    >
+                      <Upload className="w-4 h-4 text-[#1D5CA4]" />
+                      <span>{maxItProofName ? 'Changer la preuve' : 'Joindre une preuve'}</span>
+                    </button>
+                    {maxItProofName && (
+                      <span className="text-xs text-[#334155] font-medium truncate max-w-[260px]">
+                        {maxItProofName}
+                      </span>
+                    )}
+                  </div>
+                  {maxItProofPreview && (
+                    <img
+                      src={maxItProofPreview}
+                      alt="Aperçu de la preuve de paiement Max it Burkina"
+                      className="max-h-40 rounded-xl border border-[#DCE4ED] object-contain bg-[#F8FAFC]"
+                    />
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                  <button
+                    type="submit"
+                    disabled={maxItSubmitting || maxItRef.trim().length < 4}
+                    className="px-6 py-3 min-h-[46px] rounded-xl bg-[#090B10] hover:bg-[#1D5CA4] text-[#F3D97A] font-bold text-xs uppercase tracking-wider shadow-sm transition-colors disabled:opacity-50"
+                  >
+                    {maxItSubmitting ? 'Enregistrement…' : "J'ai effectué mon paiement"}
+                  </button>
+                  <a
+                    href={whatsappMaxItPaymentUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold text-xs uppercase tracking-wider shadow-sm transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Envoyer sur WhatsApp ({OFFICIAL_OWNER_PHONE_E164})</span>
+                  </a>
+                </div>
+
+                {maxItFeedback && (
+                  <div
+                    role="status"
+                    className={`rounded-xl border p-4 text-xs leading-relaxed ${
+                      maxItFeedback.ok
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-red-50 border-red-200 text-red-900'
+                    }`}
+                  >
+                    {maxItFeedback.text}
+                  </div>
+                )}
+              </form>
             </div>
           )}
 
@@ -752,6 +951,28 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                       : 'Valider et activer mon accès à vie'}
                   </span>
                 </button>
+
+                {onCheckRemoteActivation && (
+                  <div className="rounded-xl border border-[#C6DAEE] bg-[#EFF5FB] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs text-[#0B1F33] space-y-0.5">
+                      <p className="font-bold">Activation individuelle à distance (optionnelle)</p>
+                      <p className="text-[#334155]">
+                        Si le propriétaire a déjà signé et publié votre licence pour cet ID installation, récupérez-la sans synchronisation Cloud.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={remoteChecking}
+                      onClick={() => void handleRemoteCheck()}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl bg-[#1D5CA4] hover:bg-[#174A85] text-white text-xs font-bold shrink-0 disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${remoteChecking ? 'animate-spin' : ''}`} />
+                      <span>
+                        {remoteChecking ? 'Vérification…' : 'Vérifier à distance'}
+                      </span>
+                    </button>
+                  </div>
+                )}
 
                 {codeFeedback && (
                   <div

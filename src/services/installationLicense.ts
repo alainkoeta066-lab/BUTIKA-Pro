@@ -3,13 +3,16 @@ import { Directory, Filesystem } from '@capacitor/filesystem';
 import type {
   InstallationLicenseSnapshot,
   LifetimeLicenseRecord,
+  LifetimePaymentMethod,
   OrangeMoneyPaymentDeclaration,
+  RemoteSignedLicenseResponse,
 } from '../types/boutika';
 import { verifyLifetimeActivationCode } from '../utils/lifetimeLicenseCrypto';
 import {
   LIFETIME_OFFER_NAME,
   LIFETIME_OFFER_PRODUCT_CODE,
   LIFETIME_PRICE_FCFA,
+  OFFICIAL_MAXIT_QR_MERCHANT_ID,
   OFFICIAL_ORANGE_MONEY_CODE,
   TRIAL_DURATION_HOURS,
 } from '../utils/lifetimeLicensePublicKey';
@@ -309,13 +312,15 @@ export async function activateSingleInstallationTrial(
 }
 
 /**
- * Enregistre uniquement une déclaration manuelle Orange Money côté local.
+ * Enregistre uniquement une déclaration manuelle de paiement (ORANGE_MONEY ou MAX_IT) côté local.
  * IMPORTANT : ne débloque JAMAIS l'accès à vie automatiquement.
  */
-export async function recordOrangeMoneyPaymentDeclaration(
+export async function recordLifetimePaymentDeclaration(
   params: {
     boutiqueId: string;
     reference: string;
+    paymentMethod?: LifetimePaymentMethod;
+    proofFileName?: string | null;
     nowMs?: number;
   },
   driver: LocalShopDbDriver = getLocalShopDbDriver(),
@@ -323,24 +328,32 @@ export async function recordOrangeMoneyPaymentDeclaration(
   | { ok: true; declaration: OrangeMoneyPaymentDeclaration; state: InstallationPersistedState }
   | { ok: false; error: string }
 > {
+  const method: LifetimePaymentMethod =
+    params.paymentMethod === 'MAX_IT' ? 'MAX_IT' : 'ORANGE_MONEY';
+  const methodLabel = method === 'MAX_IT' ? 'Max it Burkina' : 'Orange Money';
   const trimmedRef = String(params.reference || '').trim();
   if (trimmedRef.length < 4) {
     return {
       ok: false,
-      error:
-        'Veuillez saisir la référence de votre transaction Orange Money (au moins 4 caractères) avant de déclarer votre paiement.',
+      error: `Veuillez saisir la référence de votre transaction ${methodLabel} (au moins 4 caractères) avant de déclarer votre paiement.`,
     };
   }
 
   const nowMs = params.nowMs ?? Date.now();
   const state = await loadInstallationState(driver);
+  const prefix = method === 'MAX_IT' ? 'MX-PRO' : 'OM-PRO';
   const declaration: OrangeMoneyPaymentDeclaration = {
-    declarationId: `OM-PRO-${nowMs.toString(36).toUpperCase().slice(-6)}`,
+    declarationId: `${prefix}-${nowMs.toString(36).toUpperCase().slice(-6)}`,
     boutiqueId: params.boutiqueId,
     installationId: state.installationId,
     amountFCFA: LIFETIME_PRICE_FCFA,
-    orangeMoneyCode: OFFICIAL_ORANGE_MONEY_CODE,
+    paymentMethod: method,
+    orangeMoneyCode:
+      method === 'MAX_IT'
+        ? `MAXIT-${OFFICIAL_MAXIT_QR_MERCHANT_ID}`
+        : OFFICIAL_ORANGE_MONEY_CODE,
     transactionReference: trimmedRef,
+    proofFileName: params.proofFileName?.trim() || null,
     declaredAt: new Date(nowMs).toISOString(),
     status: 'EN_ATTENTE_VALIDATION_PROPRIETAIRE',
   };
@@ -354,6 +367,22 @@ export async function recordOrangeMoneyPaymentDeclaration(
   await saveInstallationState(nextState, driver);
 
   return { ok: true, declaration, state: nextState };
+}
+
+/**
+ * Alias rétrocompatible vers recordLifetimePaymentDeclaration.
+ */
+export async function recordOrangeMoneyPaymentDeclaration(
+  params: {
+    boutiqueId: string;
+    reference: string;
+    paymentMethod?: LifetimePaymentMethod;
+    proofFileName?: string | null;
+    nowMs?: number;
+  },
+  driver: LocalShopDbDriver = getLocalShopDbDriver(),
+) {
+  return recordLifetimePaymentDeclaration(params, driver);
 }
 
 export async function activateLifetimeLicenseWithCode(
@@ -422,6 +451,160 @@ export async function activateLifetimeLicenseWithCode(
   await saveInstallationState(nextState, driver);
 
   return { ok: true, record, state: nextState };
+}
+
+/**
+ * Valide et applique une réponse distante contenant une licence individuelle signée (ECDSA P-256).
+ * Aucun code maître partagé : la réponse doit correspondre exactement à l'installation locale.
+ */
+export async function applyRemoteSignedLicenseResponse(
+  params: {
+    response: RemoteSignedLicenseResponse;
+    boutiqueId: string;
+    nowMs?: number;
+    publicKeyJwkOverride?: JsonWebKey;
+  },
+  driver: LocalShopDbDriver = getLocalShopDbDriver(),
+): Promise<
+  | { ok: true; record: LifetimeLicenseRecord; state: InstallationPersistedState }
+  | { ok: false; status: 'pending' | 'not_found' | 'revoked' | 'invalid'; error: string }
+> {
+  const { response } = params;
+  const identity = await ensureInstallationIdentity(driver);
+
+  if (!response || typeof response !== 'object') {
+    return {
+      ok: false,
+      status: 'invalid',
+      error: 'Réponse de licence distante invalide.',
+    };
+  }
+  if (response.status === 'pending') {
+    return {
+      ok: false,
+      status: 'pending',
+      error:
+        response.message ||
+        'Votre paiement est encore en cours de vérification par le propriétaire.',
+    };
+  }
+  if (response.status === 'revoked') {
+    return {
+      ok: false,
+      status: 'revoked',
+      error:
+        response.message ||
+        'Cette licence a été révoquée ou transférée vers un autre appareil.',
+    };
+  }
+  if (response.status === 'not_found' || (!response.ok && !response.activationCode)) {
+    return {
+      ok: false,
+      status: 'not_found',
+      error:
+        response.message ||
+        `Aucune licence signée trouvée pour cette installation (${identity.installationId}).`,
+    };
+  }
+  if (
+    response.installationId &&
+    response.installationId.trim() !== identity.installationId
+  ) {
+    return {
+      ok: false,
+      status: 'invalid',
+      error: `Licence distante refusée : elle est émise pour ${response.installationId}, pas pour cet appareil (${identity.installationId}).`,
+    };
+  }
+  if (!response.activationCode) {
+    return {
+      ok: false,
+      status: 'invalid',
+      error: 'Aucun code individuel signé n’est présent dans la réponse distante.',
+    };
+  }
+
+  const activated = await activateLifetimeLicenseWithCode(
+    {
+      code: response.activationCode,
+      boutiqueId: params.boutiqueId,
+      nowMs: params.nowMs,
+      publicKeyJwkOverride: params.publicKeyJwkOverride,
+    },
+    driver,
+  );
+  if (!activated.ok) {
+    return { ok: false, status: 'invalid', error: activated.error };
+  }
+  return activated;
+}
+
+/**
+ * Interrogation optionnelle du serveur pour récupérer une licence individuelle déjà signée
+ * pour cet installationId. Ne bloque jamais le démarrage et n'exige aucune synchro Cloud.
+ */
+export async function checkRemoteLicenseActivation(
+  params: {
+    boutiqueId: string;
+    endpointUrl?: string;
+    fetchImpl?: typeof fetch;
+    nowMs?: number;
+    publicKeyJwkOverride?: JsonWebKey;
+  },
+  driver: LocalShopDbDriver = getLocalShopDbDriver(),
+): Promise<
+  | { ok: true; record: LifetimeLicenseRecord; state: InstallationPersistedState }
+  | {
+      ok: false;
+      status: 'pending' | 'not_found' | 'revoked' | 'invalid' | 'offline';
+      error: string;
+    }
+> {
+  const identity = await ensureInstallationIdentity(driver);
+  const fetcher = params.fetchImpl ?? globalThis.fetch;
+  if (typeof fetcher !== 'function') {
+    return {
+      ok: false,
+      status: 'offline',
+      error: 'Connexion réseau indisponible. Vous pouvez toujours coller votre code BTK1 hors ligne.',
+    };
+  }
+
+  const endpoint = params.endpointUrl || '/api/license/remote-status';
+  try {
+    const res = await fetcher(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        installationId: identity.installationId,
+        boutiqueId: params.boutiqueId,
+      }),
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        status: 'offline',
+        error: `Serveur d'activation indisponible (HTTP ${res.status}). Vous pouvez activer votre code BTK1 hors ligne.`,
+      };
+    }
+    const payload = (await res.json()) as RemoteSignedLicenseResponse;
+    return applyRemoteSignedLicenseResponse(
+      {
+        response: payload,
+        boutiqueId: params.boutiqueId,
+        nowMs: params.nowMs,
+        publicKeyJwkOverride: params.publicKeyJwkOverride,
+      },
+      driver,
+    );
+  } catch {
+    return {
+      ok: false,
+      status: 'offline',
+      error:
+        'Impossible de joindre le serveur d’activation (hors ligne). Vous pouvez saisir votre code individuel BTK1 sans Internet.',
+    };
+  }
 }
 
 async function isLifetimeLicenseRecordAuthentic(params: {

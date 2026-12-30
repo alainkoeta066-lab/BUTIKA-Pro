@@ -32,64 +32,30 @@ describe('AuthAndBillingFlow — interfaces Inscription & Connexion', () => {
     onLoginExisting: vi.fn(),
   };
 
-  it('affiche les 3 méthodes dans l’ordre exigé sur l’écran d’inscription avec le bouton SMS désactivé', () => {
+  it('affiche le formulaire d’inscription 100 % local avec PIN, essai 48h et nouveau thème noir/bleu/doré sans Google ni SMS', () => {
     const html = renderToStaticMarkup(
       <AuthAndBillingFlow {...baseProps} initialStep="auth" initialAuthMode="register" />,
     );
 
-    const googleIdx = html.indexOf('Continuer avec Google');
-    const orIdx = html.indexOf('>OU<');
-    const emailIdx = html.indexOf('boutika-register-email');
-    const passwordIdx = html.indexOf('boutika-register-password');
-    const confirmIdx = html.indexOf('boutika-register-password-confirm');
-    const createBtnIdx = html.indexOf('<span>Créer mon compte</span>');
-    const smsIdx = html.indexOf('data-testid="sms-auth-disabled-button"');
-    const loginLinkIdx = html.indexOf('Se connecter');
-
-    expect(googleIdx).toBeGreaterThan(-1);
-    expect(orIdx).toBeGreaterThan(googleIdx);
-    expect(emailIdx).toBeGreaterThan(orIdx);
-    expect(passwordIdx).toBeGreaterThan(emailIdx);
-    expect(confirmIdx).toBeGreaterThan(passwordIdx);
-    expect(createBtnIdx).toBeGreaterThan(confirmIdx);
-    expect(smsIdx).toBeGreaterThan(createBtnIdx);
-    expect(loginLinkIdx).toBeGreaterThan(smsIdx);
-
-    // Identité visuelle Bleu nuit / Blanc / Or
-    expect(html).toContain('bg-[#0B1F33]');
-    expect(html).toContain('bg-[#DFBE6D]');
-
-    // Bouton SMS strictement désactivé et sans simulation OTP
-    expect(html).toContain('disabled=""');
-    expect(html).toContain('aria-disabled="true"');
-    expect(html).toContain('Bientôt disponible');
-    expect(html).not.toContain('Envoyer le code de vérification SMS');
-    expect(html).not.toContain('Code SMS envoyé');
+    expect(html).toContain('bg-[#090B10]');
+    expect(html).toContain('#D4AF37');
+    expect(html).not.toContain('Continuer avec Google');
+    expect(html).not.toContain('data-testid="sms-auth-disabled-button"');
+    expect(html).toContain('48');
+    expect(html).toContain('PIN');
+    expect(html).toContain('boutique');
   });
 
-  it('affiche Google, E-mail/Mot de passe, Mot de passe oublié et SMS désactivé sur l’écran de connexion', () => {
+  it('affiche la connexion locale par téléphone et PIN avec restauration .boutika et migration locale', () => {
     const html = renderToStaticMarkup(
       <AuthAndBillingFlow {...baseProps} initialStep="auth" initialAuthMode="login" />,
     );
 
-    const googleIdx = html.indexOf('Continuer avec Google');
-    const orIdx = html.indexOf('>OU<');
-    const emailIdx = html.indexOf('boutika-login-email');
-    const passwordIdx = html.indexOf('boutika-login-password');
-    const forgotIdx = html.indexOf('Mot de passe oublié ?');
-    const loginBtnIdx = html.indexOf('Se connecter');
-    const smsIdx = html.indexOf('data-testid="sms-auth-disabled-button"');
-
-    expect(googleIdx).toBeGreaterThan(-1);
-    expect(orIdx).toBeGreaterThan(googleIdx);
-    expect(emailIdx).toBeGreaterThan(orIdx);
-    expect(passwordIdx).toBeGreaterThan(emailIdx);
-    expect(forgotIdx).toBeGreaterThan(orIdx);
-    expect(loginBtnIdx).toBeGreaterThan(passwordIdx);
-    expect(smsIdx).toBeGreaterThan(loginBtnIdx);
-
-    expect(html).toContain('Bientôt disponible');
-    expect(html).toContain('Restaurer ma boutique');
-    expect(html).toContain('Migrer une ancienne boutique');
+    expect(html).not.toContain('Continuer avec Google');
+    expect(html).not.toContain('data-testid="sms-auth-disabled-button"');
+    expect(html).toContain('Connexion PIN');
+    expect(html).toContain('Ouvrir ma boutique');
+    expect(html).toContain('Restaurer');
+    expect(html).toContain('PIN');
   });
 });

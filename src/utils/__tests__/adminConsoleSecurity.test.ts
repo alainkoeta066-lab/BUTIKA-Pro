@@ -356,8 +356,8 @@ describe('BOUTIKA-GESTION — Suite des 12 tests de sécurité de la Console Adm
     const merchantShellSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/components/boutika/MerchantShell.tsx'), 'utf8');
 
     expect(appSrc).not.toContain('isSuperAdminEmail(');
-    expect(appSrc).toContain('verifyServerAdminRole');
-    expect(appSrc).toContain('AdminAccessDeniedView');
+    expect(appSrc).not.toContain('AdminAccessDeniedView');
+    expect(appSrc).not.toContain('AdminConsoleView');
     expect(landingSrc).not.toContain('onOpenAdmin');
     expect(landingSrc).not.toContain('Portail Admin');
     expect(landingSrc).not.toMatch(/title=["'][^"']*(console|admin)/i);

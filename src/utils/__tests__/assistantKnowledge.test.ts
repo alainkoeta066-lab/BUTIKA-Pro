@@ -116,12 +116,12 @@ describe('aiMemoryArchitecture boutique knowledge', () => {
       suppliers: INITIAL_SUPPLIERS,
       memories: INITIAL_MEMORIES,
       subscription: INITIAL_SUBSCRIPTION,
-      currentPlan: INITIAL_PLANS[2],
+      currentPlan: INITIAL_PLANS[1],
       todayOverride: '2026-11-27',
     });
 
     expect(reply.text).toContain('Aminata Ouédraogo');
-    expect(reply.text).toContain('Standard · 2 mois');
+    expect(reply.text).toContain('ACCÈS À VIE BOUTIKA-PRO');
     expect(reply.text).toContain('2026-12-31');
   });
 });

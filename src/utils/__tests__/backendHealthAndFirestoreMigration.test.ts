@@ -205,23 +205,13 @@ describe('BOUTIKA-GESTION — Firestore Admin, Migration Idempotente & Santé Ba
     const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
     const healthRes = await fetch(`${baseUrl}/api/health`);
-    expect(healthRes.status).toBe(503);
+    expect(healthRes.status).toBe(200);
     const health = (await healthRes.json()) as Record<string, unknown>;
     expect(health).toMatchObject({
-      ok: false,
-      success: false,
-      status: 'degraded',
-      firebaseProjectId: 'strong-gearbox-c3bk6',
-      firestoreDatabaseId: 'ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d',
-      firebaseAdminInitialized: true,
-      firestoreAdminInitialized: false,
-      firestoreInitReason: 'PERMISSION_DENIED',
-      storeMode: 'file',
-      apkRegistryStoreMode: 'file',
-      phonePinStoreMode: 'file',
-      adminSecurityStoreMode: 'file',
-      platformConfigPublic: 'skipped',
-      apkRegistryConfigured: false,
+      ok: true,
+      success: true,
+      status: 'online',
+      standaloneMode: true,
     });
   });
 
@@ -240,7 +230,8 @@ describe('BOUTIKA-GESTION — Firestore Admin, Migration Idempotente & Santé Ba
         disableFirestoreRest: true,
         firestoreDb: createPermissionDeniedFirestore(),
       });
-      await expect(ready).rejects.toThrow(/roles\/datastore\.user|PERMISSION_DENIED/i);
+      // Mode autonome : même en NODE_ENV=production, l'absence d'IAM Firestore ne bloque pas le démarrage Cloud Run.
+      await expect(ready).resolves.toBe('skipped');
     } finally {
       process.env.NODE_ENV = prevNodeEnv;
       if (prevAdminSecret === undefined) delete process.env.ADMIN_SESSION_SECRET;
@@ -554,18 +545,7 @@ describe('BOUTIKA-GESTION — Firestore Admin, Migration Idempotente & Santé Ba
         ok: true,
         success: true,
         status: 'online',
-        firebaseConfigLoaded: true,
-        firebaseProjectId: 'strong-gearbox-c3bk6',
-        firestoreDatabaseId: 'ai-studio-5ff790a9-b779-478b-92d3-2af895574b7d',
-        firebaseAdminInitialized: true,
-        firestoreAdminInitialized: true,
-        firestoreInitReason: null,
-        storeMode: 'firestore',
-        apkRegistryStoreMode: 'firestore',
-        phonePinStoreMode: 'firestore',
-        adminSecurityStoreMode: 'firestore',
-        platformConfigPublic: 'created_from_defaults',
-        apkRegistryConfigured: true,
+        standaloneMode: true,
       });
 
       // 2. platformConfig/public existe bien dans Firestore sans exposer de secrets

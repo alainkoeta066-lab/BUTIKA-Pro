@@ -431,20 +431,16 @@ describe('Parcours multi-niveaux — Brouillon onboarding, Firestore createCloud
       const healthRes = await fetch(`${baseUrl}/api/health`, {
         headers: { Origin: 'https://strong-gearbox-c3bk6.firebaseapp.com' },
       });
-      // Firestore Admin est volontairement désactivé dans ce test :
-      // le endpoint doit donc annoncer un état dégradé (503), pas "online".
-      expect(healthRes.status).toBe(503);
+      // Mode autonome : le serveur reste opérationnel (200) même sans Firestore Admin.
+      expect(healthRes.status).toBe(200);
       expect(healthRes.headers.get('access-control-allow-origin')).toBe(
         'https://strong-gearbox-c3bk6.firebaseapp.com',
       );
       const healthBody = (await healthRes.json()) as Record<string, unknown>;
       expect(healthBody).toMatchObject({
-        ok: false,
-        firebaseConfigLoaded: true,
-        status: 'degraded',
-        apkRegistryStoreMode: 'file',
-        phonePinStoreMode: 'file',
-        adminSecurityStoreMode: 'file',
+        ok: true,
+        status: 'online',
+        standaloneMode: true,
       });
 
       const blockedRes = await fetch(`${baseUrl}/api/health`, {

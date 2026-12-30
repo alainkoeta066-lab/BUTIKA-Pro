@@ -31,7 +31,7 @@ function makeSnapshot(overrides: Partial<ShopSnapshot> = {}): ShopSnapshot {
     suppliers: INITIAL_SUPPLIERS,
     memories: INITIAL_MEMORIES,
     subscription: INITIAL_SUBSCRIPTION,
-    plan: INITIAL_PLANS[2],
+    plan: INITIAL_PLANS[1],
     payments: INITIAL_SUBSCRIPTION_PAYMENTS,
     aiUsage: INITIAL_AI_USAGE_LOGS,
     sessions: INITIAL_SESSIONS,

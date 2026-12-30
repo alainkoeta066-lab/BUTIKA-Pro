@@ -9,11 +9,11 @@ import {
 
 describe('aiQuotas (Porte 2)', () => {
   const trialPlan = INITIAL_PLANS.find((p) => p.id === 'decouverte')!;
-  const standardPlan = INITIAL_PLANS.find((p) => p.id === 'standard')!;
+  const lifetimePlan = INITIAL_PLANS.find((p) => p.id === 'lifetime')!;
 
   it('applique les plafonds journaliers par défaut configurés sur les formules', () => {
-    expect(getEffectiveDailyAiQuota(trialPlan)).toBe(10);
-    expect(getEffectiveDailyAiQuota(standardPlan)).toBe(15);
+    expect(getEffectiveDailyAiQuota(trialPlan)).toBe(15);
+    expect(getEffectiveDailyAiQuota(lifetimePlan)).toBe(100);
   });
 
   it('distingue les appels locaux gratuits (0 crédit) et les requêtes en ligne du jour/mois', () => {
@@ -53,13 +53,13 @@ describe('aiQuotas (Porte 2)', () => {
     expect(status.savedCalls).toBe(1);
     expect(status.usedToday).toBe(1);
     expect(status.usedThisMonth).toBe(2);
-    expect(status.dailyLimit).toBe(10);
-    expect(status.dailyRemaining).toBe(9);
+    expect(status.dailyLimit).toBe(15);
+    expect(status.dailyRemaining).toBe(14);
     expect(status.exhausted).toBe(false);
   });
 
   it('bloque dès que le quota journalier ou mensuel est atteint', () => {
-    const dailyLogs: AiUsageLogEntry[] = Array.from({ length: 10 }, (_, idx) => ({
+    const dailyLogs: AiUsageLogEntry[] = Array.from({ length: 15 }, (_, idx) => ({
       id: `log-${idx}`,
       boutiqueId: 'B1',
       date: '2026-11-30 12:00',

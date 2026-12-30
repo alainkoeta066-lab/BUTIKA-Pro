@@ -31,9 +31,12 @@ export type MerchantSection =
   | 'reports'
   | 'settings'
   | 'subscription'
-  | 'help';
+  | 'help'
+  | 'about';
 
 export type AppSurface = 'public' | 'auth' | 'onboarding' | 'merchant' | 'admin';
+
+export type LifetimePaymentMethod = 'ORANGE_MONEY' | 'MAX_IT';
 
 export interface LifetimeLicenseRecord {
   version: 1;
@@ -55,10 +58,21 @@ export interface OrangeMoneyPaymentDeclaration {
   boutiqueId: string;
   installationId: string;
   amountFCFA: number;
+  paymentMethod?: LifetimePaymentMethod;
   orangeMoneyCode: string;
   transactionReference: string;
+  proofFileName?: string | null;
   declaredAt: string;
   status: 'EN_ATTENTE_VALIDATION_PROPRIETAIRE';
+}
+
+export interface RemoteSignedLicenseResponse {
+  ok: boolean;
+  status?: 'issued' | 'pending' | 'not_found' | 'revoked';
+  installationId?: string;
+  activationCode?: string;
+  issuedAt?: string;
+  message?: string;
 }
 
 export type InstallationLicenseStatus =

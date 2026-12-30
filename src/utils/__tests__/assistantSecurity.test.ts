@@ -77,43 +77,38 @@ describe('assistantSecurity', () => {
     expect(extractBearerToken(undefined)).toBeNull();
   });
 
-  it('rejette en 401 si le jeton Authorization Bearer est absent ou invalide', async () => {
+  it('fonctionne sans compte Google ni jeton Firebase Bearer obligatoire en mode autonome', async () => {
     const handler = createAssistantPostHandler({
-      verifyIdToken: async () => {
-        throw new Error('invalid');
-      },
       rateLimiter: createUidRateLimiter({ maxRequests: 5, windowMs: 60_000 }),
       isAiConfigured: () => true,
-      generateReply: vi.fn(),
+      generateReply: async () => ({ text: 'Réponse IA autonome', model: 'gemini-4-hydrogen' }),
     });
 
-    const resMissing = createMockResponse();
-    await handler({ headers: {}, body: VALID_BODY }, resMissing);
-    expect(resMissing.statusCode).toBe(401);
-
-    const resInvalid = createMockResponse();
-    await handler(
-      { headers: { authorization: 'Bearer bad-token' }, body: VALID_BODY },
-      resInvalid,
-    );
-    expect(resInvalid.statusCode).toBe(401);
+    const resNoToken = createMockResponse();
+    await handler({ headers: {}, body: VALID_BODY }, resNoToken);
+    expect(resNoToken.statusCode).toBe(200);
+    expect(resNoToken.jsonBody).toMatchObject({ ok: true, text: 'Réponse IA autonome' });
   });
 
-  it('rejette en 401 si le compte Google n’est pas vérifié', async () => {
+  it('applique la vérification d’installation et de licence même sans compte Google', async () => {
     const handler = createAssistantPostHandler({
-      verifyIdToken: async () => ({
-        uid: 'user-1',
-        email: 'demo@example.com',
-        emailVerified: false,
-      }),
       rateLimiter: createUidRateLimiter({ maxRequests: 5, windowMs: 60_000 }),
       isAiConfigured: () => true,
+      checkSubscription: async () => ({
+        allowed: false,
+        status: 'Expiré',
+        statusCode: 403,
+        error: 'Essai expiré.',
+      }),
       generateReply: vi.fn(),
     });
 
     const res = createMockResponse();
-    await handler({ headers: { authorization: 'Bearer valid-unverified' }, body: VALID_BODY }, res);
-    expect(res.statusCode).toBe(401);
+    await handler(
+      { headers: { 'x-boutika-installation-id': 'BTK-INST-TEST-0001' }, body: VALID_BODY },
+      res,
+    );
+    expect(res.statusCode).toBe(403);
   });
 
   it('rejette en 403 lorsque la boutique a un abonnement expiré, suspendu ou en attente', async () => {

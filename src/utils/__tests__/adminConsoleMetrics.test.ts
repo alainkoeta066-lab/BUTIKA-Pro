@@ -149,10 +149,16 @@ const SAMPLE_PAYMENTS: PlatformPaymentRecord[] = [
 
 describe('AdminConsoleMetrics — calculs déterministes & exclusions strictes', () => {
   it('calcule les indicateurs généraux et exclut les paiements en attente, refusés et démo du revenu réel', () => {
+    const testPlans = [
+      ...INITIAL_PLANS,
+      { ...INITIAL_PLANS[1], id: 'standard', name: 'Standard', priceFCFA: 2500, durationDays: 30 },
+      { ...INITIAL_PLANS[1], id: 'premium', name: 'Premium', priceFCFA: 5000, durationDays: 60 },
+      { ...INITIAL_PLANS[1], id: 'business', name: 'Business', priceFCFA: 10000, durationDays: 150 },
+    ];
     const metrics = computeAdminOverviewMetrics({
       merchants: SAMPLE_MERCHANTS,
       payments: SAMPLE_PAYMENTS,
-      plans: INITIAL_PLANS,
+      plans: testPlans,
     });
 
     expect(metrics.totalBoutiques).toBe(4);

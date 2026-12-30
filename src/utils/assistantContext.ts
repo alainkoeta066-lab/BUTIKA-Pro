@@ -190,7 +190,7 @@ export function buildShopAssistantContext(snap: ShopSnapshot): string {
     `Boutique : ${snap.boutique.name} (ID ${bId}) · Ville : ${snap.boutique.city || 'Non précisée'} · Catégorie : ${snap.boutique.category}`,
     `Propriétaire : [Identité et téléphone masqués pour confidentialité]`,
     `Horaires : ${snap.boutique.openingHours || 'Non précisés'} · Paiements : ${snap.boutique.acceptedPayments.join(', ')}`,
-    `Abonnement : ${snap.plan.name} (${snap.subscription.status}, expire le ${snap.subscription.expirationDate})`,
+    `Abonnement : ${snap.plan?.name ?? 'BOUTIKA-Pro'} (${snap.subscription.status}, expire le ${snap.subscription.expirationDate})`,
     `Date du jour : ${snap.today}`,
     ``,
     `=== SYNTHÈSE FINANCIÈRE EXACTE ===`,

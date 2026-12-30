@@ -31,7 +31,7 @@ function createSeedSnap(overrides?: Partial<ShopSnapshot>): ShopSnapshot {
     suppliers: INITIAL_SUPPLIERS,
     memories: INITIAL_MEMORIES,
     subscription: INITIAL_SUBSCRIPTION,
-    plan: INITIAL_PLANS[2],
+    plan: INITIAL_PLANS[1],
     payments: INITIAL_SUBSCRIPTION_PAYMENTS,
     aiUsage: INITIAL_AI_USAGE_LOGS,
     sessions: INITIAL_SESSIONS,
@@ -268,14 +268,14 @@ describe('shopTools realistic merchant Q&A (independent seed checks)', () => {
     const sub = answerQuestion("Quel est l'état de mon abonnement ?", snap);
     expect(sub.kind).toBe('answered');
     if (sub.kind === 'answered' && sub.result.ok) {
-      expect(sub.result.text).toContain('Standard · 2 mois');
-      expect(sub.result.text).toContain('5 jour(s) restant(s)');
+      expect(sub.result.text).toContain('ACCÈS À VIE BOUTIKA-PRO');
+      expect(sub.result.text).toContain('35 jour(s) restant(s)');
     }
 
     const pay = answerQuestion("Historique de mes paiements d'abonnement", snap);
     expect(pay.kind).toBe('answered');
     if (pay.kind === 'answered' && pay.result.ok) {
-      expect(pay.result.text).toContain('7 500 F CFA');
+      expect(pay.result.text).toContain('5 000 F CFA');
       expect(pay.result.text).toContain('OM-261101-88412');
     }
 
@@ -288,8 +288,8 @@ describe('shopTools realistic merchant Q&A (independent seed checks)', () => {
     const quota = answerQuestion("Combien de crédits IA il me reste ce mois-ci ?", snap);
     expect(quota.kind).toBe('answered');
     if (quota.kind === 'answered' && quota.result.ok) {
-      expect(quota.result.text).toContain('2 / 600');
-      expect(quota.result.text).toContain('598');
+      expect(quota.result.text).toContain('2 / 2500');
+      expect(quota.result.text).toContain('2498');
     }
   });
 

@@ -56,7 +56,7 @@ describe('ensurePublicPlatformConfig', () => {
     expect(await ensurePublicPlatformConfig(db)).toBe('created');
     const publicDoc = docs.get('platformConfig/public');
     expect(publicDoc?.plans).toEqual(normalizeOfficialPlans(plans as unknown as SubscriptionPlan[]));
-    expect((publicDoc?.plans as Array<{ id: string; priceFCFA: number; durationDays: number }>).find((p) => p.id === 'standard')).toMatchObject({ priceFCFA: 2500, durationDays: 30 });
+    expect((publicDoc?.plans as Array<{ id: string; priceFCFA: number; durationDays: number }>).find((p) => p.id === 'lifetime')).toMatchObject({ priceFCFA: 3000, durationDays: 36500 });
     expect(publicDoc?.latestAppVersion).toBe('1.1.4');
     expect(publicDoc?.apkDownloadUrl).toBe('https://example.test/boutika.apk');
     expect(publicDoc).not.toHaveProperty('platformSettings');

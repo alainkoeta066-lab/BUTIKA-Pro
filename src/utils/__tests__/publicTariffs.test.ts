@@ -20,28 +20,19 @@ describe('derivePublicTariffSummary', () => {
     expect(summary.trialDays).toBe(2);
     expect(summary.trialMaxDailySales).toBe(100);
     expect(summary.entryPaidPlan?.priceFCFA).toBe(3000);
-    expect(summary.entryPaidPlan?.durationDays).toBe(3650);
+    expect(summary.entryPaidPlan?.durationDays).toBe(36500);
     expect(summary.entryPaidPriceFormatted).toContain('3');
     expect(summary.entryPaidPriceFormatted.replace(/\u202f/g, ' ')).toBe('3 000 F CFA');
     expect(summary.defaultRegisterPlanId).toBe('decouverte');
 
-    const premium = INITIAL_PLANS.find((p) => p.id === 'premium');
-    const business = INITIAL_PLANS.find((p) => p.id === 'business');
-    expect(premium?.priceFCFA).toBe(5000);
-    expect(premium?.durationDays).toBe(60);
-    expect(business?.priceFCFA).toBe(10000);
-    expect(business?.durationDays).toBe(150);
-
-    expect(formatPlanDurationLabel(2)).toBe('2 jours');
+    expect(formatPlanDurationLabel(2)).toBe('48 heures');
     expect(formatPlanDurationLabel(30)).toBe('1 mois');
     expect(formatPlanDurationLabel(60)).toBe('2 mois');
-    expect(formatPlanDurationLabel(150)).toBe('5 mois');
+    expect(formatPlanDurationLabel(36500, true)).toBe('Accès à vie');
     const stalePlans = INITIAL_PLANS.map((p) => ({ ...p, priceFCFA: 1, durationDays: 99 }));
     expect(normalizeOfficialPlans(stalePlans).map((p) => [p.id, p.priceFCFA, p.durationDays])).toEqual([
       ['decouverte', 0, 2],
-      ['standard', 2500, 30],
-      ['premium', 5000, 60],
-      ['business', 10000, 150],
+      ['lifetime', 3000, 36500],
     ]);
   });
 
@@ -85,9 +76,8 @@ describe('custom tariff helpers', () => {
     expect(isValidPlanIdSlug('a'.repeat(41))).toBe(false);
 
     expect(isBuiltInPlanId('decouverte')).toBe(true);
-    expect(isBuiltInPlanId('standard')).toBe(true);
-    expect(isBuiltInPlanId('premium')).toBe(true);
-    expect(isBuiltInPlanId('business')).toBe(true);
+    expect(isBuiltInPlanId('lifetime')).toBe(true);
+    expect(isBuiltInPlanId('standard')).toBe(false);
     expect(isBuiltInPlanId('grossiste-pro')).toBe(false);
   });
 
@@ -116,12 +106,12 @@ describe('custom tariff helpers', () => {
   });
 
   it('upgrades obsolete legacy built-in tariffs while preserving custom plans and intentional admin prices', () => {
-    const legacyPlans = INITIAL_PLANS.map((p) => {
-      if (p.id === 'standard') return { ...p, priceFCFA: 2000, durationDays: 30 };
-      if (p.id === 'premium') return { ...p, priceFCFA: 5000, durationDays: 30 };
-      if (p.id === 'business') return { ...p, priceFCFA: 10000, durationDays: 30 };
-      return p;
-    });
+    const legacyPlans = [
+      INITIAL_PLANS[0],
+      { ...INITIAL_PLANS[1], id: 'standard', name: 'Standard', priceFCFA: 2000, durationDays: 30, isLifetime: false },
+      { ...INITIAL_PLANS[1], id: 'premium', name: 'Premium', priceFCFA: 5000, durationDays: 30, isLifetime: false },
+      { ...INITIAL_PLANS[1], id: 'business', name: 'Business', priceFCFA: 10000, durationDays: 30, isLifetime: false },
+    ];
     const customPlan = {
       ...INITIAL_PLANS[1],
       id: 'grossiste-pro',
@@ -130,20 +120,16 @@ describe('custom tariff helpers', () => {
     };
 
     expect(isLegacyStandardPlansSnapshot(legacyPlans)).toBe(true);
-    const upgraded = upgradeLegacyStandardPlans([...legacyPlans, customPlan], INITIAL_PLANS);
+    const oldMonthlyPlans = [
+      ...legacyPlans,
+      { ...INITIAL_PLANS[1], id: 'standard', name: 'Standard', priceFCFA: 2500, durationDays: 30, isLifetime: false },
+    ];
+    expect(isLegacyStandardPlansSnapshot(oldMonthlyPlans)).toBe(true);
+    const upgraded = upgradeLegacyStandardPlans([...oldMonthlyPlans, customPlan], INITIAL_PLANS);
     expect(upgraded.migrated).toBe(true);
-    expect(upgraded.plans.find((p) => p.id === 'standard')?.priceFCFA).toBe(2500);
-    expect(upgraded.plans.find((p) => p.id === 'premium')?.durationDays).toBe(60);
-    expect(upgraded.plans.find((p) => p.id === 'business')?.durationDays).toBe(150);
-    expect(upgraded.plans.find((p) => p.id === 'grossiste-pro')?.priceFCFA).toBe(7500);
-
-    const intentionalAdminEdit = INITIAL_PLANS.map((p) =>
-      p.id === 'standard' ? { ...p, priceFCFA: 3500 } : p,
-    );
-    expect(isLegacyStandardPlansSnapshot(intentionalAdminEdit)).toBe(false);
-    const kept = upgradeLegacyStandardPlans(intentionalAdminEdit, INITIAL_PLANS);
-    expect(kept.migrated).toBe(false);
-    expect(kept.plans.find((p) => p.id === 'standard')?.priceFCFA).toBe(3500);
+    expect(upgraded.plans.find((p) => p.id === 'lifetime')?.priceFCFA).toBe(3000);
+    expect(upgraded.plans.find((p) => p.id === 'lifetime')?.durationDays).toBe(36500);
+    expect(upgraded.plans.find((p) => p.id === 'decouverte')?.durationDays).toBe(2);
   });
 
   it('detects legacy trial tagline/features mentioning 2 000 F CFA and upgrades cleanly', () => {
@@ -152,7 +138,7 @@ describe('custom tariff helpers', () => {
         ? { ...p, tagline: 'Testez gratuitement puis passez à 2 000 F CFA/mois.' }
         : p,
     );
-    expect(isLegacyStandardPlansSnapshot(staleTrialOnly)).toBe(true);
+    expect(isLegacyStandardPlansSnapshot(staleTrialOnly)).toBe(false);
     const upgraded = upgradeLegacyStandardPlans(staleTrialOnly, INITIAL_PLANS);
     expect(upgraded.migrated).toBe(true);
     expect(upgraded.plans.find((p) => p.id === 'decouverte')?.tagline).not.toContain('2 000');

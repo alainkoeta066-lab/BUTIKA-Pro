@@ -69,6 +69,7 @@ import {
   EffectiveBoutiqueRemoteConfig,
   FeatureFlagsConfig,
   InstallationLicenseSnapshot,
+  LifetimePaymentMethod,
   LocalMerchantAccount,
   MerchantAccessStatus,
   MerchantBillingProfile,
@@ -150,6 +151,9 @@ const SubscriptionView = lazyWithRetry(() =>
 );
 const HelpSupportView = lazyWithRetry(() =>
   import('./HelpSupportView').then((m) => ({ default: m.HelpSupportView })),
+);
+const AboutBoutikaView = lazyWithRetry(() =>
+  import('./AboutBoutikaView').then((m) => ({ default: m.AboutBoutikaView })),
 );
 
 export interface DigestReadyBannerData {
@@ -344,8 +348,10 @@ interface Props {
   onRecordOrangeMoneyPayment?: (
     reference: string,
     proofFileName?: string | null,
+    paymentMethod?: LifetimePaymentMethod,
   ) => Promise<{ ok: boolean; error?: string }>;
   onActivateLifetimeLicenseWithCode?: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  onCheckRemoteActivation?: () => Promise<{ ok: boolean; error?: string }>;
   onChangeLocalAccountPin?: (params: {
     currentPin: string;
     newPin: string;
@@ -384,6 +390,7 @@ const SECONDARY_NAV_ITEMS: {
   { id: 'subscription', label: 'Accès à vie', icon: <CreditCard className="w-[18px] h-[18px] shrink-0" /> },
   { id: 'settings', label: 'Paramètres', icon: <Settings className="w-[18px] h-[18px] shrink-0" /> },
   { id: 'help', label: 'Aide', icon: <HelpCircle className="w-[18px] h-[18px] shrink-0" /> },
+  { id: 'about', label: 'À propos', icon: <Info className="w-[18px] h-[18px] shrink-0" /> },
 ];
 
 const ALL_SIDEBAR_ITEMS = [...PRIMARY_NAV_ITEMS, ...SECONDARY_NAV_ITEMS];
@@ -423,13 +430,13 @@ function formatBackupShortLabel(iso?: string | null, lastSynced?: string | null)
 }
 
 const SidebarBrandBlock: React.FC = () => (
-  <div className="px-4 py-5 border-b border-[#1E2430] bg-[#090B10] flex flex-col items-center text-center gap-2 shrink-0">
-    <div className="w-12 h-12 rounded-2xl bg-[#111827] border border-[#D4AF37]/60 flex items-center justify-center shadow-sm">
-      <ShoppingBag className="w-6 h-6 text-[#D4AF37]" strokeWidth={2.4} />
+  <div className="px-4 py-5 border-b border-[#14305A] flex flex-col items-center text-center gap-2 shrink-0">
+    <div className="w-12 h-12 rounded-2xl bg-[#FFD400] flex items-center justify-center shadow-sm">
+      <ShoppingBag className="w-6 h-6 text-[#071B3A]" strokeWidth={2.4} />
     </div>
     <div>
       <p className="font-display font-extrabold text-xl tracking-tight text-white leading-none">
-        BOUTIKA-<span className="text-[#D4AF37]">Pro</span>
+        BOUTIKA <span className="text-[#FFD400]">AI</span>
       </p>
       <p className="text-[11px] font-medium italic text-[#C5D6EC] leading-snug mt-1">
         Gestion commerciale
@@ -1115,21 +1122,21 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 role="status"
                 className={`rounded-xl border px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs ${
                   isLifetimeSnap
-                    ? 'border-[#D4AF37]/60 bg-[#090B10] text-white'
+                    ? 'border-[#BCE3CE] bg-[#EDF8F2] text-[#172B3A]'
                     : isCloneLockedSnap || !snap.isUnlocked
                       ? 'border-[#EFC2C2] bg-[#FEF2F2] text-[#7F1D1D]'
                       : isLowTimeSnap
-                        ? 'border-[#D4AF37] bg-[#FFFBEB] text-[#78350F]'
-                        : 'border-[#C6DAEE] bg-[#EFF5FB] text-[#090B10]'
+                        ? 'border-[#F2DAA3] bg-[#FFFBEB] text-[#78350F]'
+                        : 'border-[#C6DAEE] bg-[#EFF5FB] text-[#071B3A]'
                 }`}
               >
                 <div className="flex items-start gap-2.5 min-w-0">
                   {isLifetimeSnap ? (
-                    <ShieldCheck className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+                    <ShieldCheck className="w-4 h-4 text-[#078A32] shrink-0 mt-0.5" />
                   ) : !snap.isUnlocked ? (
                     <Lock className="w-4 h-4 text-[#B83737] shrink-0 mt-0.5" />
                   ) : (
-                    <Info className="w-4 h-4 text-[#1D5CA4] shrink-0 mt-0.5" />
+                    <Info className="w-4 h-4 text-[#1261C9] shrink-0 mt-0.5" />
                   )}
                   <div className="space-y-0.5 min-w-0">
                     <p className="font-bold">
@@ -1143,7 +1150,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                               ? `Essai gratuit bientôt terminé : ${snap.remainingLabel}`
                               : `Essai gratuit 48 h actif — ${snap.remainingLabel}`}
                     </p>
-                    <p className={isLifetimeSnap ? 'text-[#C5D6EC]' : 'opacity-90'}>
+                    <p className="opacity-90">
                       {isLifetimeSnap
                         ? 'Aucun abonnement mensuel. Toutes les fonctions commerciales sont débloquées sur cet appareil.'
                         : isCloneLockedSnap
@@ -1159,7 +1166,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                     <button
                       type="button"
                       onClick={() => selectSection('subscription')}
-                      className="px-3.5 py-2 min-h-[36px] rounded-lg bg-[#D4AF37] hover:bg-[#c19c2e] text-[#090B10] font-bold transition-colors whitespace-nowrap"
+                      className="px-3.5 py-2 min-h-[36px] rounded-lg bg-[#071B3A] hover:bg-[#102B50] text-[#FFD400] font-bold transition-colors whitespace-nowrap"
                     >
                       Activer mon accès à vie
                     </button>
@@ -1387,6 +1394,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
           ) : isLocked &&
           section !== 'subscription' &&
           section !== 'help' &&
+          section !== 'about' &&
           section !== 'settings' &&
           section !== 'reports' &&
           section !== 'products' &&
@@ -1400,7 +1408,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
               <div className="w-12 h-12 rounded-xl bg-[#FDF1F1] border border-[#EFC2C2] text-[#B83737] flex items-center justify-center mx-auto">
                 <Lock className="w-6 h-6" />
               </div>
-              <h2 className="text-xl font-display font-bold text-[#090B10]">
+              <h2 className="text-xl font-display font-bold text-[#071B3A]">
                 {props.licenseSnapshot?.status === 'clone_locked'
                   ? 'Licence verrouillée sur cet appareil'
                   : 'Essai gratuit de 48 heures terminé'}
@@ -1414,7 +1422,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 <button
                   type="button"
                   onClick={() => selectSection('subscription')}
-                  className="px-5 py-3 min-h-[44px] text-sm font-bold text-[#090B10] bg-[#D4AF37] hover:bg-[#c19c2e] rounded-xl"
+                  className="px-5 py-3 min-h-[44px] text-sm font-bold text-[#FFD400] bg-[#071B3A] hover:bg-[#102B50] rounded-xl"
                 >
                   Activer mon accès à vie
                 </button>
@@ -1631,6 +1639,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onChangeLocalAccountPin={props.onChangeLocalAccountPin}
                   localAccountsSummary={props.localAccountsSummary}
                   onSwitchLocalProfile={props.onSwitchLocalProfile}
+                  onOpenAbout={() => selectSection('about')}
                 />
               )}
               {section === 'subscription' && (
@@ -1659,6 +1668,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   licenseSnapshot={props.licenseSnapshot}
                   onRecordOrangeMoneyPayment={props.onRecordOrangeMoneyPayment}
                   onActivateLifetimeLicenseWithCode={props.onActivateLifetimeLicenseWithCode}
+                  onCheckRemoteActivation={props.onCheckRemoteActivation}
                   onExportBackup={props.onExportBackup}
                 />
               )}
@@ -1682,6 +1692,14 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onRequestGoogleReconnect={props.onRequestGoogleReconnect}
                 />
               )}
+              {section === 'about' && (
+                <AboutBoutikaView
+                  appVersion={props.appVersion}
+                  licenseSnapshot={props.licenseSnapshot}
+                  onGoToSettings={() => selectSection('settings')}
+                  onGoToSubscription={() => selectSection('subscription')}
+                />
+              )}
             </Suspense>
           )}
         </main>
@@ -1703,7 +1721,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
             </span>
           </div>
           <p className="italic font-semibold text-[#E8EEF6] whitespace-nowrap shrink-0">
-            BOUTIKA-<span className="text-[#D4AF37]">Pro</span> — Gestion commerciale autonome !
+            BOUTIKA <span className="text-[#FFD400]">AI</span> — Gestion commerciale autonome !
           </p>
         </footer>
       </div>

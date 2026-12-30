@@ -202,18 +202,17 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
       'X-Admin-Surface': 'admin',
     };
 
-    // Le serveur de test utilise un stockage fichier : il doit être signalé dégradé,
-    // et ne doit jamais se présenter comme persistant/production-ready.
+    // En mode autonome, /api/health répond 200 avec standaloneMode: true même sur stockage fichier.
     const healthRes = await fetch(`${baseUrl}/api/health`);
-    expect(healthRes.status).toBe(503);
+    expect(healthRes.status).toBe(200);
     const healthJson = (await healthRes.json()) as {
       ok?: boolean;
-      apkRegistryConfigured?: boolean;
-      storeMode?: string;
+      status?: string;
+      standaloneMode?: boolean;
     };
-    expect(healthJson.ok).toBe(false);
-    expect(healthJson.apkRegistryConfigured).toBe(false);
-    expect(healthJson.storeMode).toBe('file');
+    expect(healthJson.ok).toBe(true);
+    expect(healthJson.status).toBe('online');
+    expect(healthJson.standaloneMode).toBe(true);
 
     // 1. Enregistrement boutique 1 (BTK-TEST-1) -> 201, token brut non stocké sur disque
     const reg1Res = await fetch(`${baseUrl}/api/apk/register`, {
@@ -834,9 +833,9 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
       plans?: Array<{ id: string; priceFCFA: number; durationDays: number }>;
     };
     expect(pubJson.ok).toBe(true);
-    expect(pubJson.plans?.find((p) => p.id === 'standard')?.priceFCFA).toBe(2500);
-    expect(pubJson.plans?.find((p) => p.id === 'premium')?.durationDays).toBe(60);
-    expect(pubJson.plans?.find((p) => p.id === 'business')?.durationDays).toBe(150);
+    expect(pubJson.plans?.find((p) => p.id === 'lifetime')?.priceFCFA).toBe(3000);
+    expect(pubJson.plans?.find((p) => p.id === 'lifetime')?.durationDays).toBe(36500);
+    expect(pubJson.plans?.find((p) => p.id === 'decouverte')?.durationDays).toBe(2);
 
     const regRes = await fetch(`${baseUrl}/api/apk/register`, {
       method: 'POST',
@@ -860,8 +859,8 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
       };
     };
     expect(
-      regJson.sync?.publicPlatformConfig?.plans.find((p) => p.id === 'standard')?.priceFCFA,
-    ).toBe(2500);
+      regJson.sync?.publicPlatformConfig?.plans.find((p) => p.id === 'lifetime')?.priceFCFA,
+    ).toBe(3000);
 
     const hbRes = await fetch(`${baseUrl}/api/apk/heartbeat`, {
       method: 'POST',
@@ -886,7 +885,7 @@ describe('BOUTIKA-GESTION — Registre central des boutiques APK & Contrôle Adm
     };
     expect(hbJson.sync?.publicPlatformConfig?.latestAppVersion).toBe('1.2.0');
     expect(
-      hbJson.sync?.publicPlatformConfig?.plans.find((p) => p.id === 'business')?.durationDays,
-    ).toBe(150);
+      hbJson.sync?.publicPlatformConfig?.plans.find((p) => p.id === 'lifetime')?.durationDays,
+    ).toBe(36500);
   });
 });

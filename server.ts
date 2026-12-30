@@ -535,6 +535,101 @@ export function createBoutikaApiApp(customOptions?: CreateBoutikaApiAppOptions):
     });
   });
 
+  // Optional individual remote license lookup (never ships a private key or master code).
+  app.post('/api/license/remote-status', (req: Request, res: Response) => {
+    const rawInstallId =
+      typeof req.body?.installationId === 'string' ? req.body.installationId.trim() : '';
+    if (!rawInstallId || rawInstallId.length < 6 || rawInstallId.length > 80) {
+      res.status(400).json({
+        ok: false,
+        status: 'not_found',
+        message: 'Identifiant d’installation invalide ou manquant.',
+      });
+      return;
+    }
+
+    try {
+      let registry: Record<
+        string,
+        {
+          status?: 'issued' | 'pending' | 'revoked';
+          activationCode?: string;
+          issuedAt?: string;
+          message?: string;
+        }
+      > = {};
+
+      const envJson = process.env.BOUTIKA_REMOTE_LICENSES_JSON?.trim();
+      if (envJson) {
+        const parsed = JSON.parse(envJson) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          registry = parsed as typeof registry;
+        }
+      } else {
+        const vaultFile = path.resolve(
+          process.cwd(),
+          '.boutika-owner-keys',
+          'issued-licenses.json',
+        );
+        if (fs.existsSync(vaultFile)) {
+          const parsed = JSON.parse(fs.readFileSync(vaultFile, 'utf8')) as unknown;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            registry = parsed as typeof registry;
+          }
+        }
+      }
+
+      const entry = registry[rawInstallId];
+      if (!entry) {
+        res.status(200).json({
+          ok: false,
+          status: 'not_found',
+          installationId: rawInstallId,
+          message:
+            'Aucune licence individuelle signée publiée pour cet identifiant. Vous pouvez activer votre code BTK1 hors ligne.',
+        });
+        return;
+      }
+
+      if (entry.status === 'revoked') {
+        res.status(200).json({
+          ok: false,
+          status: 'revoked',
+          installationId: rawInstallId,
+          message:
+            entry.message || 'Cette licence a été révoquée ou transférée vers un autre appareil.',
+        });
+        return;
+      }
+
+      if (entry.status === 'pending' || !entry.activationCode) {
+        res.status(200).json({
+          ok: false,
+          status: 'pending',
+          installationId: rawInstallId,
+          message:
+            entry.message || 'Votre paiement est en cours de vérification par le propriétaire.',
+        });
+        return;
+      }
+
+      res.status(200).json({
+        ok: true,
+        status: 'issued',
+        installationId: rawInstallId,
+        activationCode: entry.activationCode,
+        issuedAt: entry.issuedAt,
+      });
+    } catch {
+      res.status(200).json({
+        ok: false,
+        status: 'not_found',
+        installationId: rawInstallId,
+        message: 'Registre de licences distantes indisponible. Utilisez votre code BTK1 hors ligne.',
+      });
+    }
+  });
+
   const assistantHandler = createAssistantPostHandler({
     checkSubscription,
     rateLimiter,

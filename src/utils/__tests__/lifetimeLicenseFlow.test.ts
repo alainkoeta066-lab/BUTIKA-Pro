@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
 import {
   verifyLifetimeActivationCode,
   parseLifetimeActivationPayload,
@@ -16,13 +18,18 @@ import {
 import {
   activateLifetimeLicenseWithCode,
   activateSingleInstallationTrial,
+  applyRemoteSignedLicenseResponse,
+  checkRemoteLicenseActivation,
   ensureInstallationIdentity,
   evaluateInstallationLicense,
+  recordLifetimePaymentDeclaration,
   recordOrangeMoneyPaymentDeclaration,
   TRIAL_DURATION_MS,
 } from '../../services/installationLicense';
 import { createMemoryLocalDbDriver, type PersistedIsolatedShop } from '../../services/localShopDatabase';
 import type { BoutiqueProfile } from '../../types/boutika';
+import { AboutBoutikaView } from '../../components/boutika/AboutBoutikaView';
+import { LifetimeActivationView } from '../../components/boutika/LifetimeActivationView';
 
 function toBase64Url(bytes: Uint8Array): string {
   return Buffer.from(bytes)
@@ -303,5 +310,214 @@ describe('BOUTIKA-Pro — Essai 48h, accès à vie 3 000 F CFA et sécurité cry
     expect(snapClone.status).toBe('clone_locked');
     expect(snapClone.isUnlocked).toBe(false);
     expect(shopAWithLicense.products).toHaveLength(1);
+  });
+
+  it('distingue strictement les déclarations de paiement ORANGE_MONEY et MAX_IT', async () => {
+    const driver = createMemoryLocalDbDriver();
+    const nowMs = Date.parse('2026-12-30T11:00:00.000Z');
+    const shop = makeMinimalShop('BTK-PAY-DIST', new Date(nowMs).toISOString());
+
+    const om = await recordLifetimePaymentDeclaration(
+      {
+        boutiqueId: shop.boutiqueId,
+        reference: 'OM-REF-1234',
+        paymentMethod: 'ORANGE_MONEY',
+        proofFileName: 'recu-om.jpg',
+        nowMs,
+      },
+      driver,
+    );
+    expect(om.ok).toBe(true);
+    if (om.ok) {
+      expect(om.declaration.paymentMethod).toBe('ORANGE_MONEY');
+      expect(om.declaration.declarationId.startsWith('OM-PRO-')).toBe(true);
+      expect(om.declaration.proofFileName).toBe('recu-om.jpg');
+    }
+
+    const maxIt = await recordLifetimePaymentDeclaration(
+      {
+        boutiqueId: shop.boutiqueId,
+        reference: 'MX-REF-5678',
+        paymentMethod: 'MAX_IT',
+        proofFileName: 'recu-maxit.png',
+        nowMs: nowMs + 60_000,
+      },
+      driver,
+    );
+    expect(maxIt.ok).toBe(true);
+    if (maxIt.ok) {
+      expect(maxIt.declaration.paymentMethod).toBe('MAX_IT');
+      expect(maxIt.declaration.declarationId.startsWith('MX-PRO-')).toBe(true);
+      expect(maxIt.declaration.orangeMoneyCode).toContain('MAXIT-');
+      expect(maxIt.declaration.proofFileName).toBe('recu-maxit.png');
+    }
+
+    const snap = await evaluateInstallationLicense({ shop, nowMs: nowMs + 120_000 }, driver);
+    expect(snap.status).toBe('trial_active');
+    expect(snap.lifetimeActivatedAt).toBeNull();
+    expect(snap.pendingPaymentDeclaration?.paymentMethod).toBe('MAX_IT');
+    expect(snap.pendingPaymentDeclaration?.transactionReference).toBe('MX-REF-5678');
+
+    const expiredSnap = await evaluateInstallationLicense(
+      { shop, nowMs: nowMs + 49 * 60 * 60 * 1000 },
+      driver,
+    );
+    expect(expiredSnap.status).toBe('trial_expired');
+    expect(expiredSnap.isUnlocked).toBe(false);
+  });
+
+  it('supporte l’activation individuelle à distance signée sans code maître et rejette une autre installation', async () => {
+    const { keyPair, publicJwk } = await generateTestKeyPair();
+    const driver = createMemoryLocalDbDriver();
+    const nowMs = Date.parse('2026-12-30T12:00:00.000Z');
+    const id = await ensureInstallationIdentity(driver);
+    const shop = makeMinimalShop('BTK-REM-01', new Date(nowMs).toISOString());
+
+    const wrongCode = await signTestActivationCode({
+      privateKey: keyPair.privateKey,
+      installId: 'BTK-INST-OTHER-DEVICE',
+    });
+    const rejected = await applyRemoteSignedLicenseResponse(
+      {
+        response: {
+          ok: true,
+          status: 'issued',
+          installationId: 'BTK-INST-OTHER-DEVICE',
+          activationCode: wrongCode,
+        },
+        boutiqueId: shop.boutiqueId,
+        nowMs,
+        publicKeyJwkOverride: publicJwk,
+      },
+      driver,
+    );
+    expect(rejected.ok).toBe(false);
+
+    const pending = await checkRemoteLicenseActivation(
+      {
+        boutiqueId: shop.boutiqueId,
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ ok: false, status: 'pending' }), { status: 200 }),
+        publicKeyJwkOverride: publicJwk,
+      },
+      driver,
+    );
+    expect(pending.ok).toBe(false);
+    if (!pending.ok) expect(pending.status).toBe('pending');
+
+    const validCode = await signTestActivationCode({
+      privateKey: keyPair.privateKey,
+      installId: id.installationId,
+    });
+    const issued = await checkRemoteLicenseActivation(
+      {
+        boutiqueId: shop.boutiqueId,
+        nowMs,
+        fetchImpl: async () =>
+          new Response(
+            JSON.stringify({
+              ok: true,
+              status: 'issued',
+              installationId: id.installationId,
+              activationCode: validCode,
+            }),
+            { status: 200 },
+          ),
+        publicKeyJwkOverride: publicJwk,
+      },
+      driver,
+    );
+    expect(issued.ok).toBe(true);
+    if (issued.ok) {
+      expect(issued.record.installationId).toBe(id.installationId);
+    }
+  });
+
+  it('rend la page À propos de BOUTIKA-Pro dans le design commercial existant avec toutes les sections exigées', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AboutBoutikaView, {
+        appVersion: '1.1.4',
+        licenseSnapshot: {
+          status: 'lifetime_active',
+          isUnlocked: true,
+          installationId: 'BTK-INST-ABOUT-01',
+          trialStartedAt: '2026-12-30T08:00:00Z',
+          trialEndsAt: '2027-01-01T08:00:00Z',
+          remainingMs: Number.POSITIVE_INFINITY,
+          remainingLabel: 'Illimité · À vie',
+          lifetimeActivatedAt: '2026-12-30T09:00:00Z',
+          pendingPaymentDeclaration: null,
+          lockReason: null,
+          clockRollbackDetected: false,
+        },
+        onGoToSettings: vi.fn(),
+        onGoToSubscription: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('À propos de BOUTIKA-Pro');
+    expect(html).toContain(
+      'BOUTIKA-Pro est une application de gestion commerciale conçue pour aider les commerçants à organiser leur boutique, suivre leurs ventes, gérer leurs stocks et mieux comprendre leurs activités.',
+    );
+    expect(html).toContain("Combien ai-je vendu aujourd&#x27;hui ?");
+    expect(html).toContain('Quels sont mes produits les plus vendus ?');
+    expect(html).toContain('Quels produits dois-je réapprovisionner ?');
+    expect(html).toContain('Quel est le montant de mes dépenses ?');
+    expect(html).toContain('Fais-moi un bilan commercial.');
+    expect(html).toContain('.boutika');
+    expect(html).toContain('ne transfère pas automatiquement une licence à vie');
+    expect(html).toContain('Alain Koeta');
+    expect(html).toContain('alainkoeta066@gmail.com');
+    expect(html).toContain('mailto:alainkoeta066@gmail.com');
+    expect(html).toContain('com.boutika');
+    expect(html).toContain('1.1.4');
+    expect(html).toContain('Accès à vie actif');
+    // Design commercial existant (#071B3A / #FFD400) — pas le thème sombre #090B10 d'inscription
+    expect(html).toContain('#071B3A');
+    expect(html).not.toContain('bg-[#090B10]');
+  });
+
+  it('rend LifetimeActivationView avec le nouveau design noir/bleu/doré et le numéro Orange Money officiel', () => {
+    const shop = makeMinimalShop('BTK-ACT-UI', '2026-12-30T08:00:00.000Z');
+    const html = renderToStaticMarkup(
+      React.createElement(LifetimeActivationView, {
+        boutique: shop.boutique,
+        subscription: shop.subscription,
+        licenseSnapshot: {
+          status: 'trial_active',
+          isUnlocked: true,
+          installationId: 'BTK-INST-UI-01',
+          trialStartedAt: '2026-12-30T08:00:00Z',
+          trialEndsAt: '2027-01-01T08:00:00Z',
+          remainingMs: 36 * 3600 * 1000,
+          remainingLabel: '36h 00m',
+          lifetimeActivatedAt: null,
+          pendingPaymentDeclaration: {
+            declarationId: 'MX-PRO-001',
+            boutiqueId: shop.boutiqueId,
+            installationId: 'BTK-INST-UI-01',
+            amountFCFA: 3000,
+            paymentMethod: 'MAX_IT',
+            orangeMoneyCode: 'MAXIT-0007471773',
+            transactionReference: 'MX-TEST-9988',
+            declaredAt: '2026-12-30T09:00:00Z',
+            status: 'EN_ATTENTE_VALIDATION_PROPRIETAIRE',
+          },
+          lockReason: null,
+          clockRollbackDetected: false,
+        },
+        onRecordOrangeMoneyPayment: vi.fn(),
+        onActivateWithCode: vi.fn(),
+        onCheckRemoteActivation: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('bg-[#090B10]');
+    expect(html).toContain('#D4AF37');
+    expect(html).toContain('ACTIVER MON ACCÈS À VIE');
+    expect(html).toContain('45023040');
+    expect(html).toContain('Max it Burkina');
+    expect(html).toContain('MAX_IT');
+    expect(html).toContain('MX-TEST-9988');
   });
 });

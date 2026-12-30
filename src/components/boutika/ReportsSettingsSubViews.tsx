@@ -33,6 +33,7 @@ import type {
   DigestLogEntry,
   DigestLogStatus,
   InstallationLicenseSnapshot,
+  LifetimePaymentMethod,
   LocalMerchantAccount,
   MerchantBillingProfile,
   MerchantTrialRecord,
@@ -328,6 +329,7 @@ export const BoutiqueSettingsView: React.FC<{
   }) => Promise<{ ok: boolean; error?: string }>;
   localAccountsSummary?: LocalPhoneAccountSummary[];
   onSwitchLocalProfile?: (accountId: string) => void;
+  onOpenAbout?: () => void;
 }> = ({
   boutique,
   sessions,
@@ -386,6 +388,7 @@ export const BoutiqueSettingsView: React.FC<{
   onChangeLocalAccountPin,
   localAccountsSummary = [],
   onSwitchLocalProfile,
+  onOpenAbout,
 }) => {
   const [form, setForm] = useState<BoutiqueProfile>(boutique);
   const [saved, setSaved] = useState(false);
@@ -1361,6 +1364,32 @@ export const BoutiqueSettingsView: React.FC<{
         </div>
       </section>
 
+      {onOpenAbout && (
+        <section className="lg:col-span-12 rounded-xl border border-[#DCE4ED] bg-white p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#EFF5FB] border border-[#C6DAEE] text-[#1261C9] flex items-center justify-center shrink-0">
+              <Info className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <h2 className="text-base font-display font-bold text-[#071B3A]">
+                À propos de BOUTIKA-Pro
+              </h2>
+              <p className="text-xs text-[#5A6B7C]">
+                Guide d&apos;utilisation, exemples IA, sauvegarde/transfert (.boutika), producteur et
+                informations techniques.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenAbout}
+            className="px-4 py-2.5 min-h-[42px] rounded-xl bg-[#071B3A] hover:bg-[#102B50] text-[#FFD400] text-xs font-bold shrink-0 transition-colors"
+          >
+            Ouvrir À propos
+          </button>
+        </section>
+      )}
+
     </div>
   );
 };
@@ -1402,8 +1431,10 @@ export const SubscriptionView: React.FC<{
   onRecordOrangeMoneyPayment?: (
     reference: string,
     proofFileName?: string | null,
+    paymentMethod?: LifetimePaymentMethod,
   ) => Promise<{ ok: boolean; error?: string }>;
   onActivateLifetimeLicenseWithCode?: (code: string) => Promise<{ ok: boolean; error?: string }>;
+  onCheckRemoteActivation?: () => Promise<{ ok: boolean; error?: string }>;
   onExportBackup?: () => void;
 }> = ({
   subscription,
@@ -1411,6 +1442,7 @@ export const SubscriptionView: React.FC<{
   licenseSnapshot,
   onRecordOrangeMoneyPayment,
   onActivateLifetimeLicenseWithCode,
+  onCheckRemoteActivation,
   onExportBackup,
 }) => {
   const [fallbackSnapshot, setFallbackSnapshot] = useState<InstallationLicenseSnapshot | null>(
@@ -1467,6 +1499,7 @@ export const SubscriptionView: React.FC<{
         onActivateLifetimeLicenseWithCode ??
         (async () => ({ ok: false, error: 'Activation indisponible dans cette vue.' }))
       }
+      onCheckRemoteActivation={onCheckRemoteActivation}
       onExportBackup={onExportBackup}
     />
   );
