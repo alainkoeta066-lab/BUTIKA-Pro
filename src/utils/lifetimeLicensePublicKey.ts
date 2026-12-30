@@ -21,7 +21,7 @@ export const ORANGE_MONEY_OWNER_NUMBER = '+226 45023040' as const;
 export const OFFICIAL_OWNER_PHONE_E164 = '+22645023040' as const;
 export const OFFICIAL_OWNER_PHONE_DISPLAY = '+226 45023040' as const;
 export const OFFICIAL_WHATSAPP_NUMBER = '22645023040' as const;
-export const OFFICIAL_MAXIT_QR_PATH = '/assets/aistudio/image_3646f2ef.png' as const;
+export const OFFICIAL_MAXIT_QR_PATH = '/assets/payment/maxit-qr.png' as const;
 export const OFFICIAL_MAXIT_QR_MERCHANT_ID = '0007471773' as const;
 export const TRIAL_DURATION_HOURS = 48 as const;
 
