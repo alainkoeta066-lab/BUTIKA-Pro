@@ -75,6 +75,13 @@ const officialQrDist = 'dist/assets/aistudio/image_3646f2ef.png';
 if (mustExist(officialQrSrc) && mustExist(officialQrDist)) {
   const srcSize = fs.statSync(path.join(root, officialQrSrc)).size;
   const distSize = fs.statSync(path.join(root, officialQrDist)).size;
+  const expectedQrSize = 1_237_043;
+  if (srcSize !== expectedQrSize) {
+    errors.push(`Taille source incorrecte pour le QR code officiel Max it : ${srcSize} octets (attendu : ${expectedQrSize})`);
+  }
+  if (distSize !== expectedQrSize) {
+    errors.push(`Taille incorrecte du QR code Max it dans dist : ${distSize} octets (attendu : ${expectedQrSize})`);
+  }
   if (srcSize !== distSize) {
     errors.push(`Taille différente pour le QR code officiel Max it (${srcSize} vs ${distSize} octets)`);
   }
