@@ -269,7 +269,7 @@ jobs:
           # On utilise exclusivement le keystore du cache ou on en crée un.
           if [ -s "$KEYSTORE" ]; then
             echo "Keystore Debug restauré depuis le cache GitHub."
-            if ! keytool -list -keystore "$KEYSTORE" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            if ! keytool -list -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey >/dev/null 2>&1; then
               echo "::warning::Keystore en cache invalide : remplacement par une nouvelle clé de test."
               rm -f "$KEYSTORE"
             fi
@@ -277,12 +277,11 @@ jobs:
 
           if [ ! -s "$KEYSTORE" ]; then
             echo "Création d'un keystore Debug dédié à BOUTIKA."
-            keytool -genkeypair -noprompt -keystore "$KEYSTORE" -storetype JKS -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=BOUTIKA Debug,O=BOUTIKA,C=BF"
-              -dname "CN=BOUTIKA Debug,O=BOUTIKA,C=BF"
+            keytool -genkeypair -noprompt -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=BOUTIKA Debug,O=BOUTIKA,C=BF"
           fi
 
-          keytool -list -keystore "$KEYSTORE" -storepass android -alias androiddebugkey >/dev/null
-          DEBUG_SHA1="$(keytool -list -v -keystore "$KEYSTORE" -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
+          keytool -list -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey >/dev/null
+          DEBUG_SHA1="$(keytool -list -v -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
           test -n "$DEBUG_SHA1" || { echo "::error::SHA-1 du keystore Debug illisible."; exit 1; }
           echo "ANDROID_KEYSTORE_SHA1=$DEBUG_SHA1" >> "$GITHUB_ENV"
           echo "Keystore Debug prêt. SHA-1 : $DEBUG_SHA1"
