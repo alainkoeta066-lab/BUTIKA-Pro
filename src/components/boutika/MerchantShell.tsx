@@ -13,7 +13,6 @@ import {
   CreditCard,
   Download,
   FileText,
-  HelpCircle,
   Home,
   Info,
   Lock,
@@ -99,7 +98,6 @@ import {
   buildOwnerWhatsAppUrl,
   OFFICIAL_OWNER_PHONE_DISPLAY,
 } from '../../utils/lifetimeLicensePublicKey';
-import { SUPPORT_HOURS_SHORT_HINT } from '../../utils/supportSchedule';
 import type { FullEncryptedShopBundle } from '../../utils/encryptedBackup';
 import type { DirectTransferPanelProps } from './DirectShopTransferPanel';
 import type { RestoreBackupMode } from './LocalBackupRestorePanel';
@@ -148,9 +146,6 @@ const ReportsView = lazyWithRetry(() =>
 );
 const SubscriptionView = lazyWithRetry(() =>
   import('./ReportsSettingsSubViews').then((m) => ({ default: m.SubscriptionView })),
-);
-const HelpSupportView = lazyWithRetry(() =>
-  import('./HelpSupportView').then((m) => ({ default: m.HelpSupportView })),
 );
 const AboutBoutikaView = lazyWithRetry(() =>
   import('./AboutBoutikaView').then((m) => ({ default: m.AboutBoutikaView })),
@@ -405,7 +400,6 @@ const NAV_GROUPS: {
     items: [
       { id: 'subscription', label: 'Accès à vie', icon: <CreditCard className="w-[18px] h-[18px] shrink-0" /> },
       { id: 'settings', label: 'Paramètres', icon: <Settings className="w-[18px] h-[18px] shrink-0" /> },
-      { id: 'help', label: 'Aide & Support', icon: <HelpCircle className="w-[18px] h-[18px] shrink-0" /> },
       { id: 'about', label: 'À propos', icon: <Info className="w-[18px] h-[18px] shrink-0" /> },
     ],
   },
@@ -566,10 +560,12 @@ export const MerchantShell: React.FC<Props> = (props) => {
     setInvestmentGoal(updated);
   };
 
-  const section = props.activeSection ?? internalSection;
+  const rawSection = props.activeSection ?? internalSection;
+  const section: MerchantSection = rawSection === 'help' ? 'dashboard' : rawSection;
   const setSection = (next: MerchantSection) => {
-    setInternalSection(next);
-    props.onSelectSection?.(next);
+    const safeNext: MerchantSection = next === 'help' ? 'dashboard' : next;
+    setInternalSection(safeNext);
+    props.onSelectSection?.(safeNext);
   };
 
   const billingExpiredOrPending =
@@ -665,8 +661,6 @@ export const MerchantShell: React.FC<Props> = (props) => {
     compactMobile = false,
   ) => {
     const active = section === item.id;
-    const unreadSupport =
-      item.id === 'help' ? Math.max(0, props.supportUnreadCount ?? 0) : 0;
     return (
       <button
         key={item.id}
@@ -695,11 +689,6 @@ export const MerchantShell: React.FC<Props> = (props) => {
             {item.badge}
           </span>
         )}
-        {unreadSupport > 0 && (
-          <span className="px-1.5 py-0.5 rounded-full bg-[#B83737] text-white text-[10px] font-bold font-mono shrink-0">
-            {unreadSupport}
-          </span>
-        )}
         {item.id === 'assistant' && !props.isOnline && !item.badge && (
           <WifiOff className="w-3.5 h-3.5 text-[#E87500] shrink-0" />
         )}
@@ -726,14 +715,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 {group.title}
               </p>
               {group.items.map((item) => (
-                <div key={item.id}>
-                  {renderNavButton(item)}
-                  {item.id === 'help' && (
-                    <p className="px-3.5 pt-1 pb-1.5 text-[10px] leading-snug text-[#8CA8C6]">
-                      Support : {SUPPORT_HOURS_SHORT_HINT}
-                    </p>
-                  )}
-                </div>
+                <div key={item.id}>{renderNavButton(item)}</div>
               ))}
             </div>
           ))}
@@ -789,14 +771,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
                     {group.title}
                   </p>
                   {group.items.map((item) => (
-                    <div key={item.id}>
-                      {renderNavButton(item, true)}
-                      {item.id === 'help' && (
-                        <p className="px-3.5 pt-1 pb-1.5 text-[11px] leading-snug text-[#8CA8C6]">
-                          Support : {SUPPORT_HOURS_SHORT_HINT}
-                        </p>
-                      )}
-                    </div>
+                    <div key={item.id}>{renderNavButton(item, true)}</div>
                   ))}
                 </div>
               ))}
@@ -1403,7 +1378,7 @@ export const MerchantShell: React.FC<Props> = (props) => {
             </div>
           )}
 
-          {isCurrentModuleDisabledByAdmin && section !== 'dashboard' && section !== 'settings' && section !== 'help' ? (
+          {isCurrentModuleDisabledByAdmin && section !== 'dashboard' && section !== 'settings' ? (
             <div className="max-w-xl mx-auto my-10 rounded-2xl border border-[#F2DAA3] bg-white p-6 sm:p-8 text-center space-y-4 shadow-xs">
               <div className="w-12 h-12 rounded-xl bg-[#FFFBEB] border border-[#F2DAA3] text-[#E87500] flex items-center justify-center mx-auto">
                 <Wrench className="w-6 h-6" />
@@ -1424,7 +1399,6 @@ export const MerchantShell: React.FC<Props> = (props) => {
             </div>
           ) : isLocked &&
           section !== 'subscription' &&
-          section !== 'help' &&
           section !== 'about' &&
           section !== 'settings' &&
           section !== 'reports' &&
@@ -1702,26 +1676,6 @@ export const MerchantShell: React.FC<Props> = (props) => {
                   onCheckRemoteActivation={props.onCheckRemoteActivation}
                   onRefreshLicense={props.onRefreshLicense}
                   onExportBackup={props.onExportBackup}
-                />
-              )}
-              {section === 'help' && (
-                <HelpSupportView
-                  boutique={props.boutique}
-                  isCloudMode={Boolean(props.cloudUserEmail)}
-                  isOnline={props.isOnline}
-                  subscription={props.subscription}
-                  supportThread={props.supportThread}
-                  messages={props.supportMessages ?? []}
-                  messagesLoading={props.supportMessagesLoading}
-                  onSendMessage={
-                    props.onSendSupportMessage ??
-                    (async () => {
-                      throw new Error('Messagerie Cloud indisponible en mode hors ligne.');
-                    })
-                  }
-                  onMarkRead={props.onMarkSupportRead}
-                  onGoToSettings={() => selectSection('settings')}
-                  onRequestGoogleReconnect={props.onRequestGoogleReconnect}
                 />
               )}
               {section === 'about' && (
