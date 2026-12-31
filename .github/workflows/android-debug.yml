@@ -250,19 +250,34 @@ jobs:
           }
           NODE
 
-      - name: Préparer le keystore de signature Debug (si fourni en secret)
+      - name: Préparer et valider le keystore Debug permanent
         shell: bash
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.android"
-          KEYSTORE_B64="${DEBUG_KEYSTORE_BASE64:-}"
-          if [ -n "$KEYSTORE_B64" ]; then
-            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "$HOME/.android/debug.keystore"
-            echo "Keystore Debug injecté depuis le secret DEBUG_KEYSTORE_BASE64."
+          if [ -z "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            echo "::error::Secret GitHub DEBUG_KEYSTORE_BASE64 manquant. Aucun APK ne sera signé avec une clé éphémère. Ajoutez le keystore Debug permanent encodé en Base64 dans Settings -> Secrets and variables -> Actions."
+            exit 1
           fi
+
+          mkdir -p "$HOME/.android"
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$HOME/.android/debug.keystore"
+          test -s "$HOME/.android/debug.keystore"
+
+          # Ce workflow utilise le keystore Android Debug standard pour conserver
+          # le même certificat d'une compilation à l'autre.
+          keytool -list -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey >/dev/null
+
+          DEBUG_SHA1="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" \
+            -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$DEBUG_SHA1" ]; then
+            echo "::error::Impossible de lire le SHA-1 du keystore Debug permanent."
+            exit 1
+          fi
+          echo "ANDROID_KEYSTORE_SHA1=$DEBUG_SHA1" >> "$GITHUB_ENV"
+          echo "Keystore Debug permanent validé; SHA-1 disponible pour le contrôle Firebase.";
 
       - name: Compiler app-debug.apk avec Gradle
         working-directory: android
