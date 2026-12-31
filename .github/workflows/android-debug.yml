@@ -259,47 +259,89 @@ jobs:
 
       - name: Préparer et valider le keystore Debug stable
         shell: bash
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          CACHE_HIT: ${{ steps.debug_keystore_cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.android"
           KEYSTORE="$HOME/.android/debug.keystore"
+          KEYSTORE_SOURCE=""
 
-          # Le secret DEBUG_KEYSTORE_BASE64 est volontairement ignoré :
-          # sa valeur actuelle est présente mais invalide/non exploitable.
-          # On utilise exclusivement le keystore du cache ou on en crée un.
-          if [ -s "$KEYSTORE" ]; then
-            echo "Keystore Debug restauré depuis le cache GitHub."
-            if ! keytool -list -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey >/dev/null 2>&1; then
-              echo "::warning::Keystore en cache invalide : remplacement par une nouvelle clé de test."
-              rm -f "$KEYSTORE"
+          if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+            TMP_KS="$(mktemp)"
+            trap 'rm -f "$TMP_KS"' EXIT
+            if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$TMP_KS" 2>/dev/null \
+              && [ -s "$TMP_KS" ] \
+              && keytool -list -keystore "$TMP_KS" -storetype pkcs12 -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              cp "$TMP_KS" "$KEYSTORE"
+              chmod 600 "$KEYSTORE"
+              KEYSTORE_SOURCE="Secret GitHub DEBUG_KEYSTORE_BASE64 (PKCS12, alias androiddebugkey)"
+              echo "Keystore Debug chargé depuis le secret DEBUG_KEYSTORE_BASE64."
+            else
+              echo "::warning::Le secret DEBUG_KEYSTORE_BASE64 est présent mais invalide/illisible en PKCS12 (alias androiddebugkey). Aucun secret affiché ; repli sur le cache stable s'il est valide."
             fi
           fi
 
-          if [ ! -s "$KEYSTORE" ]; then
-            echo "Création d'un keystore Debug dédié à BOUTIKA."
+          if [ -z "$KEYSTORE_SOURCE" ] && [ -s "$KEYSTORE" ]; then
+            if ! keytool -list -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "::error::Le keystore Debug en cache est invalide ou corrompu. Remplacement silencieux interdit pour éviter tout conflit de signature Android."
+              exit 1
+            fi
+            KEYSTORE_SOURCE="Cache GitHub Actions (boutika-debug-keystore-v1-${{ runner.os }})"
+            echo "Keystore Debug restauré et validé depuis le cache GitHub."
+          fi
+
+          if [ -z "$KEYSTORE_SOURCE" ]; then
+            if [ "${CACHE_HIT:-false}" = "true" ]; then
+              echo "::error::Le cache GitHub Actions a indiqué un hit mais ~/.android/debug.keystore est vide/absent. Régénération silencieuse interdite."
+              exit 1
+            fi
+            echo "::warning::Première initialisation du keystore Debug stable (PKCS12, alias androiddebugkey). Enregistrez-le dans le secret DEBUG_KEYSTORE_BASE64 pour éviter l'expiration du cache après 7 jours d'inactivité."
             keytool -genkeypair -noprompt -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=BOUTIKA Debug,O=BOUTIKA,C=BF"
+            chmod 600 "$KEYSTORE"
+            KEYSTORE_SOURCE="Initialisation unique PKCS12 (mise en cache GitHub Actions)"
           fi
 
           keytool -list -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey >/dev/null
-          DEBUG_SHA1="$(keytool -list -v -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
-          test -n "$DEBUG_SHA1" || { echo "::error::SHA-1 du keystore Debug illisible."; exit 1; }
-          echo "ANDROID_KEYSTORE_SHA1=$DEBUG_SHA1" >> "$GITHUB_ENV"
-          echo "Keystore Debug prêt. SHA-1 : $DEBUG_SHA1"
-          echo "La clé sera conservée par le cache GitHub Actions.";
+          KEYSTORE_INFO="$(keytool -list -v -keystore "$KEYSTORE" -storetype pkcs12 -storepass android -alias androiddebugkey)"
+          DEBUG_SHA1="$(printf '%s\n' "$KEYSTORE_INFO" | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
+          DEBUG_SHA256="$(printf '%s\n' "$KEYSTORE_INFO" | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$DEBUG_SHA1" ]; then
+            echo "::error::Impossible de lire le SHA-1 du keystore Debug stable."
+            exit 1
+          fi
+
+          {
+            echo "ANDROID_DEBUG_KEYSTORE_FILE=$KEYSTORE"
+            echo "ANDROID_DEBUG_KEYSTORE_TYPE=pkcs12"
+            echo "ANDROID_KEYSTORE_SHA1=$DEBUG_SHA1"
+            echo "ANDROID_KEYSTORE_SHA256=$DEBUG_SHA256"
+            echo "ANDROID_DEBUG_KEYSTORE_SOURCE=$KEYSTORE_SOURCE"
+          } >> "$GITHUB_ENV"
+          echo "Keystore Debug validé (PKCS12, alias androiddebugkey)."
+          echo "Source : $KEYSTORE_SOURCE"
+          echo "SHA-1 du keystore : $DEBUG_SHA1"
 
       - name: Compiler app-debug.apk avec Gradle
         working-directory: android
+        env:
+          CI: "true"
+          ANDROID_DEBUG_KEYSTORE_FILE: ${{ env.ANDROID_DEBUG_KEYSTORE_FILE }}
+          ANDROID_DEBUG_KEYSTORE_TYPE: pkcs12
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
-      - name: Vérifier la signature, le SHA-1 Firebase et préparer le résumé
+      - name: Vérifier APK, signature (V1/V2/V3), SHA-1 réel, package, version et ressources
         id: apk_info
         shell: bash
         env:
           RAW_LABEL: ${{ inputs.artifact_label }}
           VITE_API_BASE_URL: ${{ env.EFFECTIVE_VITE_API_BASE_URL }}
           API_URL_STATUS: ${{ steps.api_env.outputs.status }}
+          EXPECTED_SHA1: ${{ env.ANDROID_KEYSTORE_SHA1 }}
+          KEYSTORE_SOURCE: ${{ env.ANDROID_DEBUG_KEYSTORE_SOURCE }}
         run: |
           set -euo pipefail
           APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
@@ -313,30 +355,108 @@ jobs:
           echo "artifact_name=boutika-gestion-debug-${SAFE_LABEL}-apk" >> "$GITHUB_OUTPUT"
 
           APK_SIZE="$(du -h "$APK_PATH" | cut -f1)"
-          VERSION_NAME="$(awk -F'"' '/versionName[[:space:]]+"/{print $2; exit}' android/app/build.gradle)"
-          VERSION_CODE="$(awk -F'=' '/def[[:space:]]+baseVersionCode[[:space:]]*=/{gsub(/[^0-9]/, "", $2); print $2; exit}' android/app/build.gradle)"
-          APKSIGNER="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
-
-          CERT_OUT=""
-          if [ -n "$APKSIGNER" ]; then
-            CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
-            printf '%s\n' "$CERT_OUT"
-          elif command -v keytool >/dev/null 2>&1; then
-            CERT_OUT="$(keytool -printcert -jarfile "$APK_PATH" || true)"
-            printf '%s\n' "$CERT_OUT"
+          BUILD_TOOLS_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools"
+          APKSIGNER="$(find "$BUILD_TOOLS_ROOT" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner introuvable dans $BUILD_TOOLS_ROOT : impossible de valider la signature de l'APK."
+            exit 1
           fi
+          CERT_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+          printf '%s\n' "$CERT_OUT"
 
-          CERT_OUT="$CERT_OUT" APK_SIZE="$APK_SIZE" VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" ARTIFACT_NAME="boutika-gestion-debug-${SAFE_LABEL}-apk" API_HOST="${VITE_API_BASE_URL:-}" API_STATUS="${API_URL_STATUS:-}" node - "$GITHUB_STEP_SUMMARY" <<'NODE'
+          AAPT2="$(find "$BUILD_TOOLS_ROOT" -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          AAPT="$(find "$BUILD_TOOLS_ROOT" -name aapt 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$AAPT2" ]; then
+            BADGING="$("$AAPT2" dump badging "$APK_PATH")"
+          elif [ -n "$AAPT" ]; then
+            BADGING="$("$AAPT" dump badging "$APK_PATH")"
+          else
+            echo "::error::aapt2/aapt introuvable dans $BUILD_TOOLS_ROOT : impossible de vérifier le package et le versionCode de l'APK."
+            exit 1
+          fi
+          printf '%s\n' "$BADGING" | head -n 10
+
+          ZIP_LIST="$(unzip -l "$APK_PATH")"
+          QR_APK_BYTES="$(unzip -p "$APK_PATH" "assets/public/assets/aistudio/image_3646f2ef.png" 2>/dev/null | wc -c | tr -d ' ')"
+
+          CERT_OUT="$CERT_OUT" BADGING="$BADGING" ZIP_LIST="$ZIP_LIST" QR_APK_BYTES="$QR_APK_BYTES" APK_SIZE="$APK_SIZE" ARTIFACT_NAME="boutika-gestion-debug-${SAFE_LABEL}-apk" API_HOST="${VITE_API_BASE_URL:-}" API_STATUS="${API_URL_STATUS:-}" EXPECTED_SHA1="${EXPECTED_SHA1:-}" KEYSTORE_SOURCE="${KEYSTORE_SOURCE:-Inconnue}" node - "$GITHUB_STEP_SUMMARY" <<'NODE'
           const fs = require('node:fs');
           const summaryPath = process.argv[1];
           const cert = process.env.CERT_OUT || '';
+          const badging = process.env.BADGING || '';
+          const zipList = process.env.ZIP_LIST || '';
+          const qrBytes = Number(process.env.QR_APK_BYTES || '0');
+          const expectedSha1 = String(process.env.EXPECTED_SHA1 || '').replace(/[^0-9a-f]/gi, '').toLowerCase();
+
+          const pkgMatch = badging.match(/package:\s*name='([^']+)'\s+versionCode='([^']+)'\s+versionName='([^']+)'/);
+          if (!pkgMatch) {
+            console.error('::error::Impossible de lire package/versionCode/versionName depuis aapt dump badging.');
+            process.exit(1);
+          }
+          const [, pkgName, versionCodeRaw, versionName] = pkgMatch;
+          const versionCode = Number(versionCodeRaw);
+          if (pkgName !== 'com.boutika') {
+            console.error(`::error::Package APK incorrect : ${pkgName} (attendu : com.boutika).`);
+            process.exit(1);
+          }
+          if (!Number.isInteger(versionCode) || versionCode < 7) {
+            console.error(`::error::versionCode APK insuffisant : ${versionCodeRaw} (attendu : >= 7).`);
+            process.exit(1);
+          }
+          if (versionName !== '1.1.5') {
+            console.error(`::error::versionName APK incorrect : ${versionName} (attendu : 1.1.5).`);
+            process.exit(1);
+          }
+
+          const v1Ok = /Verified using v1 scheme \(JAR signing\):\s*true/i.test(cert);
+          const v2Ok = /Verified using v2 scheme \(APK Signature Scheme v2\):\s*true/i.test(cert);
+          const v3Ok = /Verified using v3 scheme \(APK Signature Scheme v3\):\s*true/i.test(cert);
+          if (!v1Ok || !v2Ok) {
+            console.error(`::error::Signature APK invalide (V1=${v1Ok}, V2=${v2Ok}, V3=${v3Ok}). Les schémas V1 et V2 sont obligatoires.`);
+            process.exit(1);
+          }
+
           const sha1Match = cert.match(/SHA-?1\s*(?:digest)?:\s*([0-9A-Fa-f:]+)/i);
           const sha256Match = cert.match(/SHA-?256\s*(?:digest)?:\s*([0-9A-Fa-f:]+)/i);
           const rawSha1 = sha1Match ? sha1Match[1] : '';
           const normalizedSha1 = rawSha1.replace(/[^0-9A-Fa-f]/g, '').toLowerCase();
           const sha256 = sha256Match ? sha256Match[1] : 'N/A';
 
-          let shaStatus = 'Non vérifié';
+          if (!normalizedSha1) {
+            console.error('::error::Impossible d’extraire le SHA-1 réel de l’APK depuis apksigner.');
+            process.exit(1);
+          }
+          if (!expectedSha1 || normalizedSha1 !== expectedSha1) {
+            console.error(`::error::Divergence critique de signature ! SHA-1 APK (${normalizedSha1}) != SHA-1 keystore (${expectedSha1 || 'absent'}).`);
+            process.exit(1);
+          }
+
+          const requiredEntries = [
+            'AndroidManifest.xml',
+            'classes.dex',
+            'assets/public/index.html',
+            'assets/public/assets/aistudio/image_3646f2ef.png',
+          ];
+          for (const entry of requiredEntries) {
+            if (!zipList.includes(entry)) {
+              console.error(`::error::Entrée obligatoire manquante dans l'APK : ${entry}`);
+              process.exit(1);
+            }
+          }
+          if (qrBytes !== 1_237_043) {
+            console.error(`::error::Taille invalide du QR code dans l'APK : ${qrBytes} octets (attendu : 1237043).`);
+            process.exit(1);
+          }
+
+          const abis = new Set();
+          for (const m of zipList.matchAll(/\slib\/([^/\s]+)\//g)) {
+            abis.add(m[1]);
+          }
+          const archSummary = abis.size > 0
+            ? Array.from(abis).sort().join(', ')
+            : 'Universel (Java/WebView, aucune bibliothèque native .so restrictive)';
+
+          let shaStatus = '⚠️ Non vérifié (google-services.json absent)';
           let registeredList = [];
           try {
             const gs = JSON.parse(fs.readFileSync('android/app/google-services.json', 'utf8'));
@@ -344,16 +464,14 @@ jobs:
             registeredList = (client?.oauth_client || [])
               .filter(o => o.client_type === 1 && o.android_info?.certificate_hash)
               .map(o => String(o.android_info.certificate_hash).replace(/[^0-9A-Fa-f]/g, '').toLowerCase());
-            if (normalizedSha1) {
-              if (registeredList.includes(normalizedSha1)) {
-                shaStatus = '✅ Correspond à google-services.json (Google Sign-In OK)';
-              } else {
-                shaStatus = '⚠️ Absent de google-services.json — ajoutez ce SHA-1 dans Firebase Console pour Google Sign-In natif';
-                console.warn(`::warning::SHA-1 Debug (${rawSha1}) absent de google-services.json (${registeredList.join(', ')}). Utilisez le secret DEBUG_KEYSTORE_BASE64 ou ajoutez ce SHA-1 dans Firebase Console.`);
-              }
+            if (registeredList.includes(normalizedSha1)) {
+              shaStatus = '✅ Enregistré dans google-services.json (Google Sign-In natif autorisé)';
+            } else {
+              shaStatus = `❌ Absent de google-services.json (${registeredList.join(', ') || 'aucun'}) — Google Sign-In natif NON fonctionnel tant que ce SHA-1 n'est pas ajouté dans Firebase`;
+              console.warn(`::warning::SHA-1 réel APK (${normalizedSha1}) absent de google-services.json (${registeredList.join(', ')}). Google Sign-In natif ne fonctionnera pas tant que cette empreinte n'est pas enregistrée dans Firebase Console.`);
             }
-          } catch (err) {
-            shaStatus = 'Vérification impossible';
+          } catch {
+            console.warn('::warning::google-services.json absent ou illisible : Google Sign-In natif non vérifié.');
           }
 
           let apiHost = process.env.API_STATUS || 'Non défini';
@@ -364,18 +482,22 @@ jobs:
           } catch {}
 
           const lines = [
-            '## APK Debug BOUTIKA-GESTION prêt pour test',
-            `- **Application** : \`com.boutika\``,
-            `- **Version** : \`${process.env.VERSION_NAME || '?'}\` (versionCode \`${process.env.VERSION_CODE || '?'}\`)`,
+            '## APK Debug BOUTIKA-Pro — Vérifié avant publication',
+            `- **Application** : \`${pkgName}\``,
+            `- **Version** : \`${versionName}\` (versionCode \`${versionCode}\`)`,
             `- **Taille** : \`${process.env.APK_SIZE || '?'}\``,
-            `- **Artefact** : \`${process.env.ARTIFACT_NAME}\` (conservé 14 jours)`,
-            `- **Serveur API** : ${apiHost}`,
-            `- **SHA-1 signature** : \`${rawSha1 || 'N/A'}\``,
-            `- **SHA-256 signature** : \`${sha256}\``,
+            `- **Architectures** : ${archSummary}`,
+            `- **Source keystore** : ${process.env.KEYSTORE_SOURCE}`,
+            `- **Schémas signature** : V1=${v1Ok ? '✅' : '❌'} / V2=${v2Ok ? '✅' : '❌'} / V3=${v3Ok ? '✅' : 'ℹ️'}`,
+            `- **SHA-1 réel APK** : \`${rawSha1}\` (✅ correspond au keystore)`,
+            `- **SHA-256 réel APK** : \`${sha256}\``,
             `- **Contrôle Firebase Google Sign-In** : ${shaStatus}`,
+            `- **Serveur API** : ${apiHost}`,
+            `- **Artefact** : \`${process.env.ARTIFACT_NAME}\` (conservé 14 jours)`,
             '',
           ];
           fs.appendFileSync(summaryPath, lines.join('\n'));
+          console.log(`APK vérifié : ${pkgName} v${versionName} (${versionCode}) — V1=${v1Ok}, V2=${v2Ok}, V3=${v3Ok}, SHA-1 OK.`);
           NODE
 
       - name: Publier l'artefact APK de test
