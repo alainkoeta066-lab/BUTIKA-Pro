@@ -411,8 +411,8 @@ jobs:
           const v1Ok = /Verified using v1 scheme \(JAR signing\):\s*true/i.test(cert);
           const v2Ok = /Verified using v2 scheme \(APK Signature Scheme v2\):\s*true/i.test(cert);
           const v3Ok = /Verified using v3 scheme \(APK Signature Scheme v3\):\s*true/i.test(cert);
-          if (!v1Ok || !v2Ok) {
-            console.error(`::error::Signature APK invalide (V1=${v1Ok}, V2=${v2Ok}, V3=${v3Ok}). Les schémas V1 et V2 sont obligatoires.`);
+          if (!v2Ok) {
+            console.error(`::error::Signature APK invalide (V1=${v1Ok}, V2=${v2Ok}, V3=${v3Ok}). Le schéma V2 est obligatoire pour le minSdkVersion 24 ; V1 est facultatif.`);
             process.exit(1);
           }
 
