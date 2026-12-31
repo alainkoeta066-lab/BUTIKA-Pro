@@ -225,6 +225,31 @@ jobs:
       - name: Synchroniser Capacitor Android
         run: npx cap sync android
 
+      - name: Vérifier les ressources réellement copiées dans Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const expected = 1_237_043;
+          const files = [
+            'dist/assets/aistudio/image_3646f2ef.png',
+            'android/app/src/main/assets/public/assets/aistudio/image_3646f2ef.png',
+          ];
+          for (const file of files) {
+            if (!fs.existsSync(file)) {
+              console.error(`::error::Ressource Android manquante après synchronisation : ${file}`);
+              process.exit(1);
+            }
+            const size = fs.statSync(file).size;
+            if (size !== expected) {
+              console.error(`::error::Taille invalide pour ${file} : ${size} octets (attendu : ${expected})`);
+              process.exit(1);
+            }
+            console.log(`Ressource validée : ${file} (${size} octets)`);
+          }
+          NODE
+
       - name: Préparer le keystore de signature Debug (si fourni en secret)
         shell: bash
         env:
