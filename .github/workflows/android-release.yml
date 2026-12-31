@@ -63,8 +63,7 @@ jobs:
             '
           fi
           if [ ! -f android/app/google-services.json ] && [ "$HAS_GSERVICES_SECRET" != "true" ]; then
-            echo "::error::android/app/google-services.json est absent et le secret GOOGLE_SERVICES_JSON_BASE64 n'est pas défini."
-            exit 1
+            echo "::warning::android/app/google-services.json absent et GOOGLE_SERVICES_JSON_BASE64 non défini : compilation en mode autonome/hors ligne sans plugin Google Services."
           fi
 
       - name: Installer Node.js 24
@@ -185,18 +184,31 @@ jobs:
           else
             echo "::warning::GOOGLE_SERVICES_JSON_BASE64 est présent mais ne contient pas une configuration Firebase valide pour com.boutika. Le workflow conserve le fichier android/app/google-services.json du dépôt."
             if [ ! -s android/app/google-services.json ]; then
-              echo "::error::Aucun google-services.json valide disponible. Corrigez le secret Base64 ou ajoutez le fichier Firebase au dépôt."
-              exit 1
+              echo "::warning::Aucun google-services.json valide disponible : compilation en mode autonome/hors ligne sans plugin Google Services."
             fi
           fi
-      - name: Vérifier google-services.json et SDK Google Sign-In natif
+      - name: Vérifier google-services.json (si présent) et AndroidManifest
         shell: bash
         run: |
           node -e '
             const fs = require("fs");
-            if (!fs.existsSync("android/app/google-services.json")) {
-              console.error("::error::Fichier android/app/google-services.json introuvable dans le dépôt GitHub. Ajoutez-le dans android/app/google-services.json OU configurez le secret GitHub GOOGLE_SERVICES_JSON_BASE64 dans Settings -> Secrets and variables -> Actions.");
-              process.exit(1);
+            const manifest = fs.readFileSync("android/app/src/main/AndroidManifest.xml", "utf8");
+            for (const feat of ["android.hardware.wifi.direct", "android.hardware.bluetooth", "android.hardware.camera"]) {
+              if (!manifest.includes(feat)) {
+                console.error("::error::Déclaration <uses-feature> manquante dans AndroidManifest.xml : " + feat);
+                process.exit(1);
+              }
+            }
+            for (const perm of ["android.permission.NEARBY_WIFI_DEVICES", "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT"]) {
+              if (!manifest.includes(perm)) {
+                console.error("::error::Permission manquante dans AndroidManifest.xml : " + perm);
+                process.exit(1);
+              }
+            }
+            if (!fs.existsSync("android/app/google-services.json") || fs.statSync("android/app/google-services.json").size === 0) {
+              console.warn("::warning::android/app/google-services.json absent ou vide : vérifications Firebase/Google Sign-In ignorées (compilation APK autonome/hors ligne).");
+              console.log("AndroidManifest OK pour com.boutika.");
+              process.exit(0);
             }
             const gs = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
             const clients = Array.isArray(gs.client) ? gs.client : [];
@@ -230,19 +242,6 @@ jobs:
             if (!fbCfg.projectId || fbCfg.projectId === "remixed-project-id" || !fbCfg.apiKey || !fbCfg.firestoreDatabaseId) {
               console.error("::error::firebase-applet-config.json incomplet (projectId, apiKey ou firestoreDatabaseId manquant).");
               process.exit(1);
-            }
-            const manifest = fs.readFileSync("android/app/src/main/AndroidManifest.xml", "utf8");
-            for (const feat of ["android.hardware.wifi.direct", "android.hardware.bluetooth", "android.hardware.camera"]) {
-              if (!manifest.includes(feat)) {
-                console.error("::error::Déclaration <uses-feature> manquante dans AndroidManifest.xml : " + feat);
-                process.exit(1);
-              }
-            }
-            for (const perm of ["android.permission.NEARBY_WIFI_DEVICES", "android.permission.BLUETOOTH_SCAN", "android.permission.BLUETOOTH_CONNECT"]) {
-              if (!manifest.includes(perm)) {
-                console.error("::error::Permission manquante dans AndroidManifest.xml : " + perm);
-                process.exit(1);
-              }
             }
             console.log("Configuration Firebase, Google Sign-In et AndroidManifest OK pour com.boutika.");
           '
