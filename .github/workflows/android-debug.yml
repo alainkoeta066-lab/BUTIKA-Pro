@@ -259,24 +259,27 @@ jobs:
 
       - name: Préparer et valider le keystore Debug stable
         shell: bash
-        env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           mkdir -p "$HOME/.android"
           KEYSTORE="$HOME/.android/debug.keystore"
 
-          # Priorité au secret permanent s'il est fourni. Sinon, le cache GitHub
-          # conserve la même clé entre les builds. Au premier build, on la crée.
-          if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\\r\\n ' | base64 --decode > "$KEYSTORE"
-            echo "Keystore fourni par DEBUG_KEYSTORE_BASE64."
-          elif [ -s "$KEYSTORE" ]; then
-            echo "Keystore Debug stable restauré depuis le cache GitHub."
-          else
-            echo "Aucun keystore précédent : création initiale d'une clé Debug dédiée au projet."
-            keytool -genkeypair -v \\
+          # Le secret DEBUG_KEYSTORE_BASE64 est volontairement ignoré :
+          # sa valeur actuelle est présente mais invalide/non exploitable.
+          # On utilise exclusivement le keystore du cache ou on en crée un.
+          if [ -s "$KEYSTORE" ]; then
+            echo "Keystore Debug restauré depuis le cache GitHub."
+            if ! keytool -list -keystore "$KEYSTORE" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "::warning::Keystore en cache invalide : remplacement par une nouvelle clé de test."
+              rm -f "$KEYSTORE"
+            fi
+          fi
+
+          if [ ! -s "$KEYSTORE" ]; then
+            echo "Création d'un keystore Debug dédié à BOUTIKA."
+            keytool -genkeypair -noprompt \\
               -keystore "$KEYSTORE" \\
+              -storetype JKS \\
               -storepass android \\
               -alias androiddebugkey \\
               -keypass android \\
@@ -286,19 +289,12 @@ jobs:
               -dname "CN=BOUTIKA Debug,O=BOUTIKA,C=BF"
           fi
 
-          test -s "$KEYSTORE"
-          keytool -list -keystore "$KEYSTORE" \\
-            -storepass android -alias androiddebugkey >/dev/null
-
-          DEBUG_SHA1="$(keytool -list -v -keystore "$KEYSTORE" \\
-            -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
-          if [ -z "$DEBUG_SHA1" ]; then
-            echo "::error::Impossible de lire le SHA-1 du keystore Debug."
-            exit 1
-          fi
+          keytool -list -keystore "$KEYSTORE" -storepass android -alias androiddebugkey >/dev/null
+          DEBUG_SHA1="$(keytool -list -v -keystore "$KEYSTORE" -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d ': ' | tr '[:upper:]' '[:lower:]')"
+          test -n "$DEBUG_SHA1" || { echo "::error::SHA-1 du keystore Debug illisible."; exit 1; }
           echo "ANDROID_KEYSTORE_SHA1=$DEBUG_SHA1" >> "$GITHUB_ENV"
           echo "Keystore Debug prêt. SHA-1 : $DEBUG_SHA1"
-          echo "Le cache GitHub conservera cette clé pour les prochaines compilations.";
+          echo "La clé sera conservée par le cache GitHub Actions.";
 
       - name: Compiler app-debug.apk avec Gradle
         working-directory: android
