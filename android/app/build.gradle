@@ -7,7 +7,7 @@ android {
         applicationId "com.boutika"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        def baseVersionCode = 5
+        def baseVersionCode = 6
         def ciVersionCode = System.getenv("ANDROID_VERSION_CODE")
         versionCode((ciVersionCode && ciVersionCode.isInteger()) ? Math.max(baseVersionCode, ciVersionCode.toInteger()) : baseVersionCode)
         versionName "1.1.4"
