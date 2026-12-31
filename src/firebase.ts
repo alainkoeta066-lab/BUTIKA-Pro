@@ -167,7 +167,7 @@ function createFirestoreInstance(): Firestore {
     typeof window !== 'undefined' && typeof document !== 'undefined';
   const transportSettings = isBrowser
     ? {
-        experimentalForceLongPolling: true,
+        experimentalAutoDetectLongPolling: true,
         experimentalLongPollingOptions: { timeoutSeconds: 20 },
       }
     : {};
