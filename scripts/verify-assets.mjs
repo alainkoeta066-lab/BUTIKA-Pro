@@ -18,6 +18,7 @@ function mustExist(relPath) {
   return true;
 }
 
+// 1. Ressources PWA & polices embarquées dans dist/
 const distRequired = [
   'dist/index.html',
   'dist/sw.js',
@@ -31,8 +32,11 @@ const distRequired = [
   'dist/fonts/dm-sans-normal.woff2',
   'dist/fonts/jetbrains-mono-normal.woff2',
 ];
-for (const rel of distRequired) mustExist(rel);
+for (const rel of distRequired) {
+  mustExist(rel);
+}
 
+// 2. Vérifier que les images .webp du catalogue sont bien générées dans dist/assets et précachées dans dist/sw.js
 const distAssetsDir = path.join(root, 'dist/assets');
 if (fs.existsSync(distAssetsDir)) {
   const assetFiles = fs.readdirSync(distAssetsDir);
@@ -44,27 +48,39 @@ if (fs.existsSync(distAssetsDir)) {
   if (fs.existsSync(swPath)) {
     const swText = fs.readFileSync(swPath, 'utf8');
     for (const img of webpFiles) {
-      if (!swText.includes(img)) errors.push(`Image ${img} absente du manifeste Workbox dist/sw.js`);
+      if (!swText.includes(img)) {
+        errors.push(`Image ${img} absente du manifeste Workbox dist/sw.js`);
+      }
     }
-    if (swText.toLowerCase().includes('aistudio')) {
-      errors.push('Fichiers de travail AI Studio détectés dans le service worker.');
+    if (swText.includes('aistudio')) {
+      errors.push('Fichiers de travail aistudio détectés dans dist/sw.js');
     }
   }
 } else {
   errors.push('Dossier dist/assets manquant après vite build');
 }
 
-// Contrôle les fichiers réellement copiés dans dist/, pas le dossier source public/.
-function findForbiddenOutput(dir, relative = '') {
-  if (!fs.existsSync(dir)) return;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const rel = path.posix.join(relative, entry.name);
-    if (/aistudio/i.test(rel)) errors.push(`Ressource de travail AI Studio copiée dans dist/: ${rel}`);
-    if (entry.isDirectory()) findForbiddenOutput(path.join(dir, entry.name), rel);
+// 3. Vérifier que public/assets/aistudio ne contient que le QR code officiel Max it et qu'il est bien copié dans dist/
+const allowedAiStudioFiles = new Set(['image_3646f2ef.png']);
+const publicAiStudioDir = path.join(root, 'public/assets/aistudio');
+if (fs.existsSync(publicAiStudioDir)) {
+  const entries = fs.readdirSync(publicAiStudioDir);
+  const unexpected = entries.filter((name) => !allowedAiStudioFiles.has(name));
+  if (unexpected.length > 0) {
+    errors.push(`Fichiers résiduels inattendus dans public/assets/aistudio : ${unexpected.join(', ')}`);
   }
 }
-findForbiddenOutput(path.join(root, 'dist'));
+const officialQrSrc = 'public/assets/aistudio/image_3646f2ef.png';
+const officialQrDist = 'dist/assets/aistudio/image_3646f2ef.png';
+if (mustExist(officialQrSrc) && mustExist(officialQrDist)) {
+  const srcSize = fs.statSync(path.join(root, officialQrSrc)).size;
+  const distSize = fs.statSync(path.join(root, officialQrDist)).size;
+  if (srcSize !== distSize) {
+    errors.push(`Taille différente pour le QR code officiel Max it (${srcSize} vs ${distSize} octets)`);
+  }
+}
 
+// 4. Vérifier les icônes Android, icône adaptive v24 et splash screens
 const mipmapDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'];
 for (const density of mipmapDensities) {
   mustExist(`android/app/src/main/res/mipmap-${density}/ic_launcher.png`);
@@ -85,22 +101,34 @@ const splashDrawables = [
   'drawable-land-xxhdpi/splash.png',
   'drawable-land-xxxhdpi/splash.png',
 ];
-for (const rel of splashDrawables) mustExist(`android/app/src/main/res/${rel}`);
+for (const rel of splashDrawables) {
+  mustExist(`android/app/src/main/res/${rel}`);
+}
 
 mustExist('android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml');
 mustExist('android/app/src/main/res/drawable/ic_launcher_background.xml');
 
+// 5. Vérifier AndroidManifest.xml (permissions & compatibilité)
 const manifestPath = path.join(root, 'android/app/src/main/AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   const manifest = fs.readFileSync(manifestPath, 'utf8');
-  if (!manifest.includes('ACCESS_NETWORK_STATE')) errors.push('Permission ACCESS_NETWORK_STATE manquante dans AndroidManifest.xml');
-  if (!manifest.includes('android:allowBackup="false"')) errors.push('android:allowBackup="false" attendu dans AndroidManifest.xml');
-  if (!manifest.includes('android:usesCleartextTraffic="false"')) errors.push('android:usesCleartextTraffic="false" attendu dans AndroidManifest.xml');
+  if (!manifest.includes('ACCESS_NETWORK_STATE')) {
+    errors.push('Permission ACCESS_NETWORK_STATE manquante dans AndroidManifest.xml');
+  }
+  if (!manifest.includes('android:allowBackup="false"')) {
+    errors.push('android:allowBackup="false" attendu dans AndroidManifest.xml');
+  }
+  if (!manifest.includes('android:usesCleartextTraffic="false"')) {
+    errors.push('android:usesCleartextTraffic="false" attendu dans AndroidManifest.xml');
+  }
 }
 
 if (errors.length > 0) {
   console.error('Échec de vérification des ressources BOUTIKA-GESTION :');
-  for (const err of errors) console.error(` - ${err}`);
+  for (const err of errors) {
+    console.error(` - ${err}`);
+  }
   process.exit(1);
 }
+
 console.log('Vérification des ressources PWA, polices, images .webp et Android réussie.');

@@ -361,40 +361,57 @@ interface Props {
   onSwitchLocalProfile?: (accountId: string) => void;
 }
 
-const PRIMARY_NAV_ITEMS: {
+interface NavItemDef {
   id: MerchantSection;
   label: string;
   icon: React.ReactNode;
   badge?: string;
+}
+
+const NAV_GROUPS: {
+  id: string;
+  title: string;
+  items: NavItemDef[];
 }[] = [
-  { id: 'dashboard', label: 'Accueil', icon: <Home className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'sales', label: 'Ventes', icon: <ShoppingCart className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'products', label: 'Produits', icon: <Package className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'stock', label: 'Stock', icon: <Boxes className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'clients', label: 'Clients', icon: <Users className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'expenses', label: 'Dépenses', icon: <Wallet className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'reports', label: 'Rapports', icon: <BarChart3 className="w-[18px] h-[18px] shrink-0" /> },
   {
-    id: 'assistant',
-    label: 'Assistant IA',
-    icon: <Bot className="w-[18px] h-[18px] shrink-0" />,
-    badge: 'Nouveau',
+    id: 'commerce',
+    title: 'Commerce',
+    items: [
+      { id: 'dashboard', label: 'Accueil', icon: <Home className="w-[18px] h-[18px] shrink-0" /> },
+      { id: 'sales', label: 'Ventes', icon: <ShoppingCart className="w-[18px] h-[18px] shrink-0" /> },
+      { id: 'orders', label: 'Commandes', icon: <ClipboardList className="w-[18px] h-[18px] shrink-0" /> },
+      { id: 'products', label: 'Produits', icon: <Package className="w-[18px] h-[18px] shrink-0" /> },
+      { id: 'stock', label: 'Stock', icon: <Boxes className="w-[18px] h-[18px] shrink-0" /> },
+      { id: 'clients', label: 'Clients', icon: <Users className="w-[18px] h-[18px] shrink-0" /> },
+      { id: 'expenses', label: 'Dépenses', icon: <Wallet className="w-[18px] h-[18px] shrink-0" /> },
+    ],
+  },
+  {
+    id: 'insights',
+    title: 'Pilotage & IA',
+    items: [
+      { id: 'reports', label: 'Rapports', icon: <BarChart3 className="w-[18px] h-[18px] shrink-0" /> },
+      {
+        id: 'assistant',
+        label: 'Assistant IA',
+        icon: <Bot className="w-[18px] h-[18px] shrink-0" />,
+        badge: 'Nouveau',
+      },
+    ],
+  },
+  {
+    id: 'account',
+    title: 'Compte & Application',
+    items: [
+      { id: 'subscription', label: 'Accès à vie', icon: <CreditCard className="w-[18px] h-[18px] shrink-0" /> },
+      { id: 'settings', label: 'Paramètres', icon: <Settings className="w-[18px] h-[18px] shrink-0" /> },
+      { id: 'help', label: 'Aide & Support', icon: <HelpCircle className="w-[18px] h-[18px] shrink-0" /> },
+      { id: 'about', label: 'À propos', icon: <Info className="w-[18px] h-[18px] shrink-0" /> },
+    ],
   },
 ];
 
-const SECONDARY_NAV_ITEMS: {
-  id: MerchantSection;
-  label: string;
-  icon: React.ReactNode;
-}[] = [
-  { id: 'orders', label: 'Commandes', icon: <ClipboardList className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'subscription', label: 'Accès à vie', icon: <CreditCard className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'settings', label: 'Paramètres', icon: <Settings className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'help', label: 'Aide', icon: <HelpCircle className="w-[18px] h-[18px] shrink-0" /> },
-  { id: 'about', label: 'À propos', icon: <Info className="w-[18px] h-[18px] shrink-0" /> },
-];
-
-const ALL_SIDEBAR_ITEMS = [...PRIMARY_NAV_ITEMS, ...SECONDARY_NAV_ITEMS];
+const ALL_SIDEBAR_ITEMS: NavItemDef[] = NAV_GROUPS.flatMap((group) => group.items);
 
 const SECTION_TO_FEATURE_FLAG: Partial<Record<MerchantSection, keyof FeatureFlagsConfig>> = {
   sales: 'salesEnabled',
@@ -698,22 +715,28 @@ export const MerchantShell: React.FC<Props> = (props) => {
 
         <nav
           aria-label="Navigation boutique"
-          className="flex-1 px-2.5 py-3 space-y-0.5 overflow-y-auto"
+          className="flex-1 px-2.5 py-3 space-y-3 overflow-y-auto"
         >
-          {PRIMARY_NAV_ITEMS.map((item) => renderNavButton(item))}
-
-          <div className="my-2.5 pt-2.5 border-t border-[#14305A] space-y-0.5">
-            {SECONDARY_NAV_ITEMS.map((item) => (
-              <div key={item.id}>
-                {renderNavButton(item)}
-                {item.id === 'help' && (
-                  <p className="px-3.5 pt-1 text-[10px] text-[#8CA8C6]">
-                    Support : {SUPPORT_HOURS_SHORT_HINT}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
+          {NAV_GROUPS.map((group, idx) => (
+            <div
+              key={group.id}
+              className={idx > 0 ? 'pt-2.5 border-t border-[#14305A] space-y-0.5' : 'space-y-0.5'}
+            >
+              <p className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#8CA8C6]">
+                {group.title}
+              </p>
+              {group.items.map((item) => (
+                <div key={item.id}>
+                  {renderNavButton(item)}
+                  {item.id === 'help' && (
+                    <p className="px-3.5 pt-1 pb-1.5 text-[10px] leading-snug text-[#8CA8C6]">
+                      Support : {SUPPORT_HOURS_SHORT_HINT}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          ))}
         </nav>
 
         {/* Bottom Security Badge (from mockup) */}
@@ -756,20 +779,27 @@ export const MerchantShell: React.FC<Props> = (props) => {
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto overscroll-contain">
-              {PRIMARY_NAV_ITEMS.map((item) => renderNavButton(item, true))}
-              <div className="my-2 pt-2 border-t border-[#14305A] space-y-1">
-                {SECONDARY_NAV_ITEMS.map((item) => (
-                  <div key={item.id}>
-                    {renderNavButton(item, true)}
-                    {item.id === 'help' && (
-                      <p className="px-3.5 pt-1 text-[11px] text-[#8CA8C6]">
-                        Support : {SUPPORT_HOURS_SHORT_HINT}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
+            <nav className="flex-1 p-3 space-y-3 overflow-y-auto overscroll-contain">
+              {NAV_GROUPS.map((group, idx) => (
+                <div
+                  key={group.id}
+                  className={idx > 0 ? 'pt-2.5 border-t border-[#14305A] space-y-1' : 'space-y-1'}
+                >
+                  <p className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#8CA8C6]">
+                    {group.title}
+                  </p>
+                  {group.items.map((item) => (
+                    <div key={item.id}>
+                      {renderNavButton(item, true)}
+                      {item.id === 'help' && (
+                        <p className="px-3.5 pt-1 pb-1.5 text-[11px] leading-snug text-[#8CA8C6]">
+                          Support : {SUPPORT_HOURS_SHORT_HINT}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ))}
             </nav>
             <div className="p-3 border-t border-[#14305A] text-xs shrink-0 space-y-1.5">
               <p className="px-3 py-1 text-xs font-medium text-[#FFD400] truncate">

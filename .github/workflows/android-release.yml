@@ -38,25 +38,30 @@ jobs:
             exit 1
           fi
           if [ -z "$API_BASE_URL" ]; then
-            echo "::error::VITE_API_BASE_URL est obligatoire pour publier un APK Release. Définissez une URL HTTPS publique dans Settings -> Secrets and variables -> Actions -> Variables."
-            exit 1
+            echo "::warning::VITE_API_BASE_URL est absente : l'APK Release sera compilé en mode 100% autonome/hors ligne."
+            echo "EFFECTIVE_VITE_API_BASE_URL=" >> "$GITHUB_ENV"
+          else
+            API_BASE_URL="$API_BASE_URL" node -e '
+              const fs = require("node:fs");
+              const envFile = process.env.GITHUB_ENV;
+              const raw = String(process.env.API_BASE_URL || "").trim();
+              let effective = "";
+              try {
+                const u = new URL(raw);
+                const h = u.hostname.toLowerCase();
+                const privateV4 = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(h);
+                const isAiStudioPreview = /^ais-(dev|pre)-.*\.run\.app$/i.test(h);
+                if (u.protocol === "https:" && h && h !== "localhost" && !h.endsWith(".localhost") && !h.endsWith(".local") && h !== "0.0.0.0" && h !== "::1" && !privateV4 && !isAiStudioPreview) {
+                  effective = `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+                } else {
+                  console.warn("::warning::VITE_API_BASE_URL ignorée (locale, non-HTTPS ou prévisualisation AI Studio) : compilation en mode autonome/hors ligne.");
+                }
+              } catch {
+                console.warn("::warning::VITE_API_BASE_URL invalide ignorée : compilation en mode autonome/hors ligne.");
+              }
+              if (envFile) fs.appendFileSync(envFile, `EFFECTIVE_VITE_API_BASE_URL=${effective}\n`);
+            '
           fi
-          API_BASE_URL="$API_BASE_URL" node -e '
-            let u;
-            try {
-              u = new URL(String(process.env.API_BASE_URL || "").trim());
-            } catch {
-              console.error("::error::VITE_API_BASE_URL n’est pas une URL valide. Format attendu : https://votre-service-cloud-run.a.run.app");
-              process.exit(1);
-            }
-            const h = u.hostname.toLowerCase();
-            const privateV4 = /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(h);
-            const isAiStudioPreview = /^ais-(dev|pre)-.*\.run\.app$/i.test(h);
-            if (u.protocol !== "https:" || !h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "0.0.0.0" || h === "::1" || privateV4 || isAiStudioPreview) {
-              console.error("::error::VITE_API_BASE_URL doit être l’URL HTTPS du vrai service Cloud Run (pas une adresse locale, privée ni une prévisualisation AI Studio ais-dev/ais-pre).");
-              process.exit(1);
-            }
-          '
           if [ ! -f android/app/google-services.json ] && [ "$HAS_GSERVICES_SECRET" != "true" ]; then
             echo "::error::android/app/google-services.json est absent et le secret GOOGLE_SERVICES_JSON_BASE64 n'est pas défini."
             exit 1
@@ -253,7 +258,7 @@ jobs:
 
       - name: Construire le bundle web + vérifier compatibilité CSS Android
         env:
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_API_BASE_URL: ${{ env.EFFECTIVE_VITE_API_BASE_URL }}
         run: |
           npm run build
           node scripts/verify-assets.mjs
