@@ -268,7 +268,7 @@ describe('BOUTIKA-Pro — Essai 48h, accès à vie 3 000 F CFA et sécurité cry
     const { keyPair, publicJwk } = await generateTestKeyPair();
     const driverA = createMemoryLocalDbDriver();
     const driverB = createMemoryLocalDbDriver();
-    const nowMs = Date.parse('2026-12-30T10:00:00.000Z');
+    const nowMs = Date.now();
 
     const idA = await ensureInstallationIdentity(driverA);
     const shopA = makeMinimalShop('BTK-SHOP-A', new Date(nowMs).toISOString());
@@ -314,7 +314,7 @@ describe('BOUTIKA-Pro — Essai 48h, accès à vie 3 000 F CFA et sécurité cry
 
   it('distingue strictement les déclarations de paiement ORANGE_MONEY et MAX_IT', async () => {
     const driver = createMemoryLocalDbDriver();
-    const nowMs = Date.parse('2026-12-30T11:00:00.000Z');
+    const nowMs = Date.now();
     const shop = makeMinimalShop('BTK-PAY-DIST', new Date(nowMs).toISOString());
 
     const om = await recordLifetimePaymentDeclaration(
@@ -369,7 +369,7 @@ describe('BOUTIKA-Pro — Essai 48h, accès à vie 3 000 F CFA et sécurité cry
   it('supporte l’activation individuelle à distance signée sans code maître et rejette une autre installation', async () => {
     const { keyPair, publicJwk } = await generateTestKeyPair();
     const driver = createMemoryLocalDbDriver();
-    const nowMs = Date.parse('2026-12-30T12:00:00.000Z');
+    const nowMs = Date.now();
     const id = await ensureInstallationIdentity(driver);
     const shop = makeMinimalShop('BTK-REM-01', new Date(nowMs).toISOString());
 
