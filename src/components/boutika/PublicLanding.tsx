@@ -44,6 +44,7 @@ import {
   OFFICIAL_ORANGE_MONEY_NUMBER,
   OFFICIAL_OWNER_PHONE_DISPLAY,
 } from '../../utils/lifetimeLicensePublicKey';
+import { getNewYearPromoSnapshot } from '../../utils/newYearPromo';
 import { BoutikaLogo } from './BoutikaLogo';
 
 export interface PublicAutoUpdateBanner {
@@ -72,30 +73,43 @@ interface Props {
   onDismissUpdateBanner?: () => void;
 }
 
-function buildActiveOperatorsSummary(_paymentConfig?: PublicPaymentConfig | null): {
+function buildActiveOperatorsSummary(
+  _paymentConfig?: PublicPaymentConfig | null,
+  promo?: ReturnType<typeof getNewYearPromoSnapshot>,
+): {
   headline: string;
   subline: string;
   faqDetails: string;
 } {
+  const effectivePrice = promo?.effectivePriceFCFA ?? 3000;
+  const effectiveCode = promo?.orangeMoneyUssdCode ?? OFFICIAL_ORANGE_MONEY_CODE;
+  const promoNote = promo?.active
+    ? ` (${formatFCFA(effectivePrice)} au lieu de ${formatFCFA(promo.originalPriceFCFA)} — Offre Nouvel An 2027 -${promo.discountPercent} %, jusqu’au ${promo.endDateLabel}, ${promo.maxSlots} premiers inscrits et payeurs)`
+    : '';
   return {
     headline: 'Orange Money · Max it',
-    subline: `N° ${OFFICIAL_ORANGE_MONEY_NUMBER} · ${OFFICIAL_ORANGE_MONEY_CODE}`,
-    faqDetails: `Réglez votre accès à vie en un seul paiement de 3 000 F CFA par Orange Money (${OFFICIAL_ORANGE_MONEY_NUMBER} / ${OFFICIAL_ORANGE_MONEY_CODE}) ou en scannant le QR code Max it Burkina officiel. Envoyez votre référence sur WhatsApp (${OFFICIAL_OWNER_PHONE_DISPLAY}) pour recevoir votre code d’activation personnel.`,
+    subline: `N° ${OFFICIAL_ORANGE_MONEY_NUMBER} · ${effectiveCode}`,
+    faqDetails: `Réglez votre accès à vie en un seul paiement de ${formatFCFA(effectivePrice)}${promoNote} par Orange Money (${OFFICIAL_ORANGE_MONEY_NUMBER} / ${effectiveCode}) ou en scannant le QR code Max it Burkina officiel. Envoyez votre référence sur WhatsApp (${OFFICIAL_OWNER_PHONE_DISPLAY}) pour recevoir votre code d’activation personnel.`,
   };
 }
 
 function buildFaqItems(
   _summary: PublicTariffSummary,
   operatorsSummary: ReturnType<typeof buildActiveOperatorsSummary>,
+  promo?: ReturnType<typeof getNewYearPromoSnapshot>,
 ) {
+  const effectivePrice = promo?.effectivePriceFCFA ?? 3000;
+  const promoText = promo?.active
+    ? ` (${formatFCFA(effectivePrice)} au lieu de ${formatFCFA(promo.originalPriceFCFA)} grâce à l’offre Nouvel An 2027 -${promo.discountPercent} %, valable jusqu’au ${promo.endDateLabel} pour les ${promo.maxSlots} premiers inscrits et payeurs)`
+    : '';
   return [
     {
       q: 'Puis-je tester BOUTIKA-Pro gratuitement avant de payer ?',
-      a: 'Oui. Dès votre inscription locale (nom, boutique, téléphone, ville et code PIN), un essai gratuit de 48 heures s’active automatiquement sans compte Google ni serveur Cloud. Ensuite, débloquez l’accès à vie en un seul paiement unique de 3 000 F CFA.',
+      a: `Oui. Dès votre inscription locale (nom, boutique, téléphone, ville et code PIN), un essai gratuit de 48 heures s’active automatiquement sans compte Google ni serveur Cloud. Ensuite, débloquez l’accès à vie en un seul paiement unique de ${formatFCFA(effectivePrice)}${promoText}.`,
     },
     {
       q: 'Y a-t-il un abonnement mensuel ou un renouvellement automatique ?',
-      a: 'Non. BOUTIKA-Pro fonctionne désormais avec un paiement unique de 3 000 F CFA pour un accès à vie sur votre appareil — sans prélèvement mensuel ni renouvellement automatique.',
+      a: `Non. BOUTIKA-Pro fonctionne désormais avec un paiement unique de ${formatFCFA(effectivePrice)}${promoText} pour un accès à vie sur votre appareil — sans prélèvement mensuel ni renouvellement automatique.`,
     },
     {
       q: 'Comment payer par Orange Money ou Max it Burkina ?',
@@ -133,8 +147,9 @@ export const PublicLanding: React.FC<Props> = ({
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const heroImageSrc = resolveBoutikaImageUrl(BOUTIKA_HERO_IMAGE);
   const tariffSummary = derivePublicTariffSummary(plans);
-  const operatorsSummary = buildActiveOperatorsSummary(publicPaymentConfig);
-  const faqItems = buildFaqItems(tariffSummary, operatorsSummary);
+  const newYearPromo = getNewYearPromoSnapshot();
+  const operatorsSummary = buildActiveOperatorsSummary(publicPaymentConfig, newYearPromo);
+  const faqItems = buildFaqItems(tariffSummary, operatorsSummary, newYearPromo);
   const liveWelcomeMessage = globalRemoteConfig?.welcomeMessage?.trim() || '';
   const hasLiveMaintenance = Boolean(globalRemoteConfig?.maintenanceMode);
   const hasLiveAnnouncement = Boolean(
@@ -461,6 +476,40 @@ export const PublicLanding: React.FC<Props> = ({
                 {globalRemoteConfig.announcementMessage?.trim()}
               </span>
             </div>
+          </div>
+        </section>
+      )}
+
+      {newYearPromo.active && (
+        <section
+          role="region"
+          aria-label="Offre Spéciale Nouvel An 2027"
+          className="bg-gradient-to-r from-[#090B10] via-[#102847] to-[#090B10] border-b border-[#D4AF37]/60 text-white"
+        >
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+            <div className="space-y-0.5 text-xs sm:text-sm">
+              <p className="font-display font-bold text-[#F3D97A]">
+                {newYearPromo.title} · −{newYearPromo.discountPercent} % sur l’accès à vie
+              </p>
+              <p className="text-[#DCE8F5]">
+                <span className="line-through text-[#9DB4CA] mr-1.5">
+                  {formatFCFA(newYearPromo.originalPriceFCFA)}
+                </span>
+                <strong className="text-white font-mono">
+                  {formatFCFA(newYearPromo.promoPriceFCFA)}
+                </strong>{' '}
+                paiement unique · {newYearPromo.eligibilityLabel} · Fin le{' '}
+                <strong>{newYearPromo.endDateLabel}</strong> (reste{' '}
+                <strong className="font-mono text-[#F3D97A]">{newYearPromo.remainingLabel}</strong>)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onStartAuth('register', tariffSummary.defaultRegisterPlanId)}
+              className="px-4 py-2 min-h-[40px] rounded-xl bg-[#D4AF37] hover:bg-[#F3D97A] text-[#090B10] font-bold text-xs shrink-0 transition-colors self-start md:self-auto"
+            >
+              Profiter de l’offre (−50 %)
+            </button>
           </div>
         </section>
       )}
@@ -810,9 +859,25 @@ export const PublicLanding: React.FC<Props> = ({
               Offre simple &amp; transparente · Zéro abonnement mensuel
             </p>
             <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#090B10] [text-wrap:balance]">
-              Testez gratuitement 48 h, puis activez votre accès à vie à 3 000 F CFA.
+              {newYearPromo.active ? (
+                <>
+                  Testez gratuitement 48 h, puis activez votre accès à vie à{' '}
+                  <span className="text-[#1D5CA4]">
+                    {formatFCFA(newYearPromo.promoPriceFCFA)}
+                  </span>{' '}
+                  <span className="text-lg line-through text-[#94A3B8] font-normal">
+                    {formatFCFA(newYearPromo.originalPriceFCFA)}
+                  </span>
+                  .
+                </>
+              ) : (
+                'Testez gratuitement 48 h, puis activez votre accès à vie à 3 000 F CFA.'
+              )}
             </h2>
             <p className="text-sm sm:text-base text-[#5A6B7C]">
+              {newYearPromo.active
+                ? `${newYearPromo.title} (−${newYearPromo.discountPercent} %) : ${newYearPromo.eligibilityLabel}, valable jusqu’au ${newYearPromo.endDateLabel} (reste ${newYearPromo.remainingLabel}). `
+                : ''}
               Un seul paiement unique par Orange Money ou Max it Burkina. Aucun prélèvement mensuel,
               aucun renouvellement automatique et toutes vos données restent sur votre téléphone.
             </p>
@@ -821,6 +886,7 @@ export const PublicLanding: React.FC<Props> = ({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
             {plans.map((plan) => {
               const isHighlighted = Boolean(plan.highlighted) || plan.id === 'lifetime';
+              const showPromoPrice = isHighlighted && newYearPromo.active && plan.priceFCFA > 0;
               return (
                 <div
                   key={plan.id}
@@ -835,7 +901,9 @@ export const PublicLanding: React.FC<Props> = ({
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-base font-display font-bold">{plan.name}</h3>
                         {isHighlighted && (
-                          <span className="text-xs font-bold text-[#D4AF37]">Paiement unique</span>
+                          <span className="text-xs font-bold text-[#D4AF37]">
+                            {showPromoPrice ? `−${newYearPromo.discountPercent} % Nouvel An` : 'Paiement unique'}
+                          </span>
                         )}
                       </div>
                       <p className={`text-xs leading-relaxed ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#5A6B7C]'}`}>
@@ -844,9 +912,25 @@ export const PublicLanding: React.FC<Props> = ({
                     </div>
 
                     <div className={`pt-3 border-t ${isHighlighted ? 'border-[#1E2430]' : 'border-[#DCE4ED]'}`}>
-                      <p className={`text-2xl font-display font-bold font-mono tabular-nums ${isHighlighted ? 'text-[#D4AF37]' : 'text-[#090B10]'}`}>
-                        {formatFCFA(plan.priceFCFA)}
-                      </p>
+                      {showPromoPrice ? (
+                        <div className="space-y-1">
+                          <div className="flex items-baseline gap-2.5 flex-wrap">
+                            <p className="text-2xl font-display font-bold font-mono tabular-nums text-[#D4AF37]">
+                              {formatFCFA(newYearPromo.promoPriceFCFA)}
+                            </p>
+                            <span className="text-sm font-mono line-through text-[#9DB4CA]">
+                              {formatFCFA(plan.priceFCFA)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-semibold text-[#F3D97A]">
+                            {newYearPromo.eligibilityLabel} · jusqu’au {newYearPromo.endDateLabel}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className={`text-2xl font-display font-bold font-mono tabular-nums ${isHighlighted ? 'text-[#D4AF37]' : 'text-[#090B10]'}`}>
+                          {formatFCFA(plan.priceFCFA)}
+                        </p>
+                      )}
                       <p className={`text-xs mt-0.5 ${isHighlighted ? 'text-[#C6DAEE]' : 'text-[#5A6B7C]'}`}>
                         {plan.priceFCFA === 0
                           ? '48 heures gratuites à la 1re installation · valable 1 seule fois'

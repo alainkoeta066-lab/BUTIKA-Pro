@@ -16,6 +16,7 @@ import {
   OFFICIAL_ORANGE_MONEY_CODE,
   TRIAL_DURATION_HOURS,
 } from '../utils/lifetimeLicensePublicKey';
+import { getNewYearPromoSnapshot } from '../utils/newYearPromo';
 import {
   buildEncryptedProofWrapperPdfBytes,
   formatProofFileName,
@@ -363,6 +364,9 @@ export async function recordLifetimePaymentDeclaration(
     params.requestCodeHash?.trim().toLowerCase() ||
     sha256HexSync(generateCryptographicRequestCode());
 
+  const promo = getNewYearPromoSnapshot(nowMs);
+  const effectiveAmountFCFA = promo.effectivePriceFCFA;
+
   const declaration: OrangeMoneyPaymentDeclaration = {
     declarationId: `${prefix}-${nowMs.toString(36).toUpperCase().slice(-6)}`,
     requestId,
@@ -371,12 +375,12 @@ export async function recordLifetimePaymentDeclaration(
     encryptedEnvelope: params.encryptedEnvelope ?? null,
     boutiqueId: params.boutiqueId,
     installationId: state.installationId,
-    amountFCFA: LIFETIME_PRICE_FCFA,
+    amountFCFA: effectiveAmountFCFA,
     paymentMethod: method,
     orangeMoneyCode:
       method === 'MAX_IT'
         ? `MAXIT-${OFFICIAL_MAXIT_QR_MERCHANT_ID}`
-        : OFFICIAL_ORANGE_MONEY_CODE,
+        : promo.orangeMoneyUssdCode,
     transactionReference: trimmedRef,
     proofFileName: params.proofFileName?.trim() || null,
     declaredAt: new Date(nowMs).toISOString(),
@@ -453,13 +457,20 @@ export async function createEncryptedPaymentProofRequest(
 
   if (canReuseExisting && existing && existing.requestId && existing.requestCodeHash && existing.encryptedEnvelope) {
     const fileName = existing.encryptedProofFileName || formatProofFileName(existing.requestId);
+    const existingAmountFCFA = existing.amountFCFA || LIFETIME_PRICE_FCFA;
+    const existingPromo = getNewYearPromoSnapshot(Date.parse(existing.declaredAt));
+    const existingPromoSuffix =
+      existingAmountFCFA < LIFETIME_PRICE_FCFA && existingPromo.active
+        ? ` (Offre Nouvel An 2027 -${existingPromo.discountPercent} %, ${existingPromo.maxSlots} premiers inscrits)`
+        : '';
     const wrapperPdfBytes = buildEncryptedProofWrapperPdfBytes({
       requestId: existing.requestId,
       declaredAt: existing.declaredAt,
       envelope: existing.encryptedEnvelope,
+      amountFCFA: existingAmountFCFA,
     });
     const whatsAppMessage = [
-      `Bonjour, j’ai terminé mon paiement de ${LIFETIME_PRICE_FCFA.toLocaleString('fr-FR')} F CFA pour la licence à vie BOUTIKA-Pro et j’attends votre validation.`,
+      `Bonjour, j’ai terminé mon paiement de ${existingAmountFCFA.toLocaleString('fr-FR')} F CFA${existingPromoSuffix} pour la licence à vie BOUTIKA-Pro et j’attends votre validation.`,
       `• Boutique : ${params.boutiqueName.trim() || 'Ma Boutique'}`,
       `• N° de suivi : ${existing.requestId}`,
       `• Moyen de paiement : ${methodLabel}`,
@@ -487,10 +498,14 @@ export async function createEncryptedPaymentProofRequest(
   }
 
   const nowMs = params.nowMs ?? Date.now();
+  const promo = getNewYearPromoSnapshot(nowMs);
   const declaredAt = new Date(nowMs).toISOString();
   const requestId = generateActivationRequestId(nowMs);
   // Code secret éphémère en mémoire uniquement : jamais affiché ni sauvegardé en clair !
   const ephemeralSecretRequestCode = generateCryptographicRequestCode();
+  const promoLabel = promo.active
+    ? `Offre Nouvel An 2027 -${promo.discountPercent} %, ${promo.maxSlots} premiers inscrits`
+    : undefined;
 
   let proof: GeneratedEncryptedProofPdf;
   try {
@@ -508,6 +523,8 @@ export async function createEncryptedPaymentProofRequest(
       boutiqueId: params.boutiqueId,
       installationId: state.installationId,
       photoDataUrl: params.photoDataUrl,
+      amountFCFA: promo.effectivePriceFCFA,
+      promoLabel,
       ownerPublicKeyJwk: params.ownerPublicKeyJwk,
       ownerWhatsAppNumber: params.ownerWhatsAppNumber,
     });

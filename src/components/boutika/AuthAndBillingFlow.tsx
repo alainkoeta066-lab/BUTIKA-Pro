@@ -56,6 +56,7 @@ import {
   LIFETIME_PRICE_FCFA,
   OFFICIAL_OWNER_PHONE_E164,
 } from '../../utils/lifetimeLicensePublicKey';
+import { getNewYearPromoSnapshot } from '../../utils/newYearPromo';
 
 export {
   clearPendingGoogleAuthDraft,
@@ -425,9 +426,34 @@ export const AuthAndBillingFlow: React.FC<AuthAndBillingFlowProps> = ({
                 {viewMode === 'migrate' && 'Rattacher une ancienne boutique locale'}
               </h1>
               <p className="text-xs sm:text-sm text-[#C6DAEE]">
-                Essai gratuit <strong>48 heures</strong> automatique dès l’inscription · Puis{' '}
-                <strong className="text-[#F3D97A]">{formatFCFA(LIFETIME_PRICE_FCFA)}</strong>{' '}
-                paiement unique à vie. Sans compte Google, sans SMS.
+                {(() => {
+                  const promo = getNewYearPromoSnapshot();
+                  return (
+                    <>
+                      Essai gratuit <strong>48 heures</strong> automatique dès l’inscription · Puis{' '}
+                      {promo.active ? (
+                        <>
+                          <span className="line-through text-[#9DB4CA] mr-1">
+                            {formatFCFA(LIFETIME_PRICE_FCFA)}
+                          </span>
+                          <strong className="text-[#F3D97A]">
+                            {formatFCFA(promo.effectivePriceFCFA)}
+                          </strong>{' '}
+                          (−{promo.discountPercent} % Nouvel An 2027 · {promo.maxSlots} premiers
+                          inscrits et payeurs, jusqu’au {promo.endDateLabel}).
+                        </>
+                      ) : (
+                        <>
+                          <strong className="text-[#F3D97A]">
+                            {formatFCFA(LIFETIME_PRICE_FCFA)}
+                          </strong>{' '}
+                          paiement unique à vie.
+                        </>
+                      )}{' '}
+                      Sans compte Google, sans SMS.
+                    </>
+                  );
+                })()}
               </p>
             </div>
           </div>

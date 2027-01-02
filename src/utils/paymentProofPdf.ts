@@ -599,7 +599,9 @@ export function buildProofTabularPdfBytes(
   );
   cmds.push(
     'BT /F1 7.6 Tf 0.84 0.89 0.95 rg 40 41 Td ' +
-      pdfLiteralString('Confirmez la réception effective des 3 000 F CFA sur votre compte avant d’émettre le code d’activation signé.') +
+      pdfLiteralString(
+        `Confirmez la réception effective des ${metadata.amountFCFA.toLocaleString('fr-FR')} F CFA sur votre compte avant d’émettre le code d’activation signé.`,
+      ) +
       ' Tj ET',
   );
   cmds.push(
@@ -705,7 +707,12 @@ export function buildEncryptedProofWrapperPdfBytes(params: {
   requestId: string;
   declaredAt: string;
   envelope: string;
+  amountFCFA?: number;
 }): Uint8Array {
+  const effectiveAmountFCFA =
+    typeof params.amountFCFA === 'number' && Number.isFinite(params.amountFCFA) && params.amountFCFA > 0
+      ? Math.round(params.amountFCFA)
+      : LIFETIME_PRICE_FCFA;
   const cmds: string[] = [];
 
   // Cadre discret
@@ -744,7 +751,7 @@ export function buildEncryptedProofWrapperPdfBytes(params: {
   );
   cmds.push(
     'BT /F2 15.5 Tf 1 1 1 rg 416 768 Td ' +
-      pdfLiteralString(`${LIFETIME_PRICE_FCFA.toLocaleString('fr-FR')} F CFA`) +
+      pdfLiteralString(`${effectiveAmountFCFA.toLocaleString('fr-FR')} F CFA`) +
       ' Tj ET',
   );
   cmds.push('0.831 0.686 0.216 rg 416 758 126 0.8 re f');
@@ -840,9 +847,15 @@ export async function generateEncryptedActivationProofPdf(params: {
   boutiqueId: string;
   installationId: string;
   photoDataUrl?: string | null;
+  amountFCFA?: number;
+  promoLabel?: string;
   ownerPublicKeyJwk?: JsonWebKey;
   ownerWhatsAppNumber?: string;
 }): Promise<GeneratedEncryptedProofPdf> {
+  const effectiveAmountFCFA =
+    typeof params.amountFCFA === 'number' && Number.isFinite(params.amountFCFA) && params.amountFCFA > 0
+      ? Math.round(params.amountFCFA)
+      : LIFETIME_PRICE_FCFA;
   const requestCodeHash = sha256HexSync(params.requestCode);
   const metadata: PaymentProofMetadata = {
     version: 1,
@@ -850,7 +863,7 @@ export async function generateEncryptedActivationProofPdf(params: {
     requestCode: params.requestCode,
     requestCodeHash,
     declaredAt: params.declaredAt,
-    amountFCFA: LIFETIME_PRICE_FCFA,
+    amountFCFA: effectiveAmountFCFA,
     paymentMethod: params.paymentMethod,
     transactionReference: params.transactionReference.trim(),
     merchantName: params.merchantName.trim() || 'Non renseigné',
@@ -876,17 +889,19 @@ export async function generateEncryptedActivationProofPdf(params: {
     requestId: metadata.requestId,
     declaredAt: metadata.declaredAt,
     envelope,
+    amountFCFA: effectiveAmountFCFA,
   });
 
   const fileName = formatProofFileName(metadata.requestId);
   const methodLabel =
     metadata.paymentMethod === 'MAX_IT' ? 'Max it Burkina' : 'Orange Money';
   const ownerWhatsAppNumber = getOfficialOwnerWhatsAppNumber(params.ownerWhatsAppNumber);
+  const promoSuffix = params.promoLabel?.trim() ? ` (${params.promoLabel.trim()})` : '';
 
   // Message WhatsApp sobre : simple note indiquant que le paiement est terminé et en attente de validation.
   // Aucune mention de PDF, chiffrement ou code secret.
   const whatsAppMessage = [
-    `Bonjour, j’ai terminé mon paiement de ${LIFETIME_PRICE_FCFA.toLocaleString('fr-FR')} F CFA pour la licence à vie BOUTIKA-Pro et j’attends votre validation.`,
+    `Bonjour, j’ai terminé mon paiement de ${effectiveAmountFCFA.toLocaleString('fr-FR')} F CFA${promoSuffix} pour la licence à vie BOUTIKA-Pro et j’attends votre validation.`,
     `• Boutique : ${metadata.boutiqueName}`,
     `• N° de suivi : ${metadata.requestId}`,
     `• Moyen de paiement : ${methodLabel}`,

@@ -213,7 +213,7 @@ describe('BOUTIKA-Pro — Essai 48h, accès à vie 3 000 F CFA et sécurité cry
 
   it('active un seul essai de 48h, bloque après expiration sans supprimer les données, et ne débloque jamais sur simple déclaration Orange Money', async () => {
     const driver = createMemoryLocalDbDriver();
-    const startMs = Date.parse('2026-12-30T08:00:00.000Z');
+    const startMs = Date.now();
     const shop = makeMinimalShop('BTK-TEST-01', new Date(startMs).toISOString());
 
     const trial = await activateSingleInstallationTrial(startMs, driver);

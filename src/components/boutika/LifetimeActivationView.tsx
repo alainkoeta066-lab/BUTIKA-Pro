@@ -38,6 +38,7 @@ import {
   OFFICIAL_OWNER_PHONE_E164,
 } from '../../utils/lifetimeLicensePublicKey';
 import { createEncryptedPaymentProofRequest } from '../../services/installationLicense';
+import { getNewYearPromoSnapshot } from '../../utils/newYearPromo';
 import { shareEncryptedProofPdfForWhatsApp } from '../../utils/paymentProofPdf';
 import { formatSubscriptionDateTime } from '../../utils/trialLimits';
 import { StatusBadge } from './ui/TrustPrimitives';
@@ -123,10 +124,16 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
   const isTrialExpired = licenseSnapshot.status === 'trial_expired';
   const trialLowTime = isTrialActive && licenseSnapshot.remainingMs > 0 && licenseSnapshot.remainingMs <= 12 * 3600 * 1000;
 
+  const newYearPromo = getNewYearPromoSnapshot();
+  const effectivePriceFCFA = newYearPromo.effectivePriceFCFA;
+  const effectiveOrangeMoneyCode = newYearPromo.orangeMoneyUssdCode;
+
   const ownerWhatsAppNumber = getOfficialOwnerWhatsAppNumber();
   const shopLabel = boutique.name?.trim() || 'Ma Boutique';
   const whatsappNewMerchantUrl = buildOwnerWhatsAppUrl(
-    `Bonjour, je découvre BOUTIKA-Pro et je souhaite obtenir des informations / activer mon accès à vie (3 000 F CFA). Mon ID installation : ${licenseSnapshot.installationId}.`,
+    newYearPromo.active
+      ? `Bonjour, je découvre BOUTIKA-Pro et je souhaite profiter de l’offre Nouvel An 2027 (−${newYearPromo.discountPercent} %, ${formatFCFA(effectivePriceFCFA)} au lieu de ${formatFCFA(LIFETIME_PRICE_FCFA)}, réservée aux ${newYearPromo.maxSlots} premiers inscrits et payeurs). Mon ID installation : ${licenseSnapshot.installationId}.`
+      : `Bonjour, je découvre BOUTIKA-Pro et je souhaite obtenir des informations / activer mon accès à vie (${formatFCFA(LIFETIME_PRICE_FCFA)}). Mon ID installation : ${licenseSnapshot.installationId}.`,
     ownerWhatsAppNumber,
   );
 
@@ -363,12 +370,29 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
 
             <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
               <span className="text-3xl sm:text-4xl font-display font-black text-[#D4AF37]">
-                {formatFCFA(LIFETIME_PRICE_FCFA)}
+                {formatFCFA(effectivePriceFCFA)}
               </span>
+              {newYearPromo.active && (
+                <span className="text-lg sm:text-xl font-mono line-through text-[#9DB4CA]">
+                  {formatFCFA(LIFETIME_PRICE_FCFA)}
+                </span>
+              )}
               <span className="text-sm font-semibold text-white">
                 Paiement unique · Licence à vie
               </span>
             </div>
+
+            {newYearPromo.active && (
+              <div className="rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/50 px-3.5 py-2.5 text-xs text-[#F8E7A6] space-y-0.5 max-w-xl">
+                <p className="font-bold text-[#F3D97A]">
+                  {newYearPromo.title} · −{newYearPromo.discountPercent} % (reste{' '}
+                  <span className="font-mono">{newYearPromo.remainingLabel}</span>)
+                </p>
+                <p className="text-[#DCE8F5]">
+                  {newYearPromo.eligibilityLabel} · {newYearPromo.termsNote}
+                </p>
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-2 text-xs text-[#DCE8F5]">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15">
@@ -465,7 +489,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
           <div className="space-y-1 text-xs sm:text-sm text-amber-950">
             <p className="font-bold">Votre essai gratuit de 48 heures est terminé</p>
             <p className="text-amber-900">
-              Rassurez-vous : <strong>aucun produit, vente, dépense ou client n’a été supprimé</strong>. Vous pouvez toujours consulter vos données et exporter une sauvegarde. Activez votre accès à vie ({formatFCFA(LIFETIME_PRICE_FCFA)}) pour reprendre l’enregistrement de nouvelles opérations.
+              Rassurez-vous : <strong>aucun produit, vente, dépense ou client n’a été supprimé</strong>. Vous pouvez toujours consulter vos données et exporter une sauvegarde. Activez votre accès à vie ({formatFCFA(effectivePriceFCFA)}) pour reprendre l’enregistrement de nouvelles opérations.
             </p>
           </div>
         </div>
@@ -477,7 +501,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
           <p className="text-xs sm:text-sm text-amber-950">
             <strong>Bientôt la fin de votre essai :</strong> il vous reste{' '}
             <strong>{licenseSnapshot.remainingLabel}</strong>. Pensez à régler les{' '}
-            {formatFCFA(LIFETIME_PRICE_FCFA)} par Orange Money ou Max it Burkina pour conserver l’accès continu sans perte de données.
+            {formatFCFA(effectivePriceFCFA)} par Orange Money ou Max it Burkina pour conserver l’accès continu sans perte de données.
           </p>
         </div>
       )}
@@ -631,7 +655,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                     <span>OPTION A — ORANGE MONEY</span>
                   </div>
                   <h2 className="text-xl font-display font-bold text-[#090B10]">
-                    Payer {formatFCFA(LIFETIME_PRICE_FCFA)} par Orange Money
+                    Payer {formatFCFA(effectivePriceFCFA)} par Orange Money
                   </h2>
                   <div className="grid grid-cols-2 gap-3 text-xs">
                     <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3">
@@ -641,7 +665,12 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                     <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3">
                       <p className="text-[#5A6B7C]">Montant exact</p>
                       <p className="font-bold text-[#090B10] mt-0.5">
-                        {formatFCFA(LIFETIME_PRICE_FCFA)} (unique)
+                        {formatFCFA(effectivePriceFCFA)} (unique)
+                        {newYearPromo.active && (
+                          <span className="ml-1.5 text-[#94A3B8] line-through font-normal">
+                            {formatFCFA(LIFETIME_PRICE_FCFA)}
+                          </span>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -649,7 +678,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                   <ol className="list-decimal list-inside space-y-2 text-xs sm:text-sm text-[#334155] leading-relaxed">
                     <li>
                       Composez le code USSD marchand{' '}
-                      <strong className="font-mono text-[#090B10]">{OFFICIAL_ORANGE_MONEY_CODE}</strong>{' '}
+                      <strong className="font-mono text-[#090B10]">{effectiveOrangeMoneyCode}</strong>{' '}
                       ou ouvrez Orange Money.
                     </li>
                     <li>
@@ -658,7 +687,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                       ({OFFICIAL_OWNER_PHONE_DISPLAY}).
                     </li>
                     <li>
-                      Validez le paiement de <strong>{formatFCFA(LIFETIME_PRICE_FCFA)}</strong>.
+                      Validez le paiement de <strong>{formatFCFA(effectivePriceFCFA)}</strong>.
                     </li>
                     <li>
                       Notez la référence reçue par SMS, saisissez-la ci-dessous puis appuyez sur{' '}
@@ -692,12 +721,12 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                     <div className="min-w-0">
                       <p className="text-[11px] text-[#C6DAEE]">Syntaxe USSD directe</p>
                       <p className="font-mono text-sm font-bold text-[#F3D97A] truncate">
-                        {OFFICIAL_ORANGE_MONEY_CODE}
+                        {effectiveOrangeMoneyCode}
                       </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => copyValue('ussd', OFFICIAL_ORANGE_MONEY_CODE)}
+                      onClick={() => copyValue('ussd', effectiveOrangeMoneyCode)}
                       className="px-3 py-2 min-h-[40px] rounded-lg bg-[#1D5CA4] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
                     >
                       {copiedKey === 'ussd' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
@@ -706,11 +735,11 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                   </div>
 
                   <a
-                    href={`tel:${encodeURIComponent(OFFICIAL_ORANGE_MONEY_CODE)}`}
+                    href={`tel:${encodeURIComponent(effectiveOrangeMoneyCode)}`}
                     className="w-full py-3 min-h-[44px] rounded-xl bg-[#FF7900] hover:bg-[#EA580C] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
                   >
                     <Smartphone className="w-4 h-4" />
-                    <span>Composer {OFFICIAL_ORANGE_MONEY_CODE}</span>
+                    <span>Composer {effectiveOrangeMoneyCode}</span>
                   </a>
                 </div>
               </div>
@@ -900,7 +929,12 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                     <div className="rounded-xl border border-[#DCE4ED] bg-[#F8FAFC] p-3">
                       <p className="text-[#5A6B7C]">Montant exact</p>
                       <p className="font-bold text-[#090B10] mt-0.5">
-                        {formatFCFA(LIFETIME_PRICE_FCFA)} (unique)
+                        {formatFCFA(effectivePriceFCFA)} (unique)
+                        {newYearPromo.active && (
+                          <span className="ml-1.5 text-[#94A3B8] line-through font-normal">
+                            {formatFCFA(LIFETIME_PRICE_FCFA)}
+                          </span>
+                        )}
                       </p>
                     </div>
                   </div>
@@ -910,7 +944,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                     <li>Scannez le QR code original affiché ci-contre.</li>
                     <li>
                       Vérifiez impérativement que le montant est de{' '}
-                      <strong>{formatFCFA(LIFETIME_PRICE_FCFA)}</strong> avant de confirmer votre paiement.
+                      <strong>{formatFCFA(effectivePriceFCFA)}</strong> avant de confirmer votre paiement.
                     </li>
                     <li>
                       Saisissez votre référence Max it Burkina ci-dessous puis appuyez sur{' '}
