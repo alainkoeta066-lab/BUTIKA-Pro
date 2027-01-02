@@ -39,7 +39,10 @@ import {
 } from '../../utils/lifetimeLicensePublicKey';
 import { createEncryptedPaymentProofRequest } from '../../services/installationLicense';
 import { getNewYearPromoSnapshot } from '../../utils/newYearPromo';
-import { shareEncryptedProofPdfForWhatsApp } from '../../utils/paymentProofPdf';
+import {
+  shareEncryptedProofPdfForWhatsApp,
+  type GeneratedEncryptedProofPdf,
+} from '../../utils/paymentProofPdf';
 import { formatSubscriptionDateTime } from '../../utils/trialLimits';
 import { StatusBadge } from './ui/TrustPrimitives';
 
@@ -115,6 +118,7 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
     whatsAppUrl: string;
     message: string;
   } | null>(null);
+  const proofCacheRef = useRef<Record<string, GeneratedEncryptedProofPdf>>({});
 
   const [copiedKey, setCopiedKey] = useState<'inst' | 'num' | 'ussd' | null>(null);
 
@@ -191,6 +195,39 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const getOrCreateLockedProof = async (
+    method: LifetimePaymentMethod,
+    refValue: string,
+    attachedName: string | null,
+  ): Promise<{ ok: true; proof: GeneratedEncryptedProofPdf } | { ok: false; error: string }> => {
+    const cacheKey = `${method}|${refValue}`;
+    const cached = proofCacheRef.current[cacheKey];
+    if (cached) {
+      return { ok: true, proof: cached };
+    }
+    const created = await createEncryptedPaymentProofRequest({
+      boutiqueId: boutique.id,
+      boutiqueName: shopLabel,
+      boutiqueCity: boutique.city || '',
+      boutiqueLocation: boutique.address || '',
+      merchantName: boutique.ownerName || '',
+      merchantPhone: boutique.phone || '',
+      photoDataUrl: boutique.photoDataUrl ?? null,
+      paymentMethod: method,
+      reference: refValue,
+      proofFileName: attachedName,
+      ownerWhatsAppNumber,
+    });
+    if (!created.ok) {
+      return created;
+    }
+    proofCacheRef.current[cacheKey] = created.proof;
+    if (onRefreshLicense) {
+      await onRefreshLicense();
+    }
+    return { ok: true, proof: created.proof };
+  };
+
   const handlePrepareAndShareProof = async (method: LifetimePaymentMethod) => {
     const isMaxIt = method === 'MAX_IT';
     const refValue = (isMaxIt ? maxItRef : omRef).trim();
@@ -212,44 +249,33 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
     setFeedback(null);
     setBusy(true);
     try {
-      const created = await createEncryptedPaymentProofRequest({
-        boutiqueId: boutique.id,
-        boutiqueName: shopLabel,
-        boutiqueCity: boutique.city || '',
-        boutiqueLocation: boutique.address || '',
-        merchantName: boutique.ownerName || '',
-        merchantPhone: boutique.phone || '',
-        photoDataUrl: boutique.photoDataUrl ?? null,
-        paymentMethod: method,
-        reference: refValue,
-        proofFileName: attachedName,
-        ownerWhatsAppNumber,
-      });
-
-      if (!created.ok) {
-        setFeedback({ ok: false, text: created.error });
+      const prepared = await getOrCreateLockedProof(method, refValue, attachedName);
+      if (!prepared.ok) {
+        setFeedback({ ok: false, text: prepared.error });
         return;
       }
 
-      if (onRefreshLicense) {
-        await onRefreshLicense();
-      }
-
       const outcome = await shareEncryptedProofPdfForWhatsApp({
-        fileName: created.proof.fileName,
-        wrapperPdfBytes: created.proof.wrapperPdfBytes,
-        whatsAppMessage: created.proof.whatsAppMessage,
-        whatsAppUrl: created.proof.whatsAppUrl,
+        fileName: prepared.proof.fileName,
+        wrapperPdfBytes: prepared.proof.wrapperPdfBytes,
+        whatsAppMessage: prepared.proof.whatsAppMessage,
+        whatsAppUrl: prepared.proof.whatsAppUrl,
       });
 
       if (outcome.status === 'error') {
+        setReady({
+          fileName: prepared.proof.fileName,
+          requestId: prepared.proof.requestId,
+          whatsAppUrl: prepared.proof.whatsAppUrl,
+          message: outcome.message,
+        });
         setFeedback({ ok: false, text: outcome.message });
         return;
       }
 
       setReady({
-        fileName: created.proof.fileName,
-        requestId: created.proof.requestId,
+        fileName: prepared.proof.fileName,
+        requestId: prepared.proof.requestId,
         whatsAppUrl: outcome.whatsAppUrl,
         message: outcome.message,
       });
@@ -265,17 +291,32 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
   const handleOmSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (omSubmitting) return;
+    const refValue = omRef.trim();
+    if (refValue.length < 4) {
+      setOmFeedback({
+        ok: false,
+        text: 'Veuillez saisir votre référence Orange Money (au moins 4 caractères).',
+      });
+      return;
+    }
     setOmFeedback(null);
     setOmSubmitting(true);
     try {
-      const res = await onRecordOrangeMoneyPayment(omRef, proofName, 'ORANGE_MONEY');
-      if (res.ok) {
+      const prepared = await getOrCreateLockedProof('ORANGE_MONEY', refValue, proofName);
+      if (prepared.ok) {
+        setOmProofReady({
+          fileName: prepared.proof.fileName,
+          requestId: prepared.proof.requestId,
+          whatsAppUrl: prepared.proof.whatsAppUrl,
+          message:
+            'Votre document sécurisé de paiement est prêt. Envoyez-le sur WhatsApp Business (+226 45 02 30 40) avec le message déjà préparé.',
+        });
         setOmFeedback({
           ok: true,
-          text: 'Votre paiement Orange Money est enregistré en attente de validation. Appuyez sur « ENVOYER MA PREUVE SUR WHATSAPP » pour signaler que vous avez terminé votre paiement.',
+          text: 'Votre paiement Orange Money est enregistré en attente de validation. Appuyez sur « ENVOYER MA PREUVE SUR WHATSAPP » pour envoyer votre document au propriétaire.',
         });
       } else {
-        setOmFeedback({ ok: false, text: res.error || 'Référence Orange Money invalide.' });
+        setOmFeedback({ ok: false, text: prepared.error || 'Référence Orange Money invalide.' });
       }
     } finally {
       setOmSubmitting(false);
@@ -285,17 +326,32 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
   const handleMaxItSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (maxItSubmitting) return;
+    const refValue = maxItRef.trim();
+    if (refValue.length < 4) {
+      setMaxItFeedback({
+        ok: false,
+        text: 'Veuillez saisir votre référence Max it Burkina (au moins 4 caractères).',
+      });
+      return;
+    }
     setMaxItFeedback(null);
     setMaxItSubmitting(true);
     try {
-      const res = await onRecordOrangeMoneyPayment(maxItRef, maxItProofName, 'MAX_IT');
-      if (res.ok) {
+      const prepared = await getOrCreateLockedProof('MAX_IT', refValue, maxItProofName);
+      if (prepared.ok) {
+        setMaxItProofReady({
+          fileName: prepared.proof.fileName,
+          requestId: prepared.proof.requestId,
+          whatsAppUrl: prepared.proof.whatsAppUrl,
+          message:
+            'Votre document sécurisé de paiement est prêt. Envoyez-le sur WhatsApp Business (+226 45 02 30 40) avec le message déjà préparé.',
+        });
         setMaxItFeedback({
           ok: true,
-          text: 'Votre paiement Max it Burkina est enregistré (type MAX_IT) en attente de validation. Appuyez sur « ENVOYER MA PREUVE SUR WHATSAPP » pour signaler que vous avez terminé votre paiement.',
+          text: 'Votre paiement Max it Burkina est enregistré (type MAX_IT) en attente de validation. Appuyez sur « ENVOYER MA PREUVE SUR WHATSAPP » pour envoyer votre document au propriétaire.',
         });
       } else {
-        setMaxItFeedback({ ok: false, text: res.error || 'Référence Max it Burkina invalide.' });
+        setMaxItFeedback({ ok: false, text: prepared.error || 'Référence Max it Burkina invalide.' });
       }
     } finally {
       setMaxItSubmitting(false);
@@ -834,25 +890,35 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                 </div>
 
                 {omProofReady && (
-                  <div className="rounded-xl border border-[#25D366]/40 bg-emerald-50/70 p-4 space-y-2 text-xs text-[#052E16]">
+                  <div className="rounded-xl border border-[#25D366]/40 bg-emerald-50/70 p-4 space-y-2.5 text-xs text-[#052E16]">
                     <p className="font-bold">
-                      Note de paiement prête — en attente de votre confirmation d’envoi
+                      Document de paiement prêt — en attente de votre confirmation d’envoi
                     </p>
                     <p className="text-[#064E3B]">
                       Suivi <strong className="font-mono">{omProofReady.requestId}</strong> · Votre
-                      note indiquant que vous avez terminé votre paiement est prête. Ouvrez
-                      WhatsApp Business et confirmez manuellement l’envoi pour attendre votre
-                      validation.
+                      document protégé est prêt. Partagez-le sur WhatsApp Business avec la phrase
+                      déjà préparée et confirmez manuellement l’envoi au propriétaire.
                     </p>
-                    <a
-                      href={omProofReady.whatsAppUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Ouvrir WhatsApp Business (+{ownerWhatsAppNumber})</span>
-                    </a>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={omProofBusy}
+                        onClick={() => void handlePrepareAndShareProof('ORANGE_MONEY')}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#090B10] hover:bg-[#1D5CA4] text-[#F3D97A] font-bold disabled:opacity-50"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Partager le document sur WhatsApp</span>
+                      </button>
+                      <a
+                        href={omProofReady.whatsAppUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Ouvrir WhatsApp Business (+{ownerWhatsAppNumber})</span>
+                      </a>
+                    </div>
                   </div>
                 )}
 
@@ -1044,25 +1110,35 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                 </div>
 
                 {maxItProofReady && (
-                  <div className="rounded-xl border border-[#25D366]/40 bg-emerald-50/70 p-4 space-y-2 text-xs text-[#052E16]">
+                  <div className="rounded-xl border border-[#25D366]/40 bg-emerald-50/70 p-4 space-y-2.5 text-xs text-[#052E16]">
                     <p className="font-bold">
-                      Note de paiement prête — en attente de votre confirmation d’envoi
+                      Document de paiement prêt — en attente de votre confirmation d’envoi
                     </p>
                     <p className="text-[#064E3B]">
                       Suivi <strong className="font-mono">{maxItProofReady.requestId}</strong> ·
-                      Votre note indiquant que vous avez terminé votre paiement est prête. Ouvrez
-                      WhatsApp Business et confirmez manuellement l’envoi pour attendre votre
-                      validation.
+                      Votre document protégé est prêt. Partagez-le sur WhatsApp Business avec la
+                      phrase déjà préparée et confirmez manuellement l’envoi au propriétaire.
                     </p>
-                    <a
-                      href={maxItProofReady.whatsAppUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Ouvrir WhatsApp Business (+{ownerWhatsAppNumber})</span>
-                    </a>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={maxItProofBusy}
+                        onClick={() => void handlePrepareAndShareProof('MAX_IT')}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#090B10] hover:bg-[#1D5CA4] text-[#F3D97A] font-bold disabled:opacity-50"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Partager le document sur WhatsApp</span>
+                      </button>
+                      <a
+                        href={maxItProofReady.whatsAppUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#25D366] hover:bg-[#1FB858] text-[#052E16] font-bold"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Ouvrir WhatsApp Business (+{ownerWhatsAppNumber})</span>
+                      </a>
+                    </div>
                   </div>
                 )}
 
@@ -1088,15 +1164,15 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
               <div className="text-center space-y-2">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 border border-[#D4AF37]/50 text-[#8A6D14] font-bold text-xs">
                   <KeyRound className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  <span>ACTIVATION HORS LIGNE SIGNÉE (ECDSA P-256)</span>
+                  <span>ACTIVATION HORS LIGNE PERSONNELLE & SIGNÉE</span>
                 </div>
                 <h2 className="text-xl font-display font-bold text-[#090B10]">
                   Saisir votre code individuel d’activation
                 </h2>
                 <p className="text-xs sm:text-sm text-[#5A6B7C] leading-relaxed">
-                  Après vérification de votre paiement de {formatFCFA(LIFETIME_PRICE_FCFA)}, le propriétaire vous remet un code unique lié à votre ID installation (
+                  Après vérification de votre paiement de {formatFCFA(effectivePriceFCFA)}, le propriétaire vous renvoie sur WhatsApp Business votre code d’activation personnel lié à votre ID installation (
                   <strong className="font-mono text-[#090B10]">{licenseSnapshot.installationId}</strong>
-                  ). La vérification fonctionne 100 % hors ligne.
+                  ) ou un code signé <strong className="font-mono text-[#090B10]">BTK1.</strong>. La validation fonctionne 100 % hors ligne.
                 </p>
               </div>
 
@@ -1106,13 +1182,13 @@ export const LifetimeActivationView: React.FC<LifetimeActivationViewProps> = ({
                     htmlFor="lifetime-code-input"
                     className="block text-xs font-semibold text-[#090B10] mb-1.5"
                   >
-                    Code d’activation (commence par BTK1.)
+                    Code d’activation personnel (ou code signé BTK1.)
                   </label>
                   <textarea
                     id="lifetime-code-input"
                     value={activationCodeInput}
                     onChange={(e) => setActivationCodeInput(e.target.value)}
-                    placeholder="BTK1.eyJ2IjoxLCJwcm9kdWN0IjoiUFJPMzAwMCIs... .signature"
+                    placeholder="Ex. A1B2C3D4-E5F67890-12345678-9ABCDEF0 ou BTK1.eyJ2Ijox..."
                     rows={4}
                     required
                     className="w-full rounded-xl border border-[#DCE4ED] p-3.5 text-xs font-mono text-[#090B10] bg-[#F8FAFC] focus:outline-none focus:ring-2 focus:ring-[#D4AF37] resize-none"

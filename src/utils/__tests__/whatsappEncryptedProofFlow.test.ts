@@ -209,22 +209,24 @@ describe('BOUTIKA-Pro — Flux WhatsApp Business, PDF chiffré et activation v2 
       created.proof.envelope,
     );
 
-    // 4. Vérifie la règle stricte : le commerçant ne voit NI code secret, NI référence, NI mention de PDF/chiffrement
+    // 4. Vérifie que le PDF envoyé sur WhatsApp Business est réellement verrouillé par mot de passe (/Encrypt V=2 R=3 RC4-128)
+    // et ne laisse apparaître EN CLAIR ni le code personnel, ni la référence, ni le téléphone, ni le dossier structuré
     const wrapperAscii = new TextDecoder('latin1').decode(created.proof.wrapperPdfBytes);
-    const visibleWrapperPage = wrapperAscii.split('%%BTKENC_BEGIN%%')[0];
+    const visibleWrapperPage = wrapperAscii.replace(
+      /%%BTKENC_BEGIN%%[\s\S]*?%%BTKENC_END%%/,
+      '',
+    );
+    expect(visibleWrapperPage).toContain('/Encrypt');
+    expect(visibleWrapperPage).toContain('/Filter /Standard');
+    expect(visibleWrapperPage).toContain('/V 2');
+    expect(visibleWrapperPage).toContain('/R 3');
+    expect(visibleWrapperPage).toContain('/Length 128');
+    expect(visibleWrapperPage).toContain('/ID [');
     expect(wrapperAscii).not.toContain('MX-2026-998877');
     expect(wrapperAscii).not.toContain('70 11 22 33');
-    // En-tête Noir / Bleu / Doré présent sur le wrapper
-    expect(visibleWrapperPage).toContain('0.035 0.043 0.063 rg');
-    expect(visibleWrapperPage).toContain('0.114 0.361 0.643 rg');
-    expect(visibleWrapperPage).toContain('0.831 0.686 0.216 rg');
-    // Aucune mention technique (PDF, chiffrement, AES, ECDH, code secret) visible
-    expect(visibleWrapperPage.toLowerCase()).not.toContain('chiffr');
+    expect(visibleWrapperPage).not.toContain('DOSSIER OFFICIEL');
     expect(visibleWrapperPage.toLowerCase()).not.toContain('ecdh');
     expect(visibleWrapperPage.toLowerCase()).not.toContain('aes-256');
-    expect(visibleWrapperPage.toLowerCase()).not.toContain('code unique');
-    expect(visibleWrapperPage).toContain('Paiement termin');
-    expect(visibleWrapperPage.toLowerCase()).toContain('validation');
 
     expect(created.proof.requestId).toMatch(/^ARQ-\d{8}-[A-F0-9]{8}$/);
     expect(created.proof.fileName).toMatch(/^confirmation-paiement-ARQ-/);
@@ -272,6 +274,9 @@ describe('BOUTIKA-Pro — Flux WhatsApp Business, PDF chiffré et activation v2 
     });
 
     expect(validatePdfBytes(decrypted.innerPdfBytes)).toBe(true);
+    expect(typeof decrypted.pdfOpenPassword).toBe('string');
+    expect((decrypted.pdfOpenPassword || '').length).toBeGreaterThanOrEqual(12);
+    expect(wrapperAscii).not.toContain(decrypted.pdfOpenPassword || '___NEVER___');
     expect(decrypted.metadata.merchantName).toBe('Alain Koeta');
     expect(decrypted.metadata.merchantPhone).toBe('+226 70 11 22 33');
     expect(decrypted.metadata.boutiqueName).toBe('Alimentation Wend-Panga');
@@ -415,6 +420,96 @@ describe('BOUTIKA-Pro — Flux WhatsApp Business, PDF chiffré et activation v2 
     );
     expect(snapLater.status).toBe('lifetime_active');
     expect(snapLater.isUnlocked).toBe(true);
+  });
+
+  it('active la licence 100 % hors ligne avec le code d’activation personnel aléatoire contenu dans le PDF verrouillé (sans BTK1.)', async () => {
+    const ownerKeys = generateOwnerKeyPair();
+    const driver = createMemoryLocalDbDriver();
+    const foreignDriver = createMemoryLocalDbDriver();
+    const nowMs = Date.now();
+    const boutique = makeBoutique();
+    const shop = makeShopSnapshot(boutique, new Date(nowMs).toISOString());
+
+    await ensureInstallationIdentity(driver);
+    await ensureInstallationIdentity(foreignDriver);
+    await activateSingleInstallationTrial(nowMs, driver);
+    await activateSingleInstallationTrial(nowMs, foreignDriver);
+
+    const created = await createEncryptedPaymentProofRequest(
+      {
+        boutiqueId: boutique.id,
+        boutiqueName: boutique.name,
+        boutiqueCity: boutique.city,
+        merchantName: boutique.ownerName,
+        merchantPhone: boutique.phone,
+        paymentMethod: 'ORANGE_MONEY',
+        reference: 'MP270102.5566.C11223',
+        nowMs,
+        ownerPublicKeyJwk: ownerKeys.publicKeyJwk,
+      },
+      driver,
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+
+    const decrypted = decryptProofPdfBytes({
+      pdfBytes: created.proof.wrapperPdfBytes,
+      privateKeyJwk: ownerKeys.privateKeyJwk,
+    });
+    const personalCode = decrypted.metadata.requestCode;
+    const rawPdf = new TextDecoder('latin1').decode(created.proof.wrapperPdfBytes);
+    expect(rawPdf).not.toContain(personalCode);
+    expect(rawPdf).toContain('/Encrypt');
+
+    // Mauvais code personnel refusé
+    const wrongPersonal = await activateLifetimeLicenseWithCode(
+      { code: '11112222-33334444-55556666-77778888', boutiqueId: boutique.id, nowMs },
+      driver,
+    );
+    expect(wrongPersonal.ok).toBe(false);
+
+    // Autre installation refusée
+    const foreignAttempt = await activateLifetimeLicenseWithCode(
+      { code: personalCode, boutiqueId: boutique.id, nowMs },
+      foreignDriver,
+    );
+    expect(foreignAttempt.ok).toBe(false);
+
+    // Autre boutique refusée
+    const wrongShopAttempt = await activateLifetimeLicenseWithCode(
+      { code: personalCode, boutiqueId: 'BTK-AUTRE-BOUTIQUE', nowMs },
+      driver,
+    );
+    expect(wrongShopAttempt.ok).toBe(false);
+
+    // Code personnel saisi en minuscules et sans tirets accepté et validé hors ligne
+    const compactLower = personalCode.replace(/-/g, '').toLowerCase();
+    const activated = await activateLifetimeLicenseWithCode(
+      { code: compactLower, boutiqueId: boutique.id, nowMs: nowMs + 30_000 },
+      driver,
+    );
+    expect(activated.ok).toBe(true);
+    if (!activated.ok) return;
+    expect(activated.record.activationMethod).toBe('PERSONAL_PDF_CODE');
+    expect(activated.record.activationCode).toBe(personalCode);
+
+    // Réutilisation du code personnel refusée
+    const reused = await activateLifetimeLicenseWithCode(
+      { code: personalCode, boutiqueId: boutique.id, nowMs: nowMs + 60_000 },
+      driver,
+    );
+    expect(reused.ok).toBe(false);
+
+    // Reste lifetime_active après expiration des 48h d'essai
+    const evalLater = await evaluateInstallationLicense(
+      {
+        shop: { ...shop, lifetimeLicense: activated.record },
+        nowMs: nowMs + 90 * 24 * 3600 * 1000,
+      },
+      driver,
+    );
+    expect(evalLater.status).toBe('lifetime_active');
+    expect(evalLater.isUnlocked).toBe(true);
   });
 
   it('affiche le bouton ENVOYER MA PREUVE SUR WHATSAPP sans jamais afficher de code secret dans l’interface', () => {

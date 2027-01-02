@@ -252,7 +252,7 @@ jobs:
 
       - name: Restaurer le keystore Debug stable du projet
         id: debug_keystore_cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ~/.android/debug.keystore
           key: boutika-debug-keystore-v1-${{ runner.os }}
@@ -271,15 +271,17 @@ jobs:
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
             TMP_KS="$(mktemp)"
             trap 'rm -f "$TMP_KS"' EXIT
-            if printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$TMP_KS" 2>/dev/null \
-              && [ -s "$TMP_KS" ] \
-              && keytool -list -keystore "$TMP_KS" -storetype pkcs12 -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            if ! printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$TMP_KS" 2>/dev/null || [ ! -s "$TMP_KS" ]; then
+              echo "::warning::Le secret DEBUG_KEYSTORE_BASE64 n'est pas un Base64 valide (ou est vide). Aucun secret affiché ; repli sur le cache stable s'il est valide."
+            elif keytool -list -keystore "$TMP_KS" -storetype pkcs12 -storepass android -alias androiddebugkey >/dev/null 2>&1; then
               cp "$TMP_KS" "$KEYSTORE"
               chmod 600 "$KEYSTORE"
               KEYSTORE_SOURCE="Secret GitHub DEBUG_KEYSTORE_BASE64 (PKCS12, alias androiddebugkey)"
               echo "Keystore Debug chargé depuis le secret DEBUG_KEYSTORE_BASE64."
+            elif keytool -list -keystore "$TMP_KS" -storetype jks -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              echo "::warning::Le secret DEBUG_KEYSTORE_BASE64 est au format JKS (non PKCS12). Convertissez-le en PKCS12 avec keytool -importkeystore puis mettez à jour le secret ; repli sur le cache stable s'il est valide."
             else
-              echo "::warning::Le secret DEBUG_KEYSTORE_BASE64 est présent mais invalide/illisible en PKCS12 (alias androiddebugkey). Aucun secret affiché ; repli sur le cache stable s'il est valide."
+              echo "::warning::Le secret DEBUG_KEYSTORE_BASE64 est décodé mais illisible avec storetype=pkcs12, alias=androiddebugkey et mot de passe debug standard. Aucun secret affiché ; repli sur le cache stable s'il est valide."
             fi
           fi
 

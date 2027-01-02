@@ -53,6 +53,7 @@ export interface LifetimeLicenseRecord {
   integritySeal: string;
   requestId?: string;
   requestCodeHash?: string;
+  activationMethod?: 'SIGNED_BTK1' | 'PERSONAL_PDF_CODE';
 }
 
 export interface OrangeMoneyPaymentDeclaration {

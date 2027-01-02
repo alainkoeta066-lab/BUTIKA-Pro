@@ -119,6 +119,7 @@ export function decryptProofEnvelope({ envelope, privateKeyJwk }) {
   return {
     metadata: payload.metadata,
     innerPdfBytes: Buffer.from(payload.innerPdfBase64, 'base64'),
+    ...(payload.pdfOpenPassword ? { pdfOpenPassword: String(payload.pdfOpenPassword) } : {}),
   };
 }
 
@@ -294,7 +295,10 @@ async function runCli() {
     }
     const privateKeyJwk = loadPrivateKeyJwk(argv, 'BOUTIKA_OWNER_PROOF_PRIVATE_KEY_JWK');
     const pdfBytes = fs.readFileSync(filePath);
-    const { metadata, innerPdfBytes } = decryptProofPdfBytes({ pdfBytes, privateKeyJwk });
+    const { metadata, innerPdfBytes, pdfOpenPassword } = decryptProofPdfBytes({
+      pdfBytes,
+      privateKeyJwk,
+    });
 
     const outPdf =
       readArgValue(argv, '--out-pdf') ||
@@ -312,10 +316,16 @@ async function runCli() {
     console.log('Référence / ID   :', metadata.transactionReference);
     console.log('Date déclaration :', metadata.declaredAt);
     console.log('ID Demande       :', metadata.requestId);
-    console.log('Code unique      :', metadata.requestCode);
     console.log('Empreinte SHA256 :', metadata.requestCodeHash);
+    if (pdfOpenPassword) {
+      console.log('Mot de passe PDF :', pdfOpenPassword);
+    }
     console.log('PDF tabulaire    :', outPdf);
-    console.log('\nAprès vérification manuelle du paiement réel, exécutez :');
+    console.log('\n====================================================================');
+    console.log('CODE D’ACTIVATION PERSONNEL (à renvoyer sur WhatsApp Business) :');
+    console.log('  ' + metadata.requestCode);
+    console.log('====================================================================');
+    console.log('\nOption alternative (code signé ECDSA P-256 BTK1.) :');
     console.log(
       `node scripts/owner-license-cli.mjs sign --install "${metadata.installationId}" --boutique "${metadata.boutiqueId}" --request-id "${metadata.requestId}" --request-code "${metadata.requestCode}" --shop "${metadata.boutiqueName}"\n`,
     );

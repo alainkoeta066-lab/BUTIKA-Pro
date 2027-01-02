@@ -23,6 +23,7 @@ import {
   generateActivationRequestId,
   generateCryptographicRequestCode,
   generateEncryptedActivationProofPdf,
+  normalizePersonalRequestCode,
   type GeneratedEncryptedProofPdf,
 } from '../utils/paymentProofPdf';
 import { sha256HexSync } from '../utils/ownerSecurity';
@@ -617,6 +618,93 @@ export async function activateLifetimeLicenseWithCode(
     };
   }
 
+  const personalCode = normalizePersonalRequestCode(params.code);
+  if (personalCode) {
+    const personalCodeHash = sha256HexSync(personalCode);
+    if (
+      consumedHashes.includes(personalCodeHash) ||
+      state.lifetimeLicense?.codeHash === personalCodeHash
+    ) {
+      return {
+        ok: false,
+        error:
+          'Ce code d’activation personnel a déjà été utilisé sur cette installation et ne peut pas être réutilisé.',
+      };
+    }
+
+    const pending = state.pendingPaymentDeclaration;
+    if (!pending || !pending.requestCodeHash) {
+      return {
+        ok: false,
+        error:
+          'Aucune demande de paiement avec code personnel n’est enregistrée sur cet appareil. Veuillez d’abord déclarer votre paiement et envoyer votre document sur WhatsApp Business.',
+      };
+    }
+
+    if (pending.installationId && pending.installationId !== identity.installationId) {
+      return {
+        ok: false,
+        error:
+          'Cette demande de paiement appartient à une autre installation et ne peut pas être validée sur cet appareil.',
+      };
+    }
+
+    if (pending.boutiqueId && pending.boutiqueId !== params.boutiqueId) {
+      return {
+        ok: false,
+        error:
+          'Ce code d’activation personnel est lié à une autre boutique et ne peut pas être utilisé ici.',
+      };
+    }
+
+    if (personalCodeHash !== pending.requestCodeHash.trim().toLowerCase()) {
+      return {
+        ok: false,
+        error:
+          'Code d’activation personnel incorrect. Vérifiez le code exact reçu du propriétaire sur WhatsApp Business après validation de votre paiement.',
+      };
+    }
+
+    const integritySeal = computeLicenseIntegritySeal({
+      installationSecret: identity.installationSecret,
+      installationId: identity.installationId,
+      boutiqueId: params.boutiqueId,
+      codeHash: personalCodeHash,
+    });
+
+    const nonce = pending.requestId ? `REQ-${pending.requestId}` : `PERSONAL-${personalCodeHash.slice(0, 12).toUpperCase()}`;
+    const record: LifetimeLicenseRecord = {
+      version: 1,
+      productCode: LIFETIME_OFFER_PRODUCT_CODE,
+      offerName: LIFETIME_OFFER_NAME,
+      priceFCFA: LIFETIME_PRICE_FCFA,
+      installationId: identity.installationId,
+      boutiqueId: params.boutiqueId,
+      activationMethod: 'PERSONAL_PDF_CODE',
+      activationCode: personalCode,
+      codeHash: personalCodeHash,
+      nonce,
+      issuedAt: pending.declaredAt || new Date(nowMs).toISOString(),
+      activatedAt: new Date(nowMs).toISOString(),
+      integritySeal,
+      ...(pending.requestId ? { requestId: pending.requestId } : {}),
+      requestCodeHash: personalCodeHash,
+    };
+
+    const nextState: InstallationPersistedState = {
+      ...state,
+      lifetimeLicense: record,
+      pendingPaymentDeclaration: null,
+      consumedCodeHashes: Array.from(new Set([...consumedHashes, personalCodeHash])),
+      consumedNonces: Array.from(new Set([...consumedNonces, nonce])),
+      maxSeenClockMs: Math.max(state.maxSeenClockMs, nowMs),
+      updatedAt: new Date(nowMs).toISOString(),
+    };
+    await saveInstallationState(nextState, driver);
+
+    return { ok: true, record, state: nextState };
+  }
+
   const verification = await verifyLifetimeActivationCode({
     code: params.code,
     expectedInstallationId: identity.installationId,
@@ -658,6 +746,7 @@ export async function activateLifetimeLicenseWithCode(
     priceFCFA: LIFETIME_PRICE_FCFA,
     installationId: identity.installationId,
     boutiqueId: params.boutiqueId,
+    activationMethod: 'SIGNED_BTK1',
     activationCode: verification.normalizedCode,
     codeHash,
     nonce: verification.payload.nonce,
@@ -859,6 +948,40 @@ async function isLifetimeLicenseRecordAuthentic(params: {
       valid: false,
       reason: 'Cette licence est liée à une autre boutique et ne peut pas être réutilisée par simple copie.',
     };
+  }
+
+  if (record.activationMethod === 'PERSONAL_PDF_CODE') {
+    const normalizedPersonal = normalizePersonalRequestCode(record.activationCode);
+    if (!normalizedPersonal) {
+      return {
+        valid: false,
+        reason: 'Format du code d’activation personnel invalide.',
+      };
+    }
+    const expectedCodeHash = sha256HexSync(normalizedPersonal);
+    if (
+      expectedCodeHash !== record.codeHash ||
+      (record.requestCodeHash && expectedCodeHash !== record.requestCodeHash.trim().toLowerCase())
+    ) {
+      return {
+        valid: false,
+        reason: 'Altération détectée sur le code de licence personnelle locale.',
+      };
+    }
+    const expectedSeal = computeLicenseIntegritySeal({
+      installationSecret: identity.installationSecret,
+      installationId: identity.installationId,
+      boutiqueId: record.boutiqueId,
+      codeHash: expectedCodeHash,
+    });
+    if (expectedSeal !== record.integritySeal) {
+      return {
+        valid: false,
+        reason:
+          'Sceau d’intégrité local invalide : copie ou restauration provenant d’un autre appareil détectée.',
+      };
+    }
+    return { valid: true, reason: null };
   }
 
   const cryptoCheck = await verifyLifetimeActivationCode({

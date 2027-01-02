@@ -10,6 +10,11 @@ import {
 } from './lifetimeLicensePublicKey';
 import { sha256HexSync } from './ownerSecurity';
 import { validatePdfBytes } from './pdfDailyActions';
+import {
+  createPdfStandardEncryptionContext,
+  generatePdfOpenPassword,
+  type PdfStandardEncryptionContext,
+} from './pdfStandardEncrypt';
 
 export const PROOF_ENVELOPE_PREFIX = 'BTKENC1:';
 export const PROOF_ENVELOPE_BEGIN_MARKER = '%%BTKENC_BEGIN%%';
@@ -249,6 +254,7 @@ function assemblePdfDocument(params: {
   pageStream: string;
   jpegImage?: { bytes: Uint8Array; width: number; height: number } | null;
   trailingComment?: string;
+  encryption?: PdfStandardEncryptionContext;
 }): Uint8Array {
   const parts: Uint8Array[] = [];
   const offsets: number[] = [0]; // 1-indexed objects
@@ -285,7 +291,10 @@ function assemblePdfDocument(params: {
   addObj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   addObj(5, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
 
-  const streamBytes = asciiToBytes(params.pageStream);
+  const rawStreamBytes = asciiToBytes(params.pageStream);
+  const streamBytes = params.encryption
+    ? params.encryption.encryptStream(6, 0, rawStreamBytes)
+    : rawStreamBytes;
   offsets[6] = cursor;
   pushStr(`6 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`);
   pushBytes(streamBytes);
@@ -294,12 +303,22 @@ function assemblePdfDocument(params: {
   let totalObjects = 6;
   if (params.jpegImage) {
     totalObjects = 7;
+    const imgBytes = params.encryption
+      ? params.encryption.encryptStream(7, 0, params.jpegImage.bytes)
+      : params.jpegImage.bytes;
     offsets[7] = cursor;
     pushStr(
-      `7 0 obj\n<< /Type /XObject /Subtype /Image /Width ${params.jpegImage.width} /Height ${params.jpegImage.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${params.jpegImage.bytes.length} >>\nstream\n`,
+      `7 0 obj\n<< /Type /XObject /Subtype /Image /Width ${params.jpegImage.width} /Height ${params.jpegImage.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`,
     );
-    pushBytes(params.jpegImage.bytes);
+    pushBytes(imgBytes);
     pushStr('\nendstream\nendobj\n');
+  }
+
+  let encryptObjId: number | null = null;
+  if (params.encryption) {
+    totalObjects += 1;
+    encryptObjId = totalObjects;
+    addObj(encryptObjId, params.encryption.encryptObjectBody);
   }
 
   if (params.trailingComment) {
@@ -312,8 +331,12 @@ function assemblePdfDocument(params: {
   for (let i = 1; i <= totalObjects; i += 1) {
     pushStr(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
   }
+  const encryptTrailer =
+    params.encryption && encryptObjId !== null
+      ? ` /Encrypt ${encryptObjId} 0 R /ID [<${params.encryption.fileIdHex}> <${params.encryption.fileIdHex}>]`
+      : '';
   pushStr(
-    `trailer\n<< /Size ${totalObjects + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
+    `trailer\n<< /Size ${totalObjects + 1} /Root 1 0 R${encryptTrailer} >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
   );
 
   return concatBytes(parts);
@@ -332,6 +355,21 @@ export function generateCryptographicRequestCode(): string {
   }
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
   return `${hex.slice(0, 8)}-${hex.slice(8, 16)}-${hex.slice(16, 24)}-${hex.slice(24, 32)}`;
+}
+
+/**
+ * Normalise un code d'activation personnel généré aléatoirement par l'APK (tolère espaces,
+ * minuscules et absence de tirets).
+ */
+export function normalizePersonalRequestCode(raw: string): string | null {
+  const compact = String(raw || '')
+    .toUpperCase()
+    .replace(/[\s\-_]+/g, '')
+    .trim();
+  if (!/^[A-F0-9]{32}$/.test(compact)) {
+    return null;
+  }
+  return `${compact.slice(0, 8)}-${compact.slice(8, 16)}-${compact.slice(16, 24)}-${compact.slice(24, 32)}`;
 }
 
 /**
@@ -376,6 +414,10 @@ export function formatDeclarationDateFr(isoDate: string): string {
 export function buildProofTabularPdfBytes(
   metadata: PaymentProofMetadata,
   photoDataUrl?: string | null,
+  options?: {
+    encryption?: PdfStandardEncryptionContext;
+    trailingComment?: string;
+  },
 ): Uint8Array {
   const jpegImage = parseJpegDataUrl(photoDataUrl);
   const cmds: string[] = [];
@@ -409,7 +451,7 @@ export function buildProofTabularPdfBytes(
   );
   cmds.push(
     'BT /F1 7.5 Tf 0.72 0.8 0.89 rg 38 733 Td ' +
-      pdfLiteralString('Usage exclusif du propriétaire — Vérification manuelle avant émission du code signé') +
+      pdfLiteralString('Usage exclusif du propriétaire — Vérification manuelle avant remise du code') +
       ' Tj ET',
   );
 
@@ -580,9 +622,9 @@ export function buildProofTabularPdfBytes(
     { label: 'Date de déclaration', value: formatDeclarationDateFr(metadata.declaredAt) },
   ]);
 
-  drawSection('D. INFORMATIONS TECHNIQUES (USAGE PROPRIÉTAIRE UNIQUEMENT)', [
+  drawSection('D. INFORMATIONS TECHNIQUES & CODE D’ACTIVATION PERSONNEL', [
     { label: 'ID demande d’activation', value: metadata.requestId, highlight: 'blue' },
-    { label: 'Code unique de demande', value: metadata.requestCode, highlight: 'gold' },
+    { label: 'Code d’activation personnel', value: metadata.requestCode, highlight: 'gold' },
     { label: 'Empreinte SHA-256 (contrôle)', value: metadata.requestCodeHash },
     { label: 'Offre concernée', value: 'ACCÈS À VIE BOUTIKA-PRO (PRO3000)' },
   ]);
@@ -600,7 +642,7 @@ export function buildProofTabularPdfBytes(
   cmds.push(
     'BT /F1 7.6 Tf 0.84 0.89 0.95 rg 40 41 Td ' +
       pdfLiteralString(
-        `Confirmez la réception effective des ${metadata.amountFCFA.toLocaleString('fr-FR')} F CFA sur votre compte avant d’émettre le code d’activation signé.`,
+        `Confirmez la réception des ${metadata.amountFCFA.toLocaleString('fr-FR')} F CFA avant d’envoyer le code d’activation personnel au commerçant.`,
       ) +
       ' Tj ET',
   );
@@ -613,6 +655,8 @@ export function buildProofTabularPdfBytes(
   return assemblePdfDocument({
     pageStream: cmds.join('\n'),
     jpegImage,
+    encryption: options?.encryption,
+    trailingComment: options?.trailingComment,
   });
 }
 
@@ -624,6 +668,7 @@ export function buildProofTabularPdfBytes(
 export async function encryptProofPayloadForOwner(params: {
   innerPdfBytes: Uint8Array;
   metadata: PaymentProofMetadata;
+  pdfOpenPassword?: string;
   ownerPublicKeyJwk?: JsonWebKey;
 }): Promise<string> {
   if (typeof crypto === 'undefined' || !crypto.subtle) {
@@ -674,6 +719,7 @@ export async function encryptProofPayloadForOwner(params: {
     v: 1,
     metadata: params.metadata,
     innerPdfBase64: bytesToBase64(params.innerPdfBytes),
+    ...(params.pdfOpenPassword ? { pdfOpenPassword: params.pdfOpenPassword } : {}),
   };
   const plaintextBytes = new TextEncoder().encode(JSON.stringify(plaintextObj));
 
@@ -820,9 +866,16 @@ export function buildEncryptedProofWrapperPdfBytes(params: {
   }
   envelopeLines.push(PROOF_ENVELOPE_END_MARKER);
 
+  const lockPassword = generatePdfOpenPassword();
+  const encryption = createPdfStandardEncryptionContext({
+    userPassword: lockPassword,
+    ownerPassword: lockPassword,
+  });
+
   return assemblePdfDocument({
     pageStream: cmds.join('\n'),
     trailingComment: envelopeLines.join('\n'),
+    encryption,
   });
 }
 
@@ -878,18 +931,33 @@ export async function generateEncryptedActivationProofPdf(params: {
     installationId: params.installationId.trim(),
   };
 
+  const pdfOpenPassword = generatePdfOpenPassword();
+  const pdfEncryption = createPdfStandardEncryptionContext({
+    userPassword: pdfOpenPassword,
+    ownerPassword: pdfOpenPassword,
+  });
+
+  // PDF interne non verrouillé conservé exclusivement dans l'enveloppe chiffrée propriétaire
   const innerPdfBytes = buildProofTabularPdfBytes(metadata, params.photoDataUrl);
   const envelope = await encryptProofPayloadForOwner({
     innerPdfBytes,
     metadata,
+    pdfOpenPassword,
     ownerPublicKeyJwk: params.ownerPublicKeyJwk,
   });
 
-  const wrapperPdfBytes = buildEncryptedProofWrapperPdfBytes({
-    requestId: metadata.requestId,
-    declaredAt: metadata.declaredAt,
-    envelope,
-    amountFCFA: effectiveAmountFCFA,
+  const envelopeLines: string[] = [PROOF_ENVELOPE_BEGIN_MARKER];
+  for (let i = 0; i < envelope.length; i += 96) {
+    envelopeLines.push(`%${envelope.slice(i, i + 96)}`);
+  }
+  envelopeLines.push(PROOF_ENVELOPE_END_MARKER);
+
+  // PDF envoyé sur WhatsApp Business : dossier structuré complet (A, B, C, D + code personnel)
+  // RÉELLEMENT verrouillé par mot de passe aléatoire (/Encrypt V=2 R=3 RC4-128) :
+  // le commerçant NE peut PAS l'ouvrir sans le mot de passe détenu par le propriétaire.
+  const wrapperPdfBytes = buildProofTabularPdfBytes(metadata, params.photoDataUrl, {
+    encryption: pdfEncryption,
+    trailingComment: envelopeLines.join('\n'),
   });
 
   const fileName = formatProofFileName(metadata.requestId);
